@@ -1,10 +1,10 @@
 import type { Vector3, PerspectiveCamera } from 'three';
-import { SLOT, TRAIT } from '../parts/catalog';
+import { ENEMY, SLOT, TRAIT } from '../parts/catalog';
 import type { Haul } from '../parts/hangar';
 import { power, worth, type Outfit, type Part } from '../parts/part';
 import { title } from './bay';
 import type { Battle } from './battle';
-import type { Trait } from './tune';
+import type { FoeKind, Trait } from './tune';
 
 const el = (cls: string, parent: Element, html = ''): HTMLElement => {
   const e = document.createElement('div');
@@ -33,17 +33,19 @@ export interface Result {
   haul: Haul;
   /** 싸울 때 달고 있던 것. */
   worn: Outfit;
+  /** 다음에 만날 상대. */
+  rival: FoeKind;
 }
 
 /** 이번 싸움에서 뜯어낸 것. */
-function spoils({ haul, worn }: Result): string {
+function spoils({ haul, worn, rival }: Result): string {
   const rows = haul.gained.map((p) => {
     const lost = haul.dropped.includes(p);
     const note = lost ? '창고가 차서 버림' : worth(p) > worth(worn[p.slot]) ? '<em class="up">지금 것보다 좋음</em>' : '';
     return `<li><i>${SLOT[p.slot].name}</i>${title(p)}<span class="n">${Math.round(power(p) * 100)}</span><small>${note}</small></li>`;
   });
   const pushed = haul.dropped.filter((p) => !haul.gained.includes(p)).length;
-  const lines = [haul.opened ? `위험 ${haul.opened} 단계가 열렸습니다.` : '', pushed ? `창고가 차서 가장 약한 부품 ${pushed}개를 버렸습니다.` : ''].filter(Boolean);
+  const lines = [haul.opened ? `위험 ${haul.opened} 단계가 열렸습니다. ${ENEMY[rival].name}이 기다립니다.` : '', pushed ? `창고가 차서 가장 약한 부품 ${pushed}개를 버렸습니다.` : ''].filter(Boolean);
   return `${rows.length ? `<ul class="haul">${rows.join('')}</ul>` : ''}${lines.length ? `<p>${lines.join(' ')}</p>` : ''}`;
 }
 
@@ -67,6 +69,7 @@ export class Hud {
   private readonly loots: HTMLElement;
   private readonly perks: HTMLElement;
   private readonly alarm: HTMLElement;
+  private readonly rival: HTMLElement;
   private readonly rank: HTMLElement;
   private heroShown = 1;
   private foeShown = 1;
@@ -81,7 +84,8 @@ export class Hud {
     this.heroLag = el('lag', bar);
     this.heroBar = el('fill', bar);
     this.perks = el('perk', me);
-    this.foeBox = el('foe', this.root, '<b>묵언</b><i></i>');
+    this.foeBox = el('foe', this.root, '<b></b><i></i>');
+    this.rival = this.foeBox.querySelector('b')!;
     this.rank = this.foeBox.querySelector('i')!;
     const fb = el('bar', this.foeBox);
     this.foeLag = el('lag', fb);
@@ -202,8 +206,9 @@ export class Hud {
     return this.comboCount;
   }
 
-  reset(danger: number): void {
-    this.rank.textContent = `통신 차단 중장기 · 위험 ${danger}`;
+  reset(rival: FoeKind, danger: number): void {
+    this.rival.textContent = ENEMY[rival].name;
+    this.rank.textContent = `${ENEMY[rival].what} · 위험 ${danger}`;
     this.loots.replaceChildren();
     this.perks.className = 'perk';
     this.heroShown = this.foeShown = 1;
@@ -225,6 +230,7 @@ export class Hud {
     const poise = Math.max(battle.foe.poise, 0) / battle.foe.guard;
     this.poise.style.strokeDasharray = `${(POISE * poise).toFixed(1)} 999`;
     this.lock.classList.toggle('weak', poise < 0.35);
+    this.lock.classList.toggle('read', battle.foe.reads);
     this.lock.classList.toggle('broken', battle.foe.mode === 'stagger');
     this.heroBar.classList.toggle('low', hp < 0.35);
     this.foeBox.classList.toggle('on', battle.foeAlive && battle.foe.mode !== 'drop');

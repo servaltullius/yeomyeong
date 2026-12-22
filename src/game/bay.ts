@@ -1,14 +1,14 @@
 import type { Vector3 } from 'three';
-import { BONUS, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Main, type Slot, type Stat } from '../parts/catalog';
-import { choices, shelved, type Stock } from '../parts/hangar';
+import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Main, type Slot, type Stat } from '../parts/catalog';
+import { choices, met, shelved, type Stock } from '../parts/hangar';
 import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
-import type { Tune } from './tune';
+import { FOES, type FoeKind, type Tune } from './tune';
 
 export interface BayHost {
   stock(): Stock;
   equip(part: Part): void;
-  /** 싸울 위험 단계를 바꾼다. */
-  aim(danger: number): void;
+  /** 싸울 상대와 위험 단계를 바꾼다. */
+  aim(rival: FoeKind, danger: number): void;
   /** 이 차림을 입어 본다. */
   wear(worn: Outfit): void;
   /** 카메라가 볼 자리. null이면 온몸을 본다. */
@@ -34,9 +34,9 @@ const delta = (now: number, next: number, good = next > now): string => {
 export const title = (p: Part): string => `<b class="g-${p.grade}">${name(p)}</b>`;
 
 /** 뜯어낼 수 있는 때. */
-const source = (slot: Slot): string => {
+const source = (slot: Slot, rival: string): string => {
   const order = SPOILS.indexOf(slot);
-  return order === SPOILS.length - 1 ? '묵언을 쓰러뜨리면 나옵니다.' : `묵언의 장갑을 ${['첫', '두', '세', '네'][order]} 번째로 뜯어내면 나옵니다.`;
+  return order === SPOILS.length - 1 ? `${rival}을 쓰러뜨리면 나옵니다.` : `${rival}의 장갑을 ${['첫', '두', '세', '네'][order]} 번째로 뜯어내면 나옵니다.`;
 };
 
 /** 주 능력치 다섯을 오각형으로. next가 있으면 바꿔 달았을 때를 겹쳐 그린다. */
@@ -128,6 +128,7 @@ export class Bay {
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') this.step(e.code === 'ArrowDown' ? 1 : -1);
     else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') this.turn(e.code === 'ArrowRight' ? 1 : -1);
     else if (e.code === 'KeyQ' || e.code === 'KeyE') this.aim(e.code === 'KeyE' ? 1 : -1);
+    else if (e.code === 'KeyF') this.swap();
     else if (e.code === 'Escape') this.back();
     else return;
     e.preventDefault();
@@ -152,18 +153,48 @@ export class Bay {
     this.show(round[(round.indexOf(this.slot) + by + round.length) % round.length]!);
   }
 
+  /** 만날 수 있는 다음 상대로 바꾼다. */
+  private swap(): void {
+    const { host } = this;
+    if (!host) return;
+    const stock = host.stock();
+    const list = met(stock);
+    this.pit(list[(list.indexOf(stock.rival) + 1) % list.length]!);
+  }
+
+  private pit(rival: FoeKind): void {
+    const { host } = this;
+    if (!host) return;
+    const { danger, rival: now, worn } = host.stock();
+    if (rival !== now) {
+      host.aim(rival, danger);
+      // 빈 자리에 적힌 '누구를 쓰러뜨리면 나오는지'도 따라 바뀐다
+      if (this.slot) this.list(this.slot, (this.trying ?? worn[this.slot]).id);
+    }
+    this.aim(0);
+  }
+
   private aim(by: number): void {
     const { host } = this;
     if (!host) return;
-    const { danger, reached } = host.stock();
+    const stock = host.stock();
+    const { danger, reached, rival } = stock;
     const next = Math.min(Math.max(danger + by, 1), reached);
-    if (next !== danger) host.aim(next);
+    if (next !== danger) host.aim(rival, next);
     const t = threat(next);
-    this.foot.innerHTML = `<div class="danger"><button type="button" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>묵언의 내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div><button type="button" class="go">출격 <kbd>R</kbd></button>`;
-    const [down, up, go] = this.foot.querySelectorAll('button');
-    down!.addEventListener('click', () => this.aim(-1));
-    up!.addEventListener('click', () => this.aim(1));
-    go!.addEventListener('click', () => this.host?.sortie());
+    const open = met(stock);
+    const foes = FOES.map((f) => {
+      const { name, what, meet, lines } = ENEMY[f];
+      const line = LINES.reduce((a, b) => (lines[b] > lines[a] ? b : a));
+      const known = open.includes(f);
+      return `<button type="button" class="rival" data-foe="${f}" aria-pressed="${f === rival}"${known ? '' : ' disabled'}><b>${known ? name : '???'}</b>${(known ? [what, `${LINE[line].name} 부품이 많음`] : ['아직 만나지 못함', `위험 ${meet - 1}을 이기면 나타남`]).map((t) => `<small>${t}</small>`).join('')}</button>`;
+    }).join('');
+    this.foot.innerHTML = `<div class="match"><div class="rivals" role="group" aria-label="상대">${foes}${open.length > 1 ? '<kbd>F</kbd>' : ''}</div><div class="danger"><button type="button" class="less" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" class="more" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div></div><button type="button" class="go">출격 <kbd>R</kbd></button>`;
+    const on = (at: string, run: () => void): void => this.foot.querySelector(at)!.addEventListener('click', run);
+    for (const f of FOES) on(`[data-foe="${f}"]`, () => this.pit(f));
+    on('.less', () => this.aim(-1));
+    on('.more', () => this.aim(1));
+    on('.go', () => this.host?.sortie());
   }
 
   private show(slot: Slot | null): void {
@@ -198,7 +229,7 @@ export class Bay {
       tag.className = `tag g-${p.grade}${rises ? ' rises' : ''}`;
     }
     this.rack.append(list);
-    if (stock.shelf.length === 0 && SLOTS.every((s) => stock.worn[s].id === 0)) this.rack.insertAdjacentHTML('beforeend', '<p class="empty">아직 뜯어 온 부품이 없습니다. 묵언의 장갑을 부수면 떨어지고, 지더라도 떨어진 것은 가져옵니다. 모아 베기로 뜯으면 좋은 것이 더 자주 나옵니다.</p>');
+    if (stock.shelf.length === 0 && SLOTS.every((s) => stock.worn[s].id === 0)) this.rack.insertAdjacentHTML('beforeend', '<p class="empty">아직 뜯어 온 부품이 없습니다. 적의 장갑을 부수면 떨어지고, 지더라도 떨어진 것은 가져옵니다. 모아 베기로 뜯으면 좋은 것이 더 자주 나옵니다.</p>');
   }
 
   /** 한 자리에 달 수 있는 것을 늘어놓고, 번호가 focus인 줄에 초점을 둔다. */
@@ -230,7 +261,7 @@ export class Bay {
       if (p.id === focus) here = row;
     }
     this.rack.append(list);
-    this.rack.insertAdjacentHTML('beforeend', shelved(stock, slot).length ? '<p class="hint">올리면 입어 보고, 누르면 답니다 <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd></p>' : `<p class="empty">창고에 이 자리의 부품이 없습니다. ${source(slot)}</p>`);
+    this.rack.insertAdjacentHTML('beforeend', shelved(stock, slot).length ? '<p class="hint">올리면 입어 보고, 누르면 답니다 <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd></p>' : `<p class="empty">창고에 이 자리의 부품이 없습니다. ${source(slot, ENEMY[stock.rival].name)}</p>`);
     list.scrollTop = scrolled;
     here!.focus();
   }

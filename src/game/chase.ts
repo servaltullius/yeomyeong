@@ -41,10 +41,14 @@ export class Chase {
   /** 적과 겹치는 쪽으로 달릴 때 미리 더 돌아 나가 있는 각도. */
   private aside = 0;
   private reach = 0;
+  /** 옆에서 보는 자리로 옮겨 간 정도(0~1). */
+  private cross = 0;
   private shot: Shot | null = null;
   private shotT = 0;
   /** 뒤따르는 빠르기. 스쳐 지나갈 때는 낮춰서 기체가 화면 안으로 뻗어 나가게 한다. */
   lag = 1;
+  /** 적이 여명을 뚫고 오가는 중인가. 그 길을 옆에서 넓게 본다. 뒤에 서 있으면 적이 카메라로 달려든다. */
+  crossing = false;
   /** 앞으로 가기를 눌렀을 때 나아갈 방향. 적을 잡고 있으면 비켜선 카메라가 아니라 적 쪽이다. */
   steer = 0;
 
@@ -82,11 +86,12 @@ export class Chase {
     this.yaw = yaw;
     this.freeYaw = this.steer = 0;
     this.pitch = 0.05;
-    this.bank = this.reach = this.aside = 0;
+    this.bank = this.reach = this.aside = this.cross = 0;
+    this.crossing = false;
     for (const s of [this.pushX, this.pushY, this.roll, this.zoom]) s.reset();
   }
 
-  /** speed는 기체의 속도, boost는 분사로 달리는 정도(0~1). */
+  /** foe는 적이 떠오른 높이까지 담은 자리, speed는 기체의 속도, boost는 분사로 달리는 정도(0~1). */
   update(dt: number, hero: Vector3, speed: Vector3, foe: Vector3 | null, lookX: number, lookY: number, boost: number): void {
     this.pitch = clamp(this.pitch + lookY, -0.16, 0.7);
     // 분사하면 한 발 물러나며 넓게 본다
@@ -102,15 +107,22 @@ export class Chase {
       // 화면 오른쪽으로 달리면 늦게 따라오는 카메라 앞에서 여명이 적을 가린다. 그만큼 앞서 돈다
       const across = speed.x * -Math.cos(to) + speed.z * Math.sin(to);
       this.aside += (clamp(across / 40, 0, 1.2) * ASIDE - this.aside) * follow(5, dt);
-      const want = to + this.freeYaw + this.aside + 0.42 + 0.56 * smooth(1 - (d - 8) / 24);
-      this.yaw = wrapAngle(this.yaw + wrapAngle(want - this.yaw) * follow(d < 9 ? 6 : 8, dt));
-      this.steer = to;
-      const dist = 37 + clamp(d, 8, 40) * 0.26 + this.reach * 2.5;
+      this.cross += ((this.crossing ? 1 : 0) - this.cross) * follow(4, dt);
+      const behind = to + this.freeYaw + this.aside + 0.42 + 0.56 * smooth(1 - (d - 8) / 24);
+      // 오가는 길의 양옆 가운데 지금 서 있는 쪽에 가까운 곳
+      const beside = to + (wrapAngle(this.yaw - to) < 0 ? -1.4 : 1.4);
+      const want = this.crossing ? beside : behind;
+      this.yaw = wrapAngle(this.yaw + wrapAngle(want - this.yaw) * follow(this.crossing ? 3.5 : d < 9 ? 6 : 8, dt));
+      // 적이 앞뒤로 오가는 동안에는 화면에 보이는 대로 움직인다
+      this.steer = this.crossing ? this.yaw : to;
+      const dist = lerp(37 + clamp(d, 8, 40) * 0.26 + this.reach * 2.5, 54, this.cross);
       at.set(hero.x - Math.sin(this.yaw) * dist, 4.4 + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
       // 여명을 왼쪽 앞에, 적을 오른쪽 안쪽에 둔다
-      at.x -= Math.cos(this.yaw) * 5;
-      at.z += Math.sin(this.yaw) * 5;
-      look.set(lerp(hero.x, foe.x, 0.5), 10.6, lerp(hero.z, foe.z, 0.5));
+      const left = 5 * (1 - this.cross);
+      at.x -= Math.cos(this.yaw) * left;
+      at.z += Math.sin(this.yaw) * left;
+      const mid = lerp(0.5, 0.3, this.cross);
+      look.set(lerp(hero.x, foe.x, mid), 10.6 + clamp(foe.y, 0, 20) * 0.36, lerp(hero.z, foe.z, mid));
     } else {
       this.freeYaw = wrapAngle(this.freeYaw - lookX);
       this.yaw = this.steer = this.freeYaw;

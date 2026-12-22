@@ -6,6 +6,8 @@ export type Pilot = (b: Battle, dt: number) => Intent;
 
 /** 셈이 어긋나 한 화면 늦어지지 않게 하는 여유(초). */
 const HAIR = 1e-6;
+/** 타격이 닿기 이만큼 전에 피한다(초). */
+const AHEAD = 0.06;
 
 const IDLE: Intent = { mx: 0, mz: 0, dash: false, boost: false, slash: false, charge: false };
 
@@ -45,9 +47,11 @@ export function masher(chases = true): Pilot {
  */
 export function reader(random: () => number, wobble: number): Pilot {
   const tap = tapper();
-  let seen = 0;
   let was = '';
+  let nth = -1;
   let late = 0;
+  /** 이번 타격을 피하려고 누르고 있을 시간(초). */
+  let press = 0;
   /** 모아 베기를 앞으로 얼마나 더 누르고 있을지(초). */
   let coil = 0;
   return (b, dt) => {
@@ -55,23 +59,29 @@ export function reader(random: () => number, wobble: number): Pilot {
     const t = toward(b);
     if (b.foe.mode === 'drop' || !b.foeAlive) return IDLE;
     if (b.foe.mode !== was) {
-      if (b.foe.mode === 'attack') late = (random() - 0.5) * 2 * wobble;
       if (b.foe.mode === 'stagger') coil = 58 / 60;
       was = b.foe.mode;
-      seen = 0;
+      nth = -1;
     }
-    seen += dt;
-    if (b.foe.mode === 'attack') {
-      // 때리는 순간의 조금 앞에서 옆으로 피한다
-      const when = b.foe.move === 'slam' ? 1.0 : b.foe.move === 'sweep' ? 0.8 : 0.74 + Math.max(t.d - 12, 0) / 60;
-      if (seen >= when + late && seen < when + late + Math.max(0.05, dt)) return { ...IDLE, dash: true, mx: t.z, mz: -t.x };
-      if (b.counterLeft === 0 && seen < when + 0.4) return IDLE;
+    const blow = b.incoming;
+    if (blow && blow.nth !== nth) {
+      nth = blow.nth;
+      late = (random() - 0.5) * 2 * wobble;
+      press = Math.max(0.05, dt);
     }
+    // 때리는 순간의 조금 앞에서 옆으로 피한다
+    if (blow && press > HAIR && blow.left + late <= AHEAD) {
+      press -= dt;
+      return { ...IDLE, dash: true, mx: t.z, mz: -t.x };
+    }
+    if (b.foe.mode === 'attack' && b.counterLeft === 0 && !b.foeOpen) return IDLE;
     if (b.counterLeft > 0 && coil <= HAIR && b.hero.mode === 'free') coil = 8 / 60;
     if (coil > HAIR) {
       coil -= dt;
       return { ...IDLE, charge: coil > HAIR };
     }
+    // 틈이 남았어도 다음 타격이 오고 있으면 욕심내지 않는다
+    if (blow) return IDLE;
     return { ...IDLE, mx: t.x, mz: t.z, boost: t.d > 20, slash: t.d < 20 && slash };
   };
 }

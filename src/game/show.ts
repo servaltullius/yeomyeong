@@ -5,7 +5,7 @@ import { clamp, follow } from '../core/math';
 import { Air } from '../fx/air';
 import { Beacons } from '../fx/beacon';
 import { Clouds } from '../fx/clouds';
-import { Debris, type Wreck } from '../fx/debris';
+import type { Debris, Wreck } from '../fx/debris';
 import { Flames } from '../fx/flames';
 import { Sparks } from '../fx/sparks';
 import { Trail } from '../fx/trail';
@@ -13,19 +13,20 @@ import { armorMaterial, MAX_CUTS } from '../gfx/armor';
 import { MAX_WAVES } from '../gfx/pipeline';
 import type { View } from '../gfx/renderer';
 import { Actor } from '../mech/actor';
-import { FOE_BODY, foeMaul, foeParts, MAUL } from '../mech/foe';
-import { BLADE, HERO_BODY, heroBlade, heroParts } from '../mech/hero';
-import { FOE, HERO } from '../mech/paints';
+import { BLADE, HERO_BODY, HERO_RIG, heroBlade, heroParts } from '../mech/hero';
+import { HERO } from '../mech/paints';
 import { Rig } from '../mech/pose';
 import { Body, SIDES, type BoneName, type Side } from '../mech/skeleton';
-import { mirrored, Struts, type Strut } from '../mech/struts';
+import { HERO_STRUTS, mirrored, Struts } from '../mech/struts';
 import { Wardrobe } from '../mech/wardrobe';
 import { TRAIT, type Grade, type Slot } from '../parts/catalog';
 import type { Outfit } from '../parts/part';
 import type { Battle, BattleEvent } from './battle';
 import type { Chase } from './chase';
 import type { Hud } from './hud';
-import type { Trait } from './tune';
+import { layJets, vector, type Jet } from './jets';
+import { Rival } from './rival';
+import type { FoeKind, Trait } from './tune';
 
 const HOT = [30, 13, 4] as const;
 const EMBER = [16, 4.4, 0.8] as const;
@@ -50,23 +51,6 @@ const FROM: Record<Slot, readonly [number, number, number]> = { blade: [0, 7, 0]
 /** 날아와 붙기까지(초). */
 const MOUNT = 0.38;
 
-/** 분사구 갈래. 뒤로 미는 큰 것들과, 네 쪽으로 튀는 작은 것들. */
-type HeroJet = 'main' | 'left' | 'right' | 'front' | 'back';
-
-const HERO_STRUTS: readonly Strut[] = [
-  { from: 'thighL', a: [0.3, -2.1, -0.66], to: 'shinL', b: [0.3, -0.95, -0.92], radius: 0.16, sleeve: 1.15 },
-  { from: 'thighL', a: [-0.28, -2.1, -0.66], to: 'shinL', b: [-0.28, -0.95, -0.92], radius: 0.16, sleeve: 1.15 },
-  { from: 'shinL', a: [0.5, -3.55, 0.72], to: 'footL', b: [0.46, -0.3, 1.25], radius: 0.13, sleeve: 0.7 },
-  { from: 'shinL', a: [-0.5, -3.55, 0.72], to: 'footL', b: [-0.46, -0.3, 1.25], radius: 0.13, sleeve: 0.7 },
-  { from: 'hips', a: [0.62, 0.3, -0.72], to: 'chest', b: [0.8, -0.35, -0.8], radius: 0.15, sleeve: 0.85 },
-];
-const FOE_STRUTS: readonly Strut[] = [
-  { from: 'thighL', a: [0.55, -1.5, -0.95], to: 'shinL', b: [0.55, -1.1, -1.15], radius: 0.24, sleeve: 1.4 },
-  { from: 'thighL', a: [-0.55, -1.5, -0.95], to: 'shinL', b: [-0.55, -1.1, -1.15], radius: 0.24, sleeve: 1.4 },
-  { from: 'chest', a: [2.1, 0.1, -1.3], to: 'armL', b: [0.2, -2.0, -0.85], radius: 0.27, sleeve: 1.6 },
-  { from: 'hips', a: [1.1, 0.2, -0.95], to: 'chest', b: [1.4, 0.1, -1.2], radius: 0.24, sleeve: 0.9 },
-];
-
 interface Cut {
   at: Vector3;
   normal: Vector3;
@@ -77,22 +61,18 @@ interface Cut {
 /** 규칙에서 일어난 일을 그림, 소리, 카메라로 바꾼다. */
 export class Show {
   readonly heroBody: Body;
-  readonly foeBody: Body;
   readonly hero: Actor;
-  readonly foe: Actor;
   readonly wardrobe: Wardrobe;
   private readonly heroArmor = armorMaterial({ marks: 'hero', wear: 0.3 });
-  private readonly foeArmor = armorMaterial({ marks: 'foe', wear: 0.85, clearcoat: 0.22 });
+  private readonly rivals: Readonly<Record<FoeKind, Rival>>;
+  /** 지금 맞서는 상대. */
+  private rival: Rival;
   private readonly sparks: Sparks;
   private readonly clouds: Clouds;
-  private readonly debris: Debris;
   private lastImpact = -Infinity;
   private readonly heroTrail: Trail;
-  private readonly foeTrail: Trail;
-  private readonly heroJets: Flames<HeroJet>;
-  private readonly foeJets: Flames<'main'>;
+  private readonly heroJets: Flames<Jet>;
   private readonly heroStruts: Struts;
-  private readonly foeStruts: Struts;
   private readonly air: Air;
   private readonly beacons: Beacons;
   /** 방금 떨어져 나간 것들. 그 가운데 가장 큰 것이 쓸 만한 부품이다. */
@@ -130,61 +110,32 @@ export class Show {
   ) {
     const { scene, fxScene, pipeline } = view;
     this.heroBody = new Body(HERO_BODY, heroParts(), this.heroArmor.material);
-    this.foeBody = new Body(FOE_BODY, foeParts(), this.foeArmor.material);
-    const heroRig = new Rig(this.heroBody, { offGrip: BLADE.offGrip, wing: [34, 38], tail: [24, 22] });
-    const foeRig = new Rig(this.foeBody, { offGrip: MAUL.offGrip, wing: [18, 9], tail: [20, 10] });
+    const heroRig = new Rig(this.heroBody, HERO_RIG);
     const blade = heroBlade();
-    const [heroWeapon] = ([[heroRig, blade.body.append(blade.edge), this.heroArmor], [foeRig, foeMaul(), this.foeArmor]] as const).map(([rig, sink, armor]) => {
-      const mesh = new Mesh(sink.toGeometry(), armor.material);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      rig.weapon.add(mesh);
-      return mesh;
-    });
-    this.wardrobe = new Wardrobe(this.heroBody, heroWeapon!);
+    const heroWeapon = new Mesh(blade.body.append(blade.edge).toGeometry(), this.heroArmor.material);
+    heroWeapon.castShadow = true;
+    heroWeapon.receiveShadow = true;
+    heroRig.weapon.add(heroWeapon);
+    this.wardrobe = new Wardrobe(this.heroBody, heroWeapon);
     this.hero = new Actor(this.heroBody, heroRig);
-    this.foe = new Actor(this.foeBody, foeRig);
-    scene.add(this.heroBody.group, this.foeBody.group, this.hitLight, this.bladeLight, this.heroJetLight, this.foeJetLight);
+    scene.add(this.heroBody.group, this.hitLight, this.bladeLight, this.heroJetLight, this.foeJetLight);
     this.heroStruts = new Struts(heroRig, mirrored(HERO_STRUTS), this.heroArmor.material, HERO.frame, HERO.steel, HERO.orange);
-    this.foeStruts = new Struts(foeRig, mirrored(FOE_STRUTS), this.foeArmor.material, FOE.frame, FOE.steel, FOE.brass);
     this.heroBody.group.add(this.heroStruts.group);
-    this.foeBody.group.add(this.foeStruts.group);
 
     const { shared } = pipeline;
     this.sparks = new Sparks(shared);
     this.clouds = new Clouds(shared);
     this.heroTrail = new Trail(shared, new Color(0.5, 3.4, 5.2), 0.34);
-    this.foeTrail = new Trail(shared, new Color(4.6, 0.95, 0.16), 0.3);
     this.heroJets = new Flames(shared, new Color(0.22, 0.85, 1.7));
-    this.foeJets = new Flames(shared, new Color(1.9, 0.5, 0.1));
-    const h = this.heroBody.bones;
-    for (const m of [false, true]) {
-      const s = m ? 'R' : 'L';
-      const side = m ? 'right' : 'left';
-      this.heroJets.add('main', h.pack, [0.72, -1.24, -0.98], [26, 0, 0], 0.62, 8.5, m);
-      this.heroJets.add('main', h[`wing${s}`], [0.62, 2.2, -1.0], [80, 0, 0], 0.45, 6.5, m);
-      this.heroJets.add('main', h[`wing${s}`], [0.62, 4.1, -1.0], [80, 0, 0], 0.36, 5.2, m);
-      this.heroJets.add('main', h[`shin${s}`], [0.46, -3.22, -1.18], [36, 0, 0], 0.37, 3.6, m);
-      this.heroJets.add('main', h[`shin${s}`], [-0.46, -3.22, -1.18], [36, 0, 0], 0.37, 3.6, m);
-      this.heroJets.add(side, h[`skirtS${s}`], [1.0, -0.5, 0], [0, 0, 84], 0.32, 4.6, m);
-      for (const z of [0.42, -0.42]) this.heroJets.add(side, h[`pauldron${s}`], [2.02, 0.74, z], [0, 0, 94], 0.24, 4.2, m);
-      for (const x of [0.44, 1.02]) {
-        this.heroJets.add('front', h[`pauldron${s}`], [x, 0.28, 1.46], [-90, 0, 0], 0.21, 3.4, m);
-        this.heroJets.add('back', h[`pauldron${s}`], [x, 0.28, -1.46], [90, 0, 0], 0.21, 3.4, m);
-      }
-      for (const y of [-0.42, -1.16]) this.heroJets.add('back', h[`skirtS${s}`], [0.6, y, -1.0], [76, 0, 4], 0.28, 3.8, m);
-      this.foeJets.add('main', this.foeBody.bones.pack, [1.0, -1.7, -1.1], [22, 0, 0], 0.56, 8, m);
-    }
-    for (const y of [8.3, 10.1]) this.foeJets.add('main', foeRig.weapon, [0, y, -1.6], [90, 0, 0], 0.56, 5.5);
+    layJets(this.heroJets, this.heroBody.bones);
     this.air = new Air(shared);
     this.beacons = new Beacons(shared);
     this.beacons.onLand = (at, grade) => {
       this.clouds.puff({ kind: 'ring', at: new Vector3(at.x, 0.2, at.z), life: 0.7, size: [1, grade === 'proto' ? 13 : 8], color: GLOW[grade] });
       this.sound()?.play('drop', grade === 'custom' || grade === 'proto' ? 2 : 1);
     };
-    fxScene.add(this.air.group, ...this.beacons.meshes, this.clouds.mesh, this.heroTrail.mesh, this.foeTrail.mesh, this.sparks.mesh, ...this.heroJets.meshes, ...this.foeJets.meshes);
-    this.debris = new Debris(scene, this.foeArmor.material, [FOE.plate, FOE.steel]);
-    this.debris.onImpact = (at, speed, radius) => {
+    fxScene.add(this.air.group, ...this.beacons.meshes, this.clouds.mesh, this.heroTrail.mesh, this.sparks.mesh, ...this.heroJets.meshes);
+    const thud: Debris['onImpact'] = (at, speed, radius) => {
       this.dust(at, 5, radius * 2.2, 0.5);
       this.sparks.burst({ at, dir: UP, spread: 1.2, count: Math.round(speed), speed: [4, 20], life: [0.2, 0.7], size: [0.02, 0.05], color: EMBER });
       // 조각은 기체의 발보다 가볍다. 우르르 떨어질 때는 앞 조각과 가까울수록 작게 내고, 거의 겹치면 한 소리로 친다.
@@ -195,35 +146,64 @@ export class Show {
       this.lastImpact = now;
       this.sound()?.play('step', Math.min(speed / 9, 2) * (gap < 0.15 ? 0.16 : gap < 0.25 ? 0.25 : 0.4));
     };
+    const rival = (kind: FoeKind): Rival => {
+      const made = new Rival(kind, scene, fxScene, shared);
+      made.debris.onImpact = thud;
+      return made;
+    };
+    this.rivals = { mute: rival('mute'), after: rival('after') };
+    this.rival = this.rivals.mute;
+    this.rival.shown = true;
   }
 
-  /** 불꽃까지 켜고 화면 밖의 적까지 한 번 그려, 첫 싸움 도중에 재질을 만드느라 멈칫하지 않게 한다. */
+  get foe(): Actor {
+    return this.rival.actor;
+  }
+
+  /** 맞설 상대를 바꾼다. 다음 reset부터 온전한 모습으로 선다. */
+  face(kind: FoeKind): void {
+    if (this.rival.kind === kind) return;
+    this.rival.reset();
+    this.rival.shown = false;
+    this.rival = this.rivals[kind];
+    this.foeJetLight.color.set(this.rival.look.light.color);
+    this.rival.shown = true;
+  }
+
+  /** 상대마다 불꽃까지 켜고 화면 밖에 있어도 한 번 그려, 첫 싸움 도중에 재질을 만드느라 멈칫하지 않게 한다. */
   warm(draw: () => void): void {
+    const { kind } = this.rival;
     this.heroBody.group.updateMatrixWorld(true);
-    this.foeBody.group.updateMatrixWorld(true);
     this.heroJets.update(1, { main: 1, left: 1, right: 1, front: 1, back: 1 });
-    this.foeJets.update(1, { main: 1 });
-    const hidden: Object3D[] = [];
-    this.foeBody.group.traverse((part) => {
-      if (part.frustumCulled) hidden.push(part);
-      part.frustumCulled = false;
-    });
     for (const mesh of this.beacons.meshes) mesh.visible = true;
-    draw();
+    for (const next of ['after', 'mute'] as const) {
+      this.face(next);
+      const { body, jets, ghosts, actor } = this.rival;
+      body.group.updateMatrixWorld(true);
+      jets.update(1, { main: 1, left: 1, right: 1, front: 1, back: 1 });
+      ghosts?.trace(this.now, actor.position.clone().addScalar(99));
+      const hidden: Object3D[] = [];
+      body.group.traverse((part) => {
+        if (part.frustumCulled) hidden.push(part);
+        part.frustumCulled = false;
+      });
+      draw();
+      for (const part of hidden) part.frustumCulled = true;
+      ghosts?.clear();
+    }
     for (const mesh of this.beacons.meshes) mesh.visible = false;
-    for (const part of hidden) part.frustumCulled = true;
+    this.face(kind);
   }
 
   reset(): void {
-    for (const c of [this.sparks, this.clouds, this.debris, this.beacons, this.heroTrail, this.foeTrail]) c.clear();
+    for (const c of [this.sparks, this.clouds, this.beacons, this.heroTrail]) c.clear();
+    this.rival.reset();
+    this.rival.shown = true;
     this.torn = [];
     this.lastImpact = -Infinity;
     this.settle();
     this.cuts.fill(null);
-    for (let i = 0; i < MAX_CUTS; i++) this.foeArmor.uniforms.uCutPlane.value[i]!.set(0, 0, 0, 0);
-    for (const bone of Object.values(this.foeBody.bones)) bone.visible = true;
-    for (const mesh of this.foeBody.meshes) mesh.visible = true;
-    this.foeBody.group.visible = true;
+    for (let i = 0; i < MAX_CUTS; i++) this.rival.armor.uniforms.uCutPlane.value[i]!.set(0, 0, 0, 0);
     this.view.ground.clearScars();
     this.waves.length = 0;
     this.light = this.radial = this.split = this.cool = this.hold = this.hush = this.burst = 0;
@@ -362,7 +342,7 @@ export class Show {
     for (let i = 0; i < 9; i++) this.clouds.puff({ kind: 'dust', at: low, velocity: [(Math.random() - 0.5) * 9, 9 + Math.random() * 15, (Math.random() - 0.5) * 9], life: 1.4 + Math.random(), size: [1.4, 4.5 + Math.random() * 2.5], color: DUST, alpha: 0.75 });
     this.splash(low, 160, 30);
     this.sparks.burst({ at: low, dir: UP, spread: 1.1, count: 120, speed: [8, 46], life: [0.3, 1.3], size: [0.03, 0.1], color: HOT });
-    this.debris.scatter(low, UP, 16, 21, [0.3, 1.3]);
+    this.rival.debris.scatter(low, UP, 16, 21, [0.3, 1.3]);
   }
 
   // ---- 사건 ----
@@ -372,19 +352,21 @@ export class Show {
     const { chase, hud } = this;
     switch (e.type) {
       case 'step': {
-        const heavy = e.who === 'foe';
+        const foe = e.who === 'foe';
+        const weight = foe ? this.rival.look.weight.step : 0.85;
+        const heavy = weight > 1;
         const at = new Vector3(e.x, 0.2, e.z);
         const k = clamp(e.stride / 5, 0.35, 1.2);
         this.dust(at, heavy ? 8 : 5, (heavy ? 3.4 : 2.1) * k, heavy ? 0.5 : 0.34);
         this.splash(at, Math.round((heavy ? 46 : 24) * k), heavy ? 15 : 11);
         const n = this.near(at);
-        audio?.play('step', (heavy ? 1.7 : 0.85) * k * n);
+        audio?.play('step', weight * k * n);
         chase.push(0, (heavy ? -15 : -5) * k * n, 0);
         break;
       }
       case 'swing':
         if (e.who === 'hero') this.swing = 1;
-        audio?.play('swing', e.who === 'foe' ? 2 : e.move === 'crash' ? 1.6 : 1);
+        audio?.play('swing', e.who === 'foe' ? this.rival.look.weight.swing : e.move === 'crash' ? 1.6 : 1);
         break;
       case 'hit':
         this.strike(e);
@@ -428,6 +410,14 @@ export class Show {
         chase.punch(44);
         break;
       case 'land':
+        if (!e.quakes) {
+          // 소리 없이 내려선다. 물과 먼지만 둥글게 밀려난다
+          this.clouds.puff({ kind: 'ring', at: new Vector3(e.at.x, 0.2, e.at.z), life: 0.7, size: [2, 17], color: scaled(this.rival.look.eye, 0.06) });
+          this.dust(e.at, 14, 6, 0.4);
+          this.splash(e.at, 90, 16);
+          audio?.play('dash', 0.7);
+          break;
+        }
         this.quake(e.at, 14);
         this.dust(e.at, 18, 13, 0.4);
         audio?.play('slam');
@@ -439,8 +429,8 @@ export class Show {
       case 'tell': {
         hud.danger();
         audio?.play('tell');
-        const eye = this.foeBody.bones.head.localToWorld(new Vector3(0.2, 0.5, 1.4));
-        this.clouds.puff({ kind: 'flash', at: eye, life: 0.42, size: [1.5, 7.5], color: [15, 1.6, 0.5] });
+        const eye = this.rival.body.bones.head.localToWorld(new Vector3(0.2, 0.5, 1.4));
+        this.clouds.puff({ kind: 'flash', at: eye, life: 0.42, size: [1.5, 7.5], color: this.rival.look.eye });
         break;
       }
       case 'dash': {
@@ -455,6 +445,47 @@ export class Show {
         const from = this.hero.heart(new Vector3()).addScaledVector(e.dir, -4);
         this.clouds.puff({ kind: 'flash', at: from, life: 0.16, size: [2, 8], color: [0.9, 3.2, 5.2] });
         this.shock(from, 0.014, 2);
+        break;
+      }
+      case 'surge': {
+        const p = this.foe.position;
+        const k = clamp(e.speed / 90, 0.3, 1.2);
+        this.rival.burst = 1;
+        if (this.rival.kind === 'mute') break;
+        this.dust(new Vector3(p.x, 0.3, p.z), 8, 3.4 * k, 0.45);
+        this.splash(p, Math.round(70 * k), 22);
+        this.clouds.puff({ kind: 'flash', at: this.foe.heart(new Vector3()).addScaledVector(e.dir, -4), life: 0.16, size: [2, 8 * k], color: scaled(this.rival.look.eye, 0.34) });
+        audio?.play('dash', 0.75 * k * this.near(p));
+        break;
+      }
+      case 'slip': {
+        const heart = this.foe.heart(new Vector3());
+        this.rival.burst = 1;
+        audio?.play('dash', 0.85 * this.near(heart));
+        this.clouds.puff({ kind: 'flash', at: heart, life: 0.2, size: [2, 10], color: scaled(this.rival.look.eye, 0.4) });
+        this.shock(heart, 0.014, 2);
+        this.splash(this.foe.position, 60, 20);
+        hud.say(e.again ? '피해야 칼이 통한다' : '흘려 피함', 'hot');
+        break;
+      }
+      case 'ignite': {
+        const heart = this.foe.heart(new Vector3());
+        const ground = new Vector3(heart.x, 0.2, heart.z);
+        const { eye, light } = this.rival.look;
+        hud.say('출력 해방', 'hot');
+        audio?.play('collapse');
+        audio?.play('dash', 1.4);
+        this.rival.burst = 1;
+        this.cool = 1;
+        this.hold = 0.7;
+        for (const [life, size] of [[0.6, 24], [1.0, 40]] as const) this.clouds.puff({ kind: 'ring', at: ground, life, size: [2, size], color: scaled(eye, 0.3) });
+        this.clouds.puff({ kind: 'flash', at: heart, life: 0.5, size: [3, 17], color: scaled(eye, 0.6) });
+        this.sparks.burst({ at: heart, dir: UP, spread: 1.7, count: 260, speed: [12, 80], life: [0.4, 1.8], size: [0.03, 0.1], color: scaled(eye, 1.4), drag: 1.8 });
+        this.dust(ground, 22, 9, 0.55);
+        this.splash(heart, 160, 34);
+        this.flare(heart, 1.3, light.color);
+        this.shock(heart, 0.05, 1.5);
+        chase.punch(-60);
         break;
       }
       case 'skid':
@@ -494,7 +525,7 @@ export class Show {
         this.smoke(this.foe.heart(new Vector3()), 6, 3.4);
         // 무릎과 어깨의 관이 터져 김이 뿜는다
         for (const side of SIDES) for (const bone of [`shin${side}`, `arm${side}`] as const) {
-          const at = this.foeBody.bones[bone].getWorldPosition(new Vector3());
+          const at = this.rival.body.bones[bone].getWorldPosition(new Vector3());
           for (let i = 0; i < 4; i++) this.clouds.puff({ kind: 'dust', at, velocity: [(Math.random() - 0.5) * 22, 4 + Math.random() * 9, (Math.random() - 0.5) * 22], life: 0.6 + Math.random() * 0.5, size: [0.4, 3.2], color: [1.1, 1.1, 1.12], alpha: 0.5 });
           this.sparks.burst({ at, dir: UP, spread: 1.3, count: 34, speed: [6, 34], life: [0.2, 0.9], size: [0.03, 0.08], color: HOT });
         }
@@ -528,9 +559,9 @@ export class Show {
     this.clouds.puff({ kind: 'flash', at: e.at.clone().addScaledVector(out, 1.5), life: 0.16 + big * 0.08, size: [2, 7.5 + big * 5], color: flash ? [5, 9, 12] : [12, 6.5, 2.6] });
     for (let i = 0; i < 3 + big * 5; i++) this.clouds.puff({ kind: 'fire', at: e.at.clone().add(jitter(1 + big)), velocity: [e.dir.x * 9 + (Math.random() - 0.5) * 7, e.dir.y * 7 + 2, e.dir.z * 9 + (Math.random() - 0.5) * 7], life: 0.35 + Math.random() * 0.4, size: [0.6, 2 + big * 1.6 + Math.random()], color: SOOT, alpha: 0.9 });
     this.smoke(e.at, 3 + big * 4, 2.4 + big);
-    this.debris.scatter(e.at, e.dir.clone().addScaledVector(out, 0.5), 5 + big * 12, 20 + big * 9, [0.18, 0.7 + big * 0.5]);
+    this.rival.debris.scatter(e.at, e.dir.clone().addScaledVector(out, 0.5), 5 + big * 12, 20 + big * 9, [0.18, 0.7 + big * 0.5]);
     this.addCut(e.at, e.normal, flash ? 6.5 : 3.6 + big * 1.4, 1);
-    this.foeArmor.uniforms.uHit.value = 1;
+    this.rival.armor.uniforms.uHit.value = 1;
     this.flare(e.at.clone().addScaledVector(out, 3), 0.9 + big * 0.5, flash ? 0xffb070 : 0xff8a3c);
     this.shock(e.at, 0.01 + big * 0.02, 2.2);
     this.dust(new Vector3(this.foe.position.x, 0.3, this.foe.position.z), 6 + big * 8, 3.4 + big * 2, 0.45);
@@ -545,7 +576,7 @@ export class Show {
   }
 
   private addCut(at: Vector3, normal: Vector3, length: number, heat: number): void {
-    const chest = this.foeBody.bones.chest;
+    const chest = this.rival.body.bones.chest;
     chest.updateWorldMatrix(true, false);
     const inv = chest.matrixWorld.clone().invert();
     this.cuts[this.cutHead] = { at: at.clone().applyMatrix4(inv), normal: normal.clone().transformDirection(inv), length, heat };
@@ -553,34 +584,34 @@ export class Show {
   }
 
   private tear(bones: readonly BoneName[], dir: Vector3): void {
-    const from = this.debris.wrecks.length;
+    const from = this.rival.debris.wrecks.length;
     for (const name of bones) {
-      const bone = this.foeBody.bones[name];
-      const mesh = this.foeBody.mesh(name);
+      const bone = this.rival.body.bones[name];
+      const mesh = this.rival.body.mesh(name);
       if (!mesh || !mesh.visible) continue;
       const at = bone.getWorldPosition(new Vector3());
       const away = at.clone().sub(this.foe.heart(new Vector3())).setY(0).normalize();
       const v = dir.clone().multiplyScalar(9 + Math.random() * 7).addScaledVector(away, 8).addScaledVector(UP, 13 + Math.random() * 6);
-      this.debris.detach(mesh, v, jitter(9));
+      this.rival.debris.detach(mesh, v, jitter(9));
       bone.visible = false;
       this.sparks.burst({ at, dir: away.clone().addScaledVector(UP, 0.6), spread: 0.9, count: 110, speed: [8, 55], life: [0.3, 1.3], size: [0.03, 0.1], color: HOT });
-      this.debris.scatter(at, away, 10, 19, [0.2, 0.8]);
+      this.rival.debris.scatter(at, away, 10, 19, [0.2, 0.8]);
       this.smoke(at, 5, 2.8);
     }
-    this.torn = this.debris.wrecks.slice(from);
+    this.torn = this.rival.debris.wrecks.slice(from);
   }
 
   private explode(at: Vector3): void {
-    const old = this.debris.wrecks.length;
-    this.foeBody.group.updateMatrixWorld(true);
-    for (const mesh of [...this.foeBody.meshes]) {
+    const old = this.rival.debris.wrecks.length;
+    this.rival.body.group.updateMatrixWorld(true);
+    for (const mesh of [...this.rival.body.meshes]) {
       if (!mesh.visible) continue;
       const from = mesh.parent!.getWorldPosition(new Vector3()).sub(at);
       const v = from.setY(from.y * 0.5 + 2).normalize().multiplyScalar(16 + Math.random() * 20).addScaledVector(UP, 12 + Math.random() * 14);
-      this.debris.detach(mesh, v, jitter(12));
+      this.rival.debris.detach(mesh, v, jitter(12));
     }
-    this.torn = this.debris.wrecks.slice(old);
-    this.foeBody.group.visible = false;
+    this.torn = this.rival.debris.wrecks.slice(old);
+    this.rival.body.group.visible = false;
     this.clouds.puff({ kind: 'flash', at, life: 0.3, size: [5, 22], color: [9, 4.4, 1.6] });
     this.clouds.puff({ kind: 'ring', at: new Vector3(at.x, 0.2, at.z), life: 0.9, size: [3, 46], color: [2.4, 1.1, 0.45] });
     for (let i = 0; i < 46; i++) {
@@ -591,7 +622,7 @@ export class Show {
     for (let i = 0; i < 26; i++) this.clouds.puff({ kind: 'dust', at: at.clone().add(jitter(5)), velocity: [(Math.random() - 0.5) * 16, 9 + Math.random() * 15, (Math.random() - 0.5) * 16], life: 2.6 + Math.random() * 3, size: [3, 11 + Math.random() * 7], color: SOOT, alpha: 0.8 });
     this.sparks.burst({ at, dir: UP, spread: 1.7, count: 620, speed: [14, 120], life: [0.5, 2.6], size: [0.03, 0.11], color: EMBER, drag: 1.3 });
     this.quake(new Vector3(at.x, 0, at.z), 17);
-    this.debris.scatter(at, UP, 70, 38, [0.3, 1.7]);
+    this.rival.debris.scatter(at, UP, 70, 38, [0.3, 1.7]);
     this.flare(at, 2.4, 0xff7a2c);
     this.shock(at, 0.06, 1.9);
     this.chase.push(0, 76, 0);
@@ -606,46 +637,41 @@ export class Show {
   afterStep(dt: number, battle: Battle): void {
     this.now += dt;
     this.heroTrail.add(this.now, this.hero.weaponPoint(BLADE.base + 1.2, new Vector3()), this.hero.weaponPoint(BLADE.tip, new Vector3()), battle.heroCuts);
-    if (this.foeBody.group.visible) this.foeTrail.add(this.now, this.foe.weaponPoint(5.5, new Vector3()), this.foe.weaponPoint(MAUL.tip, new Vector3()), battle.foeCuts);
-    this.debris.update(dt);
+    const { trail, look } = this.rival;
+    if (this.rival.shown) trail.add(this.now, this.foe.weaponPoint(look.trail.from, new Vector3()), this.foe.weaponPoint(look.trail.to, new Vector3()), battle.foeCuts);
+    this.rival.debris.update(dt);
   }
 
   /** 가는 쪽의 반대로 뿜는다. 제동할 때는 가는 쪽으로 뿜는다. */
   private thrust(dt: number, boost: number, battle: Battle): void {
-    const { hero, foe } = this;
+    const { hero, foe, rival } = this;
     this.burst *= Math.exp(-6.5 * dt);
     const v = hero.velocity;
     const speed = Math.max(Math.hypot(v.x, v.z), 1);
-    const c = Math.cos(hero.yaw);
-    const s = Math.sin(hero.yaw);
     const way = battle.skidding ? -1 : 1;
-    const x = ((v.x * c - v.z * s) / speed) * way;
-    const z = ((v.x * s + v.z * c) / speed) * way;
-    const fast = clamp(speed / 26, 0, 1);
-    const small = Math.max(boost * 0.6 * fast, this.burst * 1.5);
-    const ahead = battle.skidding ? 0 : 0.35 + 0.65 * Math.max(z, 0);
-    this.heroJets.update(dt, {
-      main: battle.skidding ? 0 : boost * (fast > 0.5 ? ahead : 1) + this.burst * 0.7 * Math.max(z, 0),
-      left: small * Math.max(-x, 0), right: small * Math.max(x, 0), front: small * Math.max(-z, 0), back: small * Math.max(z, 0),
-    });
+    const small = Math.max(boost * 0.6 * clamp(speed / 26, 0, 1), this.burst * 1.5);
+    this.heroJets.update(dt, vector(hero, battle.skidding ? 0 : boost, small, battle.skidding ? 0 : this.burst * 0.7, way));
     const lit = this.heroJetLight;
     lit.position.set(hero.position.x, hero.position.y + 7.5 + hero.pose.py, hero.position.z).addScaledVector(v, (-5.5 * way) / speed);
-    if (speed < 6) lit.position.add(new Vector3(-s * 5, 0, -c * 5));
+    if (speed < 6) lit.position.add(new Vector3(-Math.sin(hero.yaw) * 5, 0, -Math.cos(hero.yaw) * 5));
     lit.intensity = (boost * 230 + this.burst * 950) * (0.92 + Math.sin(this.now * 77) * 0.08);
 
-    const heat = this.foeBody.group.visible ? clamp(foe.pose.bo, 0, 1) : 0;
-    this.foeJets.update(dt, { main: heat });
+    const { light } = rival.look;
+    rival.burst *= Math.exp(-5 * dt);
+    const heat = rival.shown ? clamp(foe.pose.bo, 0, 1) : 0;
+    rival.jets.update(dt, vector(foe, heat, Math.max(heat * 0.5, rival.burst * 1.4)));
     this.foeJetLight.position.set(foe.position.x - Math.sin(foe.yaw) * 5, foe.position.y + 8, foe.position.z - Math.cos(foe.yaw) * 5);
-    this.foeJetLight.intensity = heat * 520 * (0.9 + Math.sin(this.now * 63) * 0.1);
+    this.foeJetLight.intensity = ((rival.shown ? light.idle : 0) + heat * light.full) * (0.9 + Math.sin(this.now * 63) * 0.1);
   }
 
   /** 땅에 닿은 채 미끄러지는 발이 불꽃과 먼지를 낸다. */
   private scrape(actor: Actor, heavy: boolean, dt: number): void {
+    const who = actor === this.hero ? 'hero' : 'foe';
     for (const side of SIDES) {
       const foot = actor.rig.joint(`foot${side}`).p;
       const [x, z] = actor.toWorld(foot.x, foot.z);
       const at = new Vector3(x, 0.2, z);
-      const key = `${heavy ? 'foe' : 'hero'}${side satisfies Side}`;
+      const key = `${who}${side satisfies Side}`;
       const last = this.feet.get(key);
       this.feet.set(key, at);
       if (!last || foot.y > 1.5 || actor.position.y > 0.5) continue;
@@ -663,10 +689,11 @@ export class Show {
   frame(real: number, stepped: number, battle: Battle): void {
     if (stepped === 0) {
       this.now += real * 0.12;
-      this.debris.update(real * 0.12);
+      this.rival.debris.update(real * 0.12);
     }
     this.fly(real);
-    const { heroBody, foeBody, view } = this;
+    const { heroBody, rival, view } = this;
+    const { body: foeBody, look } = rival;
     heroBody.group.updateMatrixWorld(true);
     foeBody.group.updateMatrixWorld(true);
     const heroPose = this.hero.pose;
@@ -674,9 +701,9 @@ export class Show {
     const flow = stepped > 0 ? stepped : real * 0.12;
     this.air.update(real, flow, view.camera);
     this.heroStruts.update();
-    this.foeStruts.update();
+    rival.struts.update();
     this.thrust(flow, boost, battle);
-    for (const [actor, heavy] of [[this.hero, false], [this.foe, true]] as const) if (stepped > 0) this.scrape(actor, heavy, stepped);
+    for (const [actor, heavy] of [[this.hero, false], [this.foe, look.weight.step > 1]] as const) if (stepped > 0) this.scrape(actor, heavy, stepped);
 
     // 분사하며 미끄러지면 물보라가 인다
     const speed = Math.hypot(this.hero.velocity.x, this.hero.velocity.z);
@@ -687,15 +714,16 @@ export class Show {
     }
     // 배기와 상처에서 새는 연기
     this.exhaust -= stepped;
-    if (this.exhaust <= 0 && foeBody.group.visible) {
+    if (this.exhaust <= 0 && rival.shown) {
       this.exhaust = 0.13;
       const hurt = 1 - battle.foe.hp / battle.foe.max;
-      for (const side of SIDES) {
-        const stack = foeBody.bones[`wing${side}`];
-        const at = stack.localToWorld(new Vector3(side === 'L' ? 0.35 : -0.35, 4.6, -0.5));
-        this.clouds.puff({ kind: 'dust', at, velocity: [(Math.random() - 0.5) * 2, 6, (Math.random() - 0.5) * 2 - 1], life: 1.6, size: [0.6, 3], color: SOOT, alpha: 0.3 + hurt * 0.35 });
-        if (!stack.visible) this.sparks.burst({ at, dir: UP, spread: 1, count: 5, speed: [4, 18], life: [0.2, 0.8], size: [0.02, 0.05], color: HOT });
+      for (const [bone, x, y, z] of look.vents.at) {
+        const vent = foeBody.bones[bone];
+        const at = vent.localToWorld(new Vector3(x, y, z));
+        this.clouds.puff({ kind: 'dust', at, velocity: [(Math.random() - 0.5) * 2, 6, (Math.random() - 0.5) * 2 - 1], life: 1.6, size: [0.6, 3], color: SOOT, alpha: look.vents.alpha + hurt * 0.35 });
+        if (!vent.visible) this.sparks.burst({ at, dir: UP, spread: 1, count: 5, speed: [4, 18], life: [0.2, 0.8], size: [0.02, 0.05], color: HOT });
       }
+      if (look.embers) this.sparks.burst({ at: this.foe.heart(new Vector3()).add(jitter(1.4)), dir: UP, spread: 1.5, count: battle.foe.raged ? 9 : 3, speed: [1, 7], life: [0.6, 1.7], size: [0.03, 0.08], color: look.embers, gravity: -3, drag: 1 });
       if (battle.foe.mode === 'fall') {
         const at = this.foe.heart(new Vector3()).add(jitter(3));
         this.sparks.burst({ at, dir: UP, spread: 1.4, count: 26, speed: [6, 40], life: [0.2, 1], size: [0.03, 0.09], color: HOT });
@@ -711,10 +739,16 @@ export class Show {
     hero.uTime.value = this.now;
     hero.uGlow.value = 1 + charge * 1.7 + this.swing * 0.8 + (battle.hero.ready ? Math.sin(this.now * 40) * 0.25 : 0);
     hero.uHit.value *= Math.exp(-7 * real);
-    const foe = this.foeArmor.uniforms;
+    const foe = rival.armor.uniforms;
     foe.uTime.value = this.now;
     foe.uHit.value *= Math.exp(-9 * real);
-    foe.uGlow.value = battle.foe.mode === 'attack' ? 1.9 : battle.foe.mode === 'fall' ? 1.6 + Math.sin(this.now * 60) * 1.2 : 1;
+    const { mode, raged } = battle.foe;
+    foe.uGlow.value = mode === 'fall' ? 1.6 + Math.sin(this.now * 60) * 1.2 : (mode === 'attack' ? 1.9 : 1) + (raged ? 0.7 + Math.sin(this.now * 9) * 0.3 : 0);
+    // 빠르게 움직이는 동안 지나온 자리에 잔상이 남는다
+    if (rival.ghosts) {
+      if (rival.shown && (mode === 'slip' || mode === 'attack' || raged) && Math.hypot(this.foe.velocity.x, this.foe.velocity.z) > 26) rival.ghosts.trace(this.now, this.foe.position);
+      rival.ghosts.update(this.now);
+    }
     const chest = foeBody.bones.chest.matrixWorld;
     this.cuts.forEach((c, i) => {
       if (!c) return;
@@ -733,7 +767,7 @@ export class Show {
     this.clouds.update(this.now);
     this.beacons.update(flow);
     this.heroTrail.update(this.now);
-    this.foeTrail.update(this.now);
+    rival.trail.update(this.now);
 
     // 화면
     const fx = view.pipeline.fx;
@@ -768,6 +802,8 @@ export class Show {
     view.focus((this.hero.position.x + this.foe.position.x) / 2, (this.hero.position.z + this.foe.position.z) / 2);
   }
 }
+
+const scaled = (c: readonly [number, number, number], k: number): [number, number, number] => [c[0] * k, c[1] * k, c[2] * k];
 
 function jitter(r: number): Vector3 {
   return new Vector3((Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r, (Math.random() - 0.5) * 2 * r);

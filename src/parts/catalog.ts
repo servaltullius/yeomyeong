@@ -1,4 +1,4 @@
-import type { Trait, Tune } from '../game/tune';
+import type { FoeKind, Trait, Tune } from '../game/tune';
 
 export const SLOTS = ['blade', 'arms', 'shoulders', 'legs', 'back'] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -37,13 +37,27 @@ interface LineInfo {
   lean: Partial<Record<Stat, number>>;
   /** 세 개를 맞췄을 때. */
   set: Trait;
-  weight: number;
 }
 
 export const LINE: Record<Line, LineInfo> = {
-  dawn: { name: '여명', from: '묵언이 전리품으로 걸고 다니던 아군 부품', lean: {}, set: 'mend', weight: 25 },
-  mute: { name: '묵언', from: '통신 차단 중장기의 장갑을 뜯어 고친 것', lean: { armor: 0.03, boost: -0.015 }, set: 'steady', weight: 45 },
-  after: { name: '잔광', from: '먼저 쓰러진 고속형 3호기의 유품', lean: { boost: 0.02, cool: -0.02, hull: -0.02 }, set: 'wake', weight: 30 },
+  dawn: { name: '여명', from: '적이 전리품으로 걸고 다니던 아군 부품', lean: {}, set: 'mend' },
+  mute: { name: '묵언', from: '통신 차단 중장기의 장갑을 뜯어 고친 것', lean: { armor: 0.03, boost: -0.015 }, set: 'steady' },
+  after: { name: '잔광', from: '먼저 쓰러진 고속형 3호기의 유품', lean: { boost: 0.02, cool: -0.02, hull: -0.02 }, set: 'wake' },
+};
+
+interface EnemyInfo {
+  name: string;
+  what: string;
+  /** 이 단계까지 가야 만난다. */
+  meet: number;
+  /** 뜯어낸 부품의 계열이 나올 가중치. */
+  lines: Record<Line, number>;
+}
+
+/** 맞서는 상대. 뜯어내려는 계열에 맞춰 고르게, 저마다 제 계열이 가장 많이 나온다. */
+export const ENEMY: Record<FoeKind, EnemyInfo> = {
+  mute: { name: '묵언', what: '통신 차단 중장기', meet: 1, lines: { dawn: 25, mute: 45, after: 30 } },
+  after: { name: '잔광', what: '다시 일어선 3호기', meet: 2, lines: { dawn: 25, mute: 18, after: 57 } },
 };
 
 interface GradeInfo {

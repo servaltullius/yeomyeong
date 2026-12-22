@@ -2,21 +2,18 @@ import { Vector3 } from 'three';
 import { clamp, follow, lerp, wrapAngle } from '../core/math';
 import type { Actor } from '../mech/actor';
 import { BLADE } from '../mech/hero';
-import { MAUL } from '../mech/foe';
 import { BOOST, COIL, COMBO, FLASH, KNEEL, REEL, RUN, SKID, type Attack } from '../mech/motions';
-import { FOE_ATTACKS, FOE_DROP, FOE_FALL, FOE_STAGGER, FOE_STAND, FOE_WALK, type FoeAttack, type FoeMove } from '../mech/foeMotions';
+import type { Blow, FoeAttack, FoeMove } from '../mech/foeMotions';
 import { STAND } from '../mech/pose';
 import type { BoneName, Side } from '../mech/skeleton';
-import { FIRST, PLAIN, type Threat, type Trait, type Tune } from './tune';
+import { FOE, type FoeSpec } from './foes';
+import { FIRST, PLAIN, type FoeKind, type Threat, type Trait, type Tune } from './tune';
 
 /** 한 걸음의 가장 긴 시간. 칼이 1초에 200m 넘게 움직여서 잘게 나눈다. */
 const STEP = 1 / 120;
 const ARENA = 40;
 /** 파고든 뒤 멈춰 서는 세기. */
 const BRAKE = 16;
-const GUARD = 100;
-const GUARD_GROWTH = 45;
-const GUARD_MAX = 235;
 /** 이보다 빠르게 달리다 힘을 빼면 발로 땅을 긁으며 멈춘다. */
 const SKID_FROM = 24;
 /** 적의 둘레를 도는 가장 빠른 각속도(초당 라디안). 코앞에서 전속력으로 돌면 눈이 돌고, 적이 절대 따라잡지 못한다. */
@@ -28,6 +25,8 @@ const CHARGE = 0.7;
 
 const HERO_RADIUS = 2.3;
 const FOE_RADIUS = 3.6;
+/** 몸으로 들이받을 때 닿는 거리. */
+const BUMP = FOE_RADIUS + HERO_RADIUS + 1.8;
 const GAP = 7.2;
 const DASH_TIME = 0.3;
 const DASH_GRACE = 0.24;
@@ -35,10 +34,16 @@ const BUFFER = 0.28;
 const COOL = 0.42;
 /** 연속 점화가 있으면 회피하던 중에도 이때부터 다시 튄다. */
 const REDASH = 0.15;
-const HULL = { hero: 100, foe: 2400 };
-/** 특성이 더하는 크기. */
+/** 모아 베기로 스쳐 지나가는 동안은 맞지 않는다(초). 그 뒤로는 회피로 뒷동작을 끊을 수 있다. */
+const FLASH_SAFE = 0.6;
+const HULL = 100;
+/** 이보다 높이 떠 있으면 칼이 닿지 않는다. */
+const ALOFT = 6;
+/** 마지막 타격 뒤 이만큼 지나면 틈이다. */
+const OPEN = 0.34;
 /** 휘두르는 소리는 이만큼 뒤에 가장 커진다. 칼이 닿기 전에 바람이 먼저 지나가게 앞당겨 알린다. */
 const SWISH = 0.1;
+/** 특성이 더하는 크기. */
 const EXTRA = { echo: 0.45, echoDelay: 0.24, quake: 1.7, ram: 1.7, ramFrom: 30, wake: 1.35, wakeFor: 1.2, mend: 0.12 };
 
 /** 조종. 방향은 세계 좌표다. */
@@ -75,21 +80,19 @@ export type BattleEvent =
   /** 특성이 힘을 냈다. */
   | { type: 'trait'; trait: Trait }
   | { type: 'stagger' }
-  | { type: 'land'; at: Vector3 }
+  | { type: 'land'; at: Vector3; /** 땅을 부수며 내려섰나. */ quakes: boolean }
+  /** 적이 칼을 흘려 피했다. */
+  | { type: 'slip'; dir: Vector3; /** 이미 읽힌 칼을 또 휘둘렀나. */ again: boolean }
+  /** 적이 남은 힘을 다 푼다. */
+  | { type: 'ignite' }
+  /** 적이 파고들기 시작했다. */
+  | { type: 'surge'; dir: Vector3; speed: number }
   | { type: 'fall'; who: Who }
   | { type: 'explode'; at: Vector3 }
   | { type: 'engage' };
 
 type HeroMode = 'free' | 'dash' | 'attack' | 'coil' | 'reel' | 'down';
-type FoeMode = 'away' | 'drop' | 'stalk' | 'attack' | 'stagger' | 'fall' | 'gone';
-
-/** 벗겨지는 순서: 남은 내구 비율이 이보다 낮아지면 그 장갑이 뜯긴다. */
-const PLATES: readonly { below: number; bones: readonly BoneName[] }[] = [
-  { below: 0.78, bones: ['pauldronL'] },
-  { below: 0.56, bones: ['skirtFR', 'skirtSL'] },
-  { below: 0.36, bones: ['pauldronR', 'wingL'] },
-  { below: 0.18, bones: ['foreL', 'handL', 'skirtFL', 'skirtB', 'wingR'] },
-];
+type FoeMode = 'away' | 'drop' | 'stalk' | 'slip' | 'attack' | 'ignite' | 'stagger' | 'fall' | 'gone';
 
 const DAMAGE: Record<Strike, readonly [number, number]> = { rise: [58, 14], sweep: [72, 18], crash: [130, 40], flash: [250, 75] };
 
@@ -106,7 +109,7 @@ export class Battle {
   /** 규칙 안의 시간. 히트스톱과 느린 동작의 영향을 받는다. */
   time = 0;
   readonly hero: { hp: number; max: number; mode: HeroMode; charge: number; ready: boolean; combo: number; hits: number };
-  readonly foe: { hp: number; max: number; mode: FoeMode; poise: number; /** 무너지기까지 버티는 힘. 무너질 때마다 커진다. */ guard: number; move: FoeMove | null };
+  readonly foe: { hp: number; max: number; mode: FoeMode; poise: number; /** 무너지기까지 버티는 힘. 무너질 때마다 커진다. */ guard: number; move: FoeMove | null; /** 남은 힘을 다 풀었나. */ raged: boolean; /** 칼을 읽었나. 여명이 제때 피할 때까지 균형이 깎이지 않는다. */ reads: boolean };
   /** 멈춤이 끝날 때까지 남은 실제 시간. */
   freeze = 0;
   slow = 1;
@@ -138,11 +141,21 @@ export class Battle {
   /** 잔상이 남아 있는 때까지. */
   private wakeUntil = -9;
   private foeAttack: FoeAttack | null = null;
+  /** 공격 안에서 지금 노리는 타격. */
+  private blowAt = 0;
+  private foeSurged = false;
   private foeHit = false;
   private foeSlam = false;
   private foeTold = false;
   private foeSwung = false;
   private foeCool = 1;
+  private slipCool = 0;
+  /** 가장 큰 공격을 한 뒤로 공격한 횟수. */
+  private since = 0;
+  /** 둘레를 도는 쪽과, 쪽을 바꿀 때까지 남은 시간. */
+  private roamSide = 1;
+  private roamLeft = 0;
+  private readonly slipDir = new Vector3();
   /** 때리고 싶은데 상대가 옆으로 돌아 정면에 두지 못한 시간. */
   private foeLost = 0;
   private plates = 0;
@@ -159,16 +172,34 @@ export class Battle {
 
   constructor(
     readonly heroActor: Actor,
-    readonly foeActor: Actor,
+    private rival: { kind: FoeKind; actor: Actor },
     private readonly emit: (e: BattleEvent) => void,
     private readonly random: () => number = Math.random,
   ) {
-    this.hero = { hp: HULL.hero, max: HULL.hero, mode: 'free', charge: 0, ready: false, combo: 0, hits: 0 };
-    this.foe = { hp: HULL.foe, max: HULL.foe, mode: 'away', poise: GUARD, guard: GUARD, move: null };
+    this.hero = { hp: HULL, max: HULL, mode: 'free', charge: 0, ready: false, combo: 0, hits: 0 };
+    this.foe = { hp: 1, max: 1, mode: 'away', poise: 1, guard: 1, move: null, raged: false, reads: false };
     heroActor.onFoot = (e) => this.emit({ type: 'step', who: 'hero', ...e });
-    foeActor.onFoot = (e) => this.emit({ type: 'step', who: 'foe', ...e });
-    foeActor.gait = 1.75;
+    this.face(rival);
     this.reset();
+  }
+
+  get kind(): FoeKind {
+    return this.rival.kind;
+  }
+
+  get foeActor(): Actor {
+    return this.rival.actor;
+  }
+
+  private get spec(): FoeSpec {
+    return FOE[this.rival.kind];
+  }
+
+  /** 맞설 상대를 바꾼다. 다음 reset부터 싸운다. */
+  face(rival: { kind: FoeKind; actor: Actor }): void {
+    this.rival = rival;
+    rival.actor.onFoot = (e) => this.emit({ type: 'step', who: 'foe', ...e });
+    rival.actor.gait = this.spec.gait;
   }
 
   /** 단 부품과 상대의 세기를 정한다. 다음 reset부터 쓴다. */
@@ -182,17 +213,17 @@ export class Battle {
   }
 
   reset(): void {
-    this.hero.max = Math.round(HULL.hero * this.tune.hull);
-    this.foe.max = Math.round(HULL.foe * this.threat.hull);
-    const guard = GUARD * this.threat.guard;
+    this.hero.max = Math.round(HULL * this.tune.hull);
+    this.foe.max = Math.round(this.spec.hull * this.threat.hull);
+    const guard = this.spec.guard[0] * this.threat.guard;
     Object.assign(this.hero, { hp: this.hero.max, mode: 'free', charge: 0, ready: false, combo: 0, hits: 0 });
-    Object.assign(this.foe, { hp: this.foe.max, mode: 'away', poise: guard, guard, move: null });
+    Object.assign(this.foe, { hp: this.foe.max, mode: 'away', poise: guard, guard, move: null, raged: false, reads: false });
     this.heroActor.stop();
     this.foeActor.stop();
     Object.assign(this.heroActor.target, STAND);
     Object.assign(this.heroActor.pose, STAND);
-    Object.assign(this.foeActor.target, FOE_DROP);
-    Object.assign(this.foeActor.pose, FOE_DROP);
+    Object.assign(this.foeActor.target, this.spec.entry.pose);
+    Object.assign(this.foeActor.pose, this.spec.entry.pose);
     this.heroActor.place(0, -14, 0);
     this.foeActor.place(0, 15, Math.PI);
     this.foeActor.position.y = 400;
@@ -213,7 +244,7 @@ export class Battle {
     this.holding = false;
     this.skidding = false;
     this.lastMove = null;
-    this.foeLost = 0;
+    this.foeLost = this.slipCool = this.since = this.roamLeft = 0;
     this.slide.set(0, 0, 0);
     this.foeSlide.set(0, 0, 0);
   }
@@ -222,7 +253,7 @@ export class Battle {
   engage(): void {
     this.foe.mode = 'drop';
     this.foeT = 0;
-    this.foeActor.position.y = 90;
+    this.foeActor.position.y = this.spec.entry.from;
     this.locked = true;
     this.emit({ type: 'engage' });
   }
@@ -237,9 +268,9 @@ export class Battle {
     return this.foe.mode !== 'away' && this.foe.mode !== 'fall' && this.foe.mode !== 'gone';
   }
 
-  /** 칼이 닿는 곳에 있는가. 떨어져 내리는 동안에는 베이지 않는다. */
+  /** 칼이 닿는 곳에 있는가. 떨어져 내리거나 높이 떠 있거나 흘려 피하는 동안에는 베이지 않는다. */
   private get foeInReach(): boolean {
-    return this.foeAlive && this.foe.mode !== 'drop';
+    return this.foeAlive && this.foe.mode !== 'drop' && this.foe.mode !== 'slip' && !this.aloft;
   }
 
   /** 반격으로 모으지 않고 벨 수 있는 남은 시간. */
@@ -256,8 +287,42 @@ export class Battle {
     return within(this.heroT, this.attack?.hit);
   }
 
+  /** 적이 칼을 흘려 피하고 되받아치는 중인가. 이때는 헛친 칼도 거두고 피할 수 있다. */
+  private get answered(): boolean {
+    const { mode, move } = this.foe;
+    return mode === 'slip' || (mode === 'attack' && move === this.spec.slip?.then);
+  }
+
   get foeCuts(): boolean {
-    return within(this.foeT, this.foeAttack?.hit);
+    return within(this.foeT, this.blow?.hit);
+  }
+
+  private get blow(): Blow | undefined {
+    return this.foeAttack?.blows[this.blowAt];
+  }
+
+  /** 적이 뚫고 지나가는 공격을 하는 중인가. 카메라가 적을 따라 돌면 눈이 돈다. */
+  get foePiercing(): boolean {
+    return this.foeAttack?.blows.some((b) => b.through) === true && this.foeT < this.foeAttack.blows.at(-1)!.hit[1] + 0.5;
+  }
+
+  /** 지금 오는 타격. left는 닿기까지 남은 시간이고, 지나간 뒤에는 null이다. */
+  get incoming(): { nth: number; left: number } | null {
+    const { blow } = this;
+    if (!blow || this.foe.mode !== 'attack' || this.foeHit || this.foeT > blow.hit[1]) return null;
+    let at = blow.hit[0];
+    if (blow.body) {
+      const [t0, t1, reach] = blow.lunge;
+      const from = Math.max(this.foeT, t0);
+      at = Math.max(at, from + Math.max(this.distance - BUMP, 0) / (reach / (t1 - t0)));
+    }
+    return { nth: this.blowAt, left: at - this.foeT };
+  }
+
+  /** 적이 헛치고 굳어 있는 틈인가. */
+  get foeOpen(): boolean {
+    const last = this.foeAttack?.blows.at(-1);
+    return this.foe.mode === 'attack' && last !== undefined && this.foeT > last.hit[0] + OPEN;
   }
 
   get heroAttackTime(): number {
@@ -356,7 +421,7 @@ export class Battle {
     const moving = wish.lengthSq() > 0.02;
     this.slide.multiplyScalar(Math.exp(-5.5 * dt));
 
-    const canDash = hero.mode === 'free' || hero.mode === 'coil' || (hero.mode === 'attack' && this.strike !== 'flash' && (this.landed || this.heroT < 0.1));
+    const canDash = hero.mode === 'free' || hero.mode === 'coil' || (hero.mode === 'attack' && (this.strike === 'flash' ? this.heroT >= FLASH_SAFE : this.landed || this.heroT < 0.1 || this.answered));
     if (this.dashCool <= 0) this.spare = this.has('twice');
     const again = this.spare && (canDash || (hero.mode === 'dash' && this.heroT >= REDASH));
     if (this.wants(this.dashAt) && (this.dashCool <= 0 ? canDash : again)) {
@@ -457,6 +522,7 @@ export class Battle {
 
   private begin(index: number | 'flash'): void {
     const attack = index === 'flash' ? FLASH : COMBO[index]!;
+    this.startle();
     const v = this.heroActor.velocity;
     this.ramming = this.has('ram') && this.hero.mode === 'free' && Math.hypot(v.x, v.z) > EXTRA.ramFrom;
     this.go('attack');
@@ -601,7 +667,7 @@ export class Battle {
   }
 
   private separate(): void {
-    if (this.foe.mode === 'away' || this.foe.mode === 'gone' || this.flashing || this.foeActor.position.y > 12) return;
+    if (this.foe.mode === 'away' || this.foe.mode === 'gone' || this.flashing || this.foeActor.position.y > 12 || this.aloft || this.blow?.through) return;
     const a = this.heroActor.position;
     const b = this.foeActor.position;
     const d = Math.max(this.distance, 0.01);
@@ -657,7 +723,8 @@ export class Battle {
     const heavy = move === 'crash' || move === 'flash';
     const clean = move === 'flash';
     foe.hp = Math.max(0, foe.hp - damage);
-    if (foe.mode !== 'stagger') foe.poise -= poise;
+    // 읽힌 칼로는 균형을 흔들지 못한다. 모아 베기는 읽어도 막지 못한다
+    if (foe.mode !== 'stagger' && foe.mode !== 'ignite' && (clean || !foe.reads)) foe.poise -= poise;
     this.hero.hits++;
     const push = new Vector3(a.position.x - this.heroActor.position.x, 0, a.position.z - this.heroActor.position.z).normalize();
     if (move === 'flash') push.copy(dir);
@@ -673,9 +740,10 @@ export class Battle {
     // 멈췄다가 바로 풀리지 않고, 저항을 뚫고 나간다
     if (this.slowLeft < pause + BITE.seconds) this.slowdown(BITE.slow, pause + BITE.seconds);
     this.emit({ type: 'hit', move, at, dir, normal, power: DAMAGE[move][0] / 100, heavy });
-    while (this.plates < PLATES.length && foe.hp / foe.max < PLATES[this.plates]!.below) {
+    const { plates } = this.spec;
+    while (this.plates < plates.length && foe.hp / foe.max < plates[this.plates]!.below) {
       const away = dir.clone().addScaledVector(push, 0.7).normalize();
-      this.emit({ type: 'break', bones: PLATES[this.plates]!.bones, dir: away });
+      this.emit({ type: 'break', bones: plates[this.plates]!.bones, dir: away });
       this.emit({ type: 'spoil', order: this.plates, clean, at: at.clone(), dir: away.clone() });
       this.plates++;
     }
@@ -684,30 +752,37 @@ export class Battle {
       this.foeT = 0;
       this.foeAttack = null;
       foe.move = null;
-      a.play(FOE_FALL);
+      a.play(this.spec.fall);
       this.slowdown(0.22, 0.9);
       this.emit({ type: 'fall', who: 'foe' });
-      this.emit({ type: 'spoil', order: PLATES.length, clean, at: at.clone(), dir: push.clone() });
+      this.emit({ type: 'spoil', order: plates.length, clean, at: at.clone(), dir: push.clone() });
       return;
     }
     // 때리려는 적은 균형이 바닥나거나 모아 베기를 맞아야 끊긴다. 누르기만 해서는 맞는다
-    if (foe.poise <= 0 || (move === 'flash' && foe.mode === 'attack')) {
-      foe.guard = Math.min(foe.guard + GUARD_GROWTH * this.threat.guard, GUARD_MAX * this.threat.guard);
+    if (foe.mode !== 'ignite' && (foe.poise <= 0 || (move === 'flash' && foe.mode === 'attack'))) {
+      const [, growth, most] = this.spec.guard;
+      foe.guard = Math.min(foe.guard + growth * this.threat.guard, most * this.threat.guard);
       foe.poise = foe.guard;
       foe.mode = 'stagger';
+      foe.reads = false;
       this.foeT = 0;
       this.foeAttack = null;
       foe.move = null;
-      a.play(FOE_STAGGER);
+      a.play(this.spec.stagger);
       this.emit({ type: 'stagger' });
     }
   }
 
-  // ---- 묵언 ----
+  // ---- 적 ----
+
+  private get aloft(): boolean {
+    return this.foeActor.pose.py > ALOFT;
+  }
 
   private moveFoe(dt: number): void {
     const { foe, foeActor: a } = this;
     this.foeT += dt;
+    this.slipCool -= dt;
     this.foeSlide.multiplyScalar(Math.exp(-5 * dt));
     const p = this.heroActor.position;
     const yaw = Math.atan2(p.x - a.position.x, p.z - a.position.z);
@@ -716,62 +791,74 @@ export class Battle {
       case 'gone':
         return;
       case 'drop': {
-        a.velocity.set(0, -130, 0);
-        a.position.y = Math.max(0, a.position.y - 130 * dt);
+        const { quakes } = this.spec.entry;
+        const speed = quakes ? 130 : Math.max(a.position.y * 2.3, 7);
+        a.velocity.set(0, -speed, 0);
+        a.position.y = Math.max(0, a.position.y - speed * dt);
         if (a.position.y > 0) return;
         a.velocity.set(0, 0, 0);
-        a.pose.air = 0;
-        a.rig.jolt(260, 0, 0, 34);
-        Object.assign(a.target, FOE_STAND);
+        if (quakes) {
+          a.pose.air = 0;
+          a.rig.jolt(260, 0, 0, 34);
+          this.stop(0.09);
+        }
+        Object.assign(a.target, this.spec.stand);
         foe.mode = 'stalk';
         this.foeT = 0;
         this.foeCool = 1.5;
-        this.stop(0.09);
-        this.emit({ type: 'land', at: a.position.clone() });
+        this.emit({ type: 'land', at: a.position.clone(), quakes });
         return;
       }
-      case 'stalk': {
-        const d = this.distance;
-        const near = d < 13;
-        a.settle = 5;
-        Object.assign(a.target, FOE_STAND, near ? {} : FOE_WALK);
-        this.turn(a, yaw, 2.4, dt);
-        // 쓰러뜨린 뒤에는 한 걸음 물러나 내려다본다
-        const down = this.hero.mode === 'down';
-        const speed = down ? (d < 19 ? -8 : 0) : this.foeT < 0.8 || near ? 0 : 9;
-        const k = follow(4, dt);
-        a.velocity.x = lerp(a.velocity.x, Math.sin(a.yaw) * speed, k);
-        a.velocity.z = lerp(a.velocity.z, Math.cos(a.yaw) * speed, k);
-        this.foeCool -= dt;
-        const facing = Math.abs(wrapAngle(yaw - a.yaw)) < 0.5;
-        this.foeLost = this.foeCool <= 0 && !facing ? this.foeLost + dt : 0;
-        // 둘레를 빙빙 돌아 정면을 주지 않으면, 겨누면서 넓게 휩쓴다
-        const lost = this.foeLost > 0.7;
-        if (this.foeCool <= 0 && (facing || lost) && !down && (d < 15 || d > 19)) this.beginFoe(d, lost);
+      case 'stalk':
+        this.stalk(dt, yaw);
+        break;
+      case 'slip': {
+        const { seconds, speed, then } = this.spec.slip!;
+        a.velocity.copy(this.slipDir).multiplyScalar(speed * (1 - 0.6 * Math.min(this.foeT / seconds, 1)));
+        this.turn(a, yaw, 14, dt);
+        this.hover(1);
+        if (this.foeT >= seconds) this.assail(then);
         break;
       }
+      case 'ignite':
+        a.velocity.multiplyScalar(Math.exp(-6 * dt));
+        if (this.foeT > this.spec.ignite!.clip.duration - 0.25) this.calm(0.2);
+        break;
       case 'attack': {
         const attack = this.foeAttack!;
         const t = this.foeT;
-        if (t < attack.aim) this.turn(a, yaw, 5, dt);
-        if (!this.foeTold && t >= attack.tell) {
+        // 앞의 타격이 끝나야 다음 타격을 본다
+        if (t > this.blow!.hit[1] + STEP * 2 && this.blowAt < attack.blows.length - 1) {
+          this.blowAt++;
+          this.foeHit = this.foeSlam = this.foeTold = this.foeSwung = this.foeSurged = false;
+        }
+        const blow = this.blow!;
+        if (t >= blow.aim[0] && t < blow.aim[1]) this.turn(a, yaw, blow.turn ?? 5, dt);
+        if (!this.foeTold && t >= blow.tell) {
           this.foeTold = true;
           this.emit({ type: 'tell', move: foe.move! });
         }
-        if (!this.foeSwung && t >= attack.hit[0] - SWISH) {
+        if (!this.foeSwung && t >= blow.hit[0] - SWISH) {
           this.foeSwung = true;
           this.emit({ type: 'swing', who: 'foe', move: foe.move! });
         }
-        const [t0, t1, reach] = attack.lunge;
-        const dash = t >= t0 && t < t1 && !(this.foeHit && foe.move === 'rush') ? reach / (t1 - t0) : 0;
-        if (dash > 0) a.velocity.set(Math.sin(a.yaw) * dash, 0, Math.cos(a.yaw) * dash);
-        else a.velocity.multiplyScalar(Math.exp(-7 * dt));
-        if (t >= attack.clip.duration - 0.25) this.calm((0.35 + this.random() * 0.75) / this.threat.tempo);
+        const [t0, t1, reach] = blow.lunge;
+        const top = reach / (t1 - t0);
+        const lunging = t >= t0 && t < t1 && !(this.foeHit && blow.body);
+        const speed = !lunging ? 0 : blow.stop === undefined ? top : clamp((this.distance - blow.stop) / Math.max(t1 - t, dt), 0, top);
+        if (speed > 0) a.velocity.set(Math.sin(a.yaw) * speed, 0, Math.cos(a.yaw) * speed);
+        else a.velocity.multiplyScalar(Math.exp(-this.spec.brake * dt));
+        if (lunging && !this.foeSurged) {
+          this.foeSurged = true;
+          this.emit({ type: 'surge', dir: new Vector3(Math.sin(a.yaw), 0, Math.cos(a.yaw)), speed });
+        }
+        const [least, most] = this.spec.rest;
+        if (t >= attack.clip.duration - 0.25) this.calm((least + this.random() * (most - least)) / this.threat.tempo);
         break;
       }
       case 'stagger':
         a.velocity.multiplyScalar(Math.exp(-6 * dt));
-        if (this.foeT > FOE_STAGGER.duration - 0.2) this.calm(0.25);
+        if (this.foeT > this.spec.stagger.duration - 0.2) this.calm(0.25);
         break;
       case 'fall':
         a.velocity.multiplyScalar(Math.exp(-6 * dt));
@@ -789,59 +876,148 @@ export class Battle {
     this.drift(a, dt);
   }
 
+  /** 틈을 노리며 다가온다. */
+  private stalk(dt: number, yaw: number): void {
+    const a = this.foeActor;
+    const { roam } = this.spec;
+    const d = this.distance;
+    // 쓰러뜨린 뒤에는 한 걸음 물러나 내려다본다
+    const down = this.hero.mode === 'down';
+    if (roam.how === 'march') {
+      const near = d < 13;
+      a.settle = 5;
+      Object.assign(a.target, this.spec.stand, near ? {} : roam.pose);
+      this.turn(a, yaw, 2.4, dt);
+      const speed = down ? (d < 19 ? -8 : 0) : this.foeT < 0.8 || near ? 0 : 9;
+      const k = follow(4, dt);
+      a.velocity.x = lerp(a.velocity.x, Math.sin(a.yaw) * speed, k);
+      a.velocity.z = lerp(a.velocity.z, Math.cos(a.yaw) * speed, k);
+    } else {
+      // 떠서 둘레를 돈다. 가끔 도는 쪽을 바꾼다
+      this.roamLeft -= dt;
+      if (this.roamLeft <= 0) {
+        this.roamLeft = 1.2 + this.random() * 1.6;
+        this.roamSide = this.random() < 0.5 ? -1 : 1;
+      }
+      this.turn(a, yaw, 6, dt);
+      const ahead = clamp((d - (down ? 24 : roam.keep)) * 1.6, -14, 24);
+      const across = down ? 0 : this.roamSide * roam.speed;
+      const s = Math.sin(yaw);
+      const c = Math.cos(yaw);
+      const k = follow(3.2, dt);
+      a.velocity.x = lerp(a.velocity.x, s * ahead + c * across, k);
+      a.velocity.z = lerp(a.velocity.z, c * ahead - s * across, k);
+      this.hover(0.35);
+    }
+    this.foeCool -= dt;
+    const facing = Math.abs(wrapAngle(yaw - a.yaw)) < 0.5;
+    this.foeLost = this.foeCool <= 0 && !facing ? this.foeLost + dt : 0;
+    if (this.foeCool > 0 || down) return;
+    const move = this.spec.choose({ distance: d, facing, lost: this.foeLost > 0.7, last: this.lastMove, raged: this.foe.raged, since: this.since, random: this.random });
+    if (move) this.assail(move);
+  }
+
+  /** 떠서 움직이는 쪽으로 몸이 끌려간다. */
+  private hover(boost: number): void {
+    const a = this.foeActor;
+    const c = Math.cos(a.yaw);
+    const s = Math.sin(a.yaw);
+    const side = clamp((a.velocity.x * c - a.velocity.z * s) / 40, -1, 1);
+    const fwd = clamp((a.velocity.x * s + a.velocity.z * c) / 40, -1, 1);
+    Object.assign(a.target, this.spec.stand);
+    const t = a.target;
+    a.settle = boost > 0.5 ? 16 : 6;
+    t.bo = this.foe.raged ? Math.max(boost, 0.8) : boost;
+    t.wo = this.foe.raged ? 1 : t.wo;
+    t.py += Math.sin(this.time * 2.1) * 0.35;
+    t.hx += fwd * 26;
+    t.hz = -side * 34;
+    t.nz += side * 14;
+    t.lx += side * -1.6;
+    t.rx += side * -1.6;
+    t.lz -= fwd * 1.6;
+    t.rz -= fwd * 1.6;
+  }
+
+  /** 여명이 칼을 휘두르려 하면 옆으로 흘러 피한다. 간파당한 틈에는 피하지 못한다. */
+  private startle(): void {
+    const { slip } = this.spec;
+    const { foe, foeActor: a } = this;
+    if (!slip || foe.mode !== 'stalk' || this.slipCool > 0 || this.counter > 0 || this.distance > slip.range) return;
+    this.slipCool = slip.cool / this.threat.tempo;
+    const to = this.toFoe();
+    const side = this.random() < 0.5 ? -1 : 1;
+    // 둘레를 따라 돌되 조금 물러난다
+    this.slipDir.set(Math.cos(to) * side + Math.sin(to) * 0.25, 0, -Math.sin(to) * side + Math.cos(to) * 0.25).normalize();
+    foe.mode = 'slip';
+    this.foeT = 0;
+    a.stop();
+    this.emit({ type: 'slip', dir: this.slipDir.clone(), again: foe.reads });
+    foe.reads = true;
+  }
+
   private calm(wait: number): void {
-    this.foe.mode = 'stalk';
-    this.foe.move = null;
+    const { foe, foeActor: a } = this;
+    const { ignite } = this.spec;
+    foe.move = null;
     this.foeAttack = null;
     this.foeT = 0;
     this.foeCool = wait;
-    this.foeActor.stop();
-    Object.assign(this.foeActor.target, FOE_STAND);
+    a.stop();
+    Object.assign(a.target, this.spec.stand);
+    foe.mode = 'stalk';
+    if (!ignite || foe.raged || foe.hp / foe.max >= ignite.below) return;
+    foe.raged = true;
+    foe.mode = 'ignite';
+    // 힘을 풀자마자 가장 큰 공격부터 한다
+    this.since = 99;
+    a.play(ignite.clip);
+    this.emit({ type: 'ignite' });
   }
 
-  private beginFoe(d: number, lost: boolean): void {
-    const near: readonly FoeMove[] = ['slam', 'sweep'];
-    let move: FoeMove = d > 19 ? 'rush' : lost ? 'sweep' : near[this.random() < 0.5 ? 0 : 1]!;
-    if (move !== 'rush' && !lost && move === this.lastMove && this.random() < 0.6) move = move === 'slam' ? 'sweep' : 'slam';
+  private assail(move: FoeMove): void {
     this.lastMove = move;
+    this.since = move === 'storm' ? 0 : this.since + 1;
     this.foeLost = 0;
     this.foe.mode = 'attack';
     this.foe.move = move;
-    this.foeAttack = FOE_ATTACKS[move];
+    this.foeAttack = this.spec.attacks[move]!;
     this.foeT = 0;
-    this.foeHit = this.foeSlam = this.foeTold = this.foeSwung = false;
+    this.blowAt = 0;
+    this.foeHit = this.foeSlam = this.foeTold = this.foeSwung = this.foeSurged = false;
     this.foeActor.play(this.foeAttack.clip);
   }
 
   private foeMaul(): void {
-    const attack = this.foeAttack;
-    const a = this.foeActor;
-    if (!attack) return;
+    const { blow, foeActor: a } = this;
+    if (!blow) return;
+    const { weapon } = this.spec;
     const t = this.foeT;
-    const head = a.weaponPoint((MAUL.base + MAUL.tip) / 2, new Vector3());
-    const slam = attack.slam && !this.foeSlam && t >= attack.slam.at ? attack.slam : null;
+    const head = a.weaponPoint(weapon.head, new Vector3());
+    const slam = blow.slam && !this.foeSlam && t >= blow.slam.at ? blow.slam : null;
     if (slam) {
       this.foeSlam = true;
       this.stop(0.05);
       this.emit({ type: 'slam', at: new Vector3(head.x, 0, head.z), radius: slam.radius });
     }
     if (this.foeHit) return;
-    const swinging = t >= attack.hit[0] && t <= attack.hit[1];
+    const swinging = t >= blow.hit[0] && t <= blow.hit[1];
     const reaches = (p: Vector3): boolean => {
       if (slam && Math.hypot(p.x - head.x, p.z - head.z) < slam.radius) return true;
       if (!swinging) return false;
-      if (this.foe.move === 'rush') return Math.hypot(p.x - a.position.x, p.z - a.position.z) < FOE_RADIUS + HERO_RADIUS + 1.8;
-      return nearest(a.weaponPoint(3, new Vector3()), a.weaponPoint(MAUL.tip, new Vector3()), p.x, p.z, 0, 17).gap < HERO_RADIUS + MAUL.radius * 0.8;
+      if (blow.body) return Math.hypot(p.x - a.position.x, p.z - a.position.z) < BUMP;
+      return nearest(a.weaponPoint(weapon.base, new Vector3()), a.weaponPoint(weapon.tip, new Vector3()), p.x, p.z, 0, 17).gap < HERO_RADIUS + weapon.reach;
     };
     if (this.hero.mode === 'dash' && this.heroT < DASH_GRACE) {
       if (reaches(this.dashFrom) || reaches(this.heroActor.position)) this.evade();
-    } else if (reaches(this.heroActor.position)) this.strikeHero(attack);
+    } else if (this.hero.mode !== 'reel' && reaches(this.heroActor.position)) this.strikeHero(blow);
   }
 
   /** 맞기 직전에 피했다. 잠시 세상이 느려지고, 바로 벨 힘이 찬다. */
   private evade(): void {
     this.foeHit = true;
     this.counter = 2.2;
+    this.foe.reads = false;
     this.slowdown(0.28, 0.75);
     this.emit({ type: 'evade' });
     if (!this.has('mend') || this.hero.hp >= this.hero.max) return;
@@ -849,21 +1025,21 @@ export class Battle {
     this.emit({ type: 'trait', trait: 'mend' });
   }
 
-  private strikeHero(attack: FoeAttack): void {
+  private strikeHero(blow: Blow): void {
     const { hero } = this;
     if (hero.mode === 'down') return;
     this.foeHit = true;
-    if (this.flashing && this.heroT < 0.6) return;
+    if (this.flashing && this.heroT < FLASH_SAFE) return;
     const p = this.heroActor.position;
     const q = this.foeActor.position;
     const dir = new Vector3(p.x - q.x, 0, p.z - q.z).normalize();
-    const damage = Math.max(1, Math.round((attack.damage * this.threat.damage) / this.tune.armor));
+    const damage = Math.max(1, Math.round((blow.damage * this.threat.damage) / this.tune.armor));
     const braced = damage >= hero.hp && !this.stood && this.has('stand');
     if (braced) this.stood = true;
     hero.hp = braced ? 1 : Math.max(0, hero.hp - damage);
     // 부동은 베는 동안만, 버팀쇠는 그 한 번만 제자리에 선다
     const firm = braced || (hero.hp > 0 && hero.mode === 'attack' && this.has('steady'));
-    if (!firm) this.slide.copy(dir).multiplyScalar(attack.shove);
+    if (!firm) this.slide.copy(dir).multiplyScalar(blow.shove);
     this.stop(0.12);
     this.heroActor.rig.jolt(-260, 160, 120, 6);
     this.emit({ type: 'hurt', at: this.heroActor.heart(new Vector3()).addScaledVector(dir, -1.6), dir, damage });

@@ -42,7 +42,11 @@ export interface Tune {
   traits: ReadonlySet<Trait>;
 }
 
-/** 상대의 성능. 1은 첫 단계의 묵언이다. */
+/** 맞서는 상대. mute는 묵언, after는 잔광이다. */
+export const FOES = ['mute', 'after'] as const;
+export type FoeKind = (typeof FOES)[number];
+
+/** 상대의 성능. 1은 첫 단계다. */
 export interface Threat {
   hull: number;
   damage: number;

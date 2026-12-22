@@ -6,7 +6,7 @@ import { AFTER as A, HERO as P } from './paints';
 const around = (t: number): [number, number, number, number][] => [[1, 0, 1, t], [-1, 0, 1, t], [1, 0, -1, t], [-1, 0, -1, t]];
 
 /** 뒤로 누운 날개판. 외곽선은 (앞뒤, 위아래)이고 바깥은 +x를 본다. */
-function fin(s: Sink, outline: readonly (readonly [number, number])[], at: Vec3, rot: Vec3, thick = 0.12, paint: Paint = A.silver): void {
+export function fin(s: Sink, outline: readonly (readonly [number, number])[], at: Vec3, rot: Vec3, thick = 0.12, paint: Paint = A.silver): void {
   s.extrude({ outline, thick, bevel: 0.03, at, rot: [rot[0], rot[1] - 90, rot[2]], paint, edgePaint: A.pale });
 }
 

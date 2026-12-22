@@ -274,7 +274,7 @@ describe('파편이 떨어지는 소리', () => {
       const sparks = vi.spyOn(show['sparks'], 'burst');
       const land = (t: number) => {
         now = t;
-        show['debris'].onImpact(new Vector3(), 30, 1);
+        show['rival'].debris.onImpact(new Vector3(), 30, 1);
       };
       for (const t of [2, 2, 2.03, 2.13, 2.33, 2.83]) land(t);
       expect(sparks).toHaveBeenCalledTimes(6);

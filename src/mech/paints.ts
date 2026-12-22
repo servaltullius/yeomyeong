@@ -38,6 +38,30 @@ export const AFTER = {
   lemon: { color: 0xf0d43c, metal: 0.05, rough: 0.34 },
 } as const satisfies Record<string, Paint>;
 
+/** 적의 신호로 다시 일어선 3호기의 빛. 해가 넘어간 직후의 장밋빛이다. */
+export const GHOST = {
+  eye: { color: 0xff5a9c, metal: 0, rough: 0.3, glow: 18 },
+  heart: { color: 0xff3f86, metal: 0, rough: 0.3, glow: 11 },
+  core: { color: 0xff6aa8, metal: 0, rough: 0.3, glow: 5 },
+  line: { color: 0xff4c90, metal: 0, rough: 0.3, glow: 3.4 },
+} as const satisfies Record<string, Paint>;
+
+/** 여명과 같은 틀에서 나온 자리를 3호기의 색으로 바꾼다. */
+export const REVIVED: readonly (readonly [Paint, Paint])[] = [
+  [HERO.white, AFTER.indigo],
+  [HERO.bone, AFTER.deep],
+  [HERO.navy, AFTER.deep],
+  [HERO.orange, AFTER.lemon],
+  [HERO.gold, AFTER.lemon],
+  // 오래 버려져 은색의 광택이 죽었다
+  [AFTER.silver, { color: 0x8d95aa, metal: 0.45, rough: 0.46 }],
+  [AFTER.pale, { color: 0xb4bacb, metal: 0.45, rough: 0.4 }],
+  [HERO.eye, GHOST.eye],
+  [HERO.sensor, GHOST.core],
+  [HERO.core, GHOST.core],
+  [HERO.line, GHOST.line],
+];
+
 /** 시제품의 도장. 계열의 큰 색은 두고, 눈에 띄는 색만 갈아 칠한다. */
 export const PROTO: readonly (readonly [Paint, Paint])[] = [
   [HERO.navy, { color: 0x4a1526, metal: 0.55, rough: 0.28 }],

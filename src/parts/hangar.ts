@@ -1,4 +1,5 @@
-import { BONUS, GRADE, GRADES, LINES, ROOM, SLOTS, STATS, TOP_LEVEL, type Slot } from './catalog';
+import { FOES, type FoeKind } from '../game/tune';
+import { BONUS, ENEMY, GRADE, GRADES, LINES, ROOM, SLOTS, STATS, TOP_LEVEL, type Slot } from './catalog';
 import { issued, outfit, worth, type Bonus, type Part } from './part';
 
 /** 저장되는 전부. */
@@ -11,6 +12,8 @@ export interface Stock {
   danger: number;
   /** 다음 부품에 붙일 번호. */
   next: number;
+  /** 다음에 싸울 상대. */
+  rival: FoeKind;
 }
 
 /** 한 판에서 얻은 것. */
@@ -30,7 +33,10 @@ export function mark(text: string | null): string {
   return `"${text.length}-${(h >>> 0).toString(16)}"`;
 }
 
-export const fresh = (): Stock => ({ worn: { ...outfit(issued) }, shelf: [], reached: 1, danger: 1, next: 1 });
+export const fresh = (): Stock => ({ worn: { ...outfit(issued) }, shelf: [], reached: 1, danger: 1, next: 1, rival: 'mute' });
+
+/** 만날 수 있는 상대. */
+export const met = (stock: Pick<Stock, 'reached'>): FoeKind[] => FOES.filter((f) => ENEMY[f].meet <= stock.reached);
 
 export const shelved = (stock: Stock, slot: Slot): Part[] => stock.shelf.filter((p) => p.slot === slot).sort((a, b) => worth(b) - worth(a));
 
@@ -57,11 +63,13 @@ export function stow(stock: Stock, part: Part): [Stock, Part[]] {
   return [{ ...all, shelf: all.shelf.filter((p) => !over.includes(p)) }, over];
 }
 
-/** 이겼다. 갈 수 있는 가장 높은 단계였으면 다음 단계를 열고, 그 단계를 함께 돌려준다. */
+/** 이겼다. 갈 수 있는 가장 높은 단계였으면 다음 단계를 열고, 그 단계를 함께 돌려준다. 새 단계에서는 다른 상대가 기다린다. */
 export function advance(stock: Stock): [Stock, number | null] {
   if (stock.danger < stock.reached || stock.danger >= TOP_LEVEL) return [stock, null];
   const opened = stock.danger + 1;
-  return [{ ...stock, reached: opened, danger: opened }, opened];
+  const others = met({ reached: opened });
+  const rival = others[(others.indexOf(stock.rival) + 1) % others.length]!;
+  return [{ ...stock, reached: opened, danger: opened, rival }, opened];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -100,6 +108,8 @@ export function read(raw: unknown): Stock | null {
     reached,
     danger: whole(raw.danger, 1, reached) ? raw.danger : reached,
     next: Math.max(whole(raw.next, 1, Number.MAX_SAFE_INTEGER) ? raw.next : 1, ...[...seen].map((id) => id + 1)),
+    // 상대가 하나뿐이던 때의 저장이면 그 뒤에 나타난 상대부터 만난다
+    rival: oneOf(met({ reached }), raw.rival) ? raw.rival : 'rival' in raw ? 'mute' : met({ reached }).at(-1)!,
   };
 }
 
@@ -112,5 +122,7 @@ export function parse(text: string): { stock: Stock | null; intact: boolean } {
     return { stock: null, intact: false };
   }
   const stock = read(raw);
-  return { stock, intact: stock !== null && JSON.stringify(stock) === JSON.stringify(raw) };
+  // 상대가 하나뿐이던 때의 저장에는 rival이 없다. 망가진 것이 아니다
+  const full = isRecord(raw) && !('rival' in raw) ? { ...raw, rival: stock?.rival } : raw;
+  return { stock, intact: stock !== null && JSON.stringify(stock) === JSON.stringify(full) };
 }

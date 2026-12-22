@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/core/math';
 import { PLAIN } from '../src/game/tune';
 import { BONUS, GRADE, GRADES, LIMIT, LINES, ROOM, SLOT, SLOTS, SPOILS, STATS, TOP_LEVEL, type Grade, type Line, type Slot } from '../src/parts/catalog';
-import { advance, choices, equip, fresh, mark, parse, read, shelved, stow, type Stock } from '../src/parts/hangar';
+import { advance, choices, equip, fresh, mark, met, parse, read, shelved, stow, type Stock } from '../src/parts/hangar';
 import { issued, outfit, power, roll, threat, tune, worth, type Part } from '../src/parts/part';
 import { inBrowser, Store, Unreadable, type Shelf } from '../src/parts/store';
 
@@ -10,7 +10,7 @@ const part = (slot: Slot, over: Partial<Part> = {}): Part => ({ ...issued(slot),
 const ALL = SPOILS;
 const torn = (slots: readonly Slot[], seed = 2, from = 1): Part[] => {
   const random = rng(seed);
-  return slots.map((slot, i) => roll(slot, 1, false, from + i, random));
+  return slots.map((slot, i) => roll('mute', slot, 1, false, from + i, random));
 };
 
 const stowAll = (stock: Stock, parts: readonly Part[]): Stock => parts.reduce((s, p) => stow(s, p)[0], stock);
@@ -20,7 +20,7 @@ describe('부품 굴리기', () => {
     const random = rng(3);
     for (let i = 1; i <= 3000; i++) {
       const slot = SLOTS[i % SLOTS.length]!;
-      const p = roll(slot, 1 + (i % 40), i % 2 === 0, i, random);
+      const p = roll('mute', slot, 1 + (i % 40), i % 2 === 0, i, random);
       const [least, most] = GRADE[p.grade].bonuses;
       expect(p.bonuses.length).toBeGreaterThanOrEqual(least);
       expect(p.bonuses.length).toBeLessThanOrEqual(most);
@@ -34,7 +34,7 @@ describe('부품 굴리기', () => {
   it('모아 베기로 깨끗하게 떼면 특제품과 시제품이 두 배 넘게 나온다', () => {
     const good = (clean: boolean): number => {
       const random = rng(11);
-      return Array.from({ length: 6000 }, (_, i) => roll('blade', 1, clean, i + 1, random)).filter((p) => p.grade === 'custom' || p.grade === 'proto').length;
+      return Array.from({ length: 6000 }, (_, i) => roll('mute', 'blade', 1, clean, i + 1, random)).filter((p) => p.grade === 'custom' || p.grade === 'proto').length;
     };
     expect(good(true)).toBeGreaterThan(good(false) * 2);
   });
@@ -43,10 +43,24 @@ describe('부품 굴리기', () => {
     const random = rng(5);
     const seen = new Set<Grade | Line>();
     for (let i = 1; i <= 2000; i++) {
-      const p = roll('legs', 1, false, i, random);
+      const p = roll('mute', 'legs', 1, false, i, random);
       seen.add(p.grade).add(p.line);
     }
     expect([...seen].sort()).toEqual([...GRADES, ...LINES].sort());
+  });
+});
+
+describe('상대마다 다른 전리품', () => {
+  it.each([['mute', 0.45], ['after', 0.57]] as const)('%s: 제 계열이 가장 많이 나오고, 다른 계열도 나온다', (kind, share) => {
+    const random = rng(17);
+    const n = 6000;
+    const seen = new Map<Line, number>();
+    for (let i = 1; i <= n; i++) {
+      const { line } = roll(kind, SLOTS[i % SLOTS.length]!, 1, i % 2 === 0, i, random);
+      seen.set(line, (seen.get(line) ?? 0) + 1);
+    }
+    expect(Math.abs(seen.get(kind)! / n - share)).toBeLessThan(0.03);
+    for (const l of LINES) expect(seen.get(l)! / n).toBeGreaterThan(0.1);
   });
 });
 
@@ -110,6 +124,20 @@ describe('창고', () => {
     }
   });
 
+  it('첫 상대를 이기면 새 상대가 나타나고, 새 단계마다 상대가 번갈아 온다', () => {
+    let stock = fresh();
+    expect(met(stock)).toEqual(['mute']);
+    const order: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      stock = advance(stock)[0];
+      order.push(stock.rival);
+    }
+    expect(met(stock)).toEqual(['mute', 'after']);
+    expect(order).toEqual(['after', 'mute', 'after', 'mute']);
+    // 이미 연 단계를 다시 이기면 고른 상대가 그대로다
+    expect(advance({ ...stock, danger: 1, rival: 'after' })[0].rival).toBe('after');
+  });
+
   it('바꿔 달면 달고 있던 것이 창고로 가고, 부품이 늘거나 사라지지 않는다', () => {
     let stock = stowAll(filled(), torn(ALL, 9, filled().next));
     const ids = (s: Stock): number[] => [...s.shelf, ...SLOTS.map((k) => s.worn[k])].map((p) => p.id).filter((id) => id > 0).sort((a, b) => a - b);
@@ -140,7 +168,7 @@ describe('창고', () => {
     const random = rng(21);
     let dropped = 0;
     for (let i = 0; i < 20; i++) {
-      const [next, over] = stow(stock, roll('blade', 1, true, stock.next, random));
+      const [next, over] = stow(stock, roll('mute', 'blade', 1, true, stock.next, random));
       const kept = Math.min(...shelved(next, 'blade').map(worth));
       for (const p of over) expect(worth(p)).toBeLessThanOrEqual(kept);
       dropped += over.length;
@@ -156,7 +184,7 @@ describe('창고', () => {
     let stock = fresh();
     for (let i = 0; i < 400; i++) {
       const all = choices(stock, 'legs');
-      stock = random() < 0.4 ? stow(stock, roll('legs', 1, false, stock.next, random))[0] : equip(stock, 'legs', all[Math.floor(random() * all.length)]!.id);
+      stock = random() < 0.4 ? stow(stock, roll('mute', 'legs', 1, false, stock.next, random))[0] : equip(stock, 'legs', all[Math.floor(random() * all.length)]!.id);
       expect(owned(stock, 'legs')).toBeLessThanOrEqual(ROOM);
     }
     expect(owned(stock, 'legs')).toBe(ROOM);
@@ -164,7 +192,7 @@ describe('창고', () => {
 
   it('버린 부품의 번호도 다시 쓰지 않는다', () => {
     const stock = { ...filled(), next: 40 };
-    expect(stow(stock, roll('legs', 1, false, 40, rng(1)))[0].next).toBe(41);
+    expect(stow(stock, roll('mute', 'legs', 1, false, 40, rng(1)))[0].next).toBe(41);
     expect(read(JSON.parse(JSON.stringify(stock)))!.next).toBe(40);
   });
 });
@@ -176,6 +204,23 @@ describe('저장', () => {
     // 서버는 글자까지 같은지로 빠진 것이 없는지 본다
     expect(JSON.stringify(read(JSON.parse(JSON.stringify(stock))))).toBe(JSON.stringify(stock));
     expect(read(JSON.parse(JSON.stringify(fresh())))).toEqual(fresh());
+  });
+
+  it('상대가 하나뿐이던 때의 저장도 멀쩡한 것으로 읽고, 새로 나타난 상대부터 만난다', () => {
+    const { rival: _, ...old } = { ...stowAll(fresh(), torn(ALL)), reached: 5, danger: 4 };
+    const back = parse(JSON.stringify(old));
+    expect(back.intact).toBe(true);
+    expect(back.stock).toEqual({ ...old, rival: 'after' });
+    expect(read({ ...old, reached: 1, danger: 1 })?.rival).toBe('mute');
+  });
+
+  it('아직 만나지 못한 상대나 모르는 상대가 적혀 있으면 묵언으로 돌아간다', () => {
+    for (const [reached, rival] of [[1, 'after'], [3, 'dragon']] as const) {
+      const back = parse(JSON.stringify({ ...fresh(), reached, rival }));
+      expect(back.stock?.rival).toBe('mute');
+      expect(back.intact).toBe(false);
+    }
+    expect(read({ ...fresh(), reached: 2, rival: 'after' })?.rival).toBe('after');
   });
 
   it('망가진 부품만 빼고 나머지는 살린다', () => {

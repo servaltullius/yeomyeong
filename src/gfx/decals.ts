@@ -1,7 +1,7 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, type Texture } from 'three';
 
-/** 표식 도안 한 장의 칸 나눔. 갈래마다 첫 칸과 칸 수. 여명과 묵언은 가운데의 정비 표식을 함께 쓰고, 이름은 저마다 따로 쓴다. */
-export const DECALS = { cols: 4, rows: 8, sets: { hero: [0, 21], foe: [4, 20], site: [24, 8] } } as const;
+/** 표식 도안 한 장의 칸 나눔. 갈래마다 첫 칸과 칸 수. 여명과 묵언은 가운데의 정비 표식(shared)을 함께 쓰고, 이름은 저마다 따로 쓴다. */
+export const DECALS = { cols: 4, rows: 8, sets: { hero: [0, 21], shared: [4, 17], foe: [4, 20], site: [24, 8] } } as const;
 
 const W = 256;
 const H = 128;

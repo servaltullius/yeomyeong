@@ -1,6 +1,7 @@
 import { Sink, type Vec3 } from '../geo/solid';
 import { bolts, greeble, lightLine, nozzle, sym } from './kit';
 import { HERO as P } from './paints';
+import type { RigSpec } from './pose';
 import type { PartSet, Proportions } from './skeleton';
 
 /** 여명. 탁한 흰 장갑, 넓은 어깨, 긴 다리, 등 뒤의 추진 팔 두 개. */
@@ -356,6 +357,7 @@ export interface BladeParts {
 }
 
 export const BLADE = { tip: 14.6, base: 3.2, edge: 0.98, back: -0.85, offGrip: -1.35 } as const;
+export const HERO_RIG: RigSpec = { offGrip: BLADE.offGrip, wing: [34, 38], tail: [24, 22] };
 
 export function heroBlade(): BladeParts {
   const body = new Sink();

@@ -16,6 +16,15 @@ export interface Strut {
   sleeve: number;
 }
 
+/** 여명과 같은 틀의 몸에 다는 것. 왼쪽만 적는다. */
+export const HERO_STRUTS: readonly Strut[] = [
+  { from: 'thighL', a: [0.3, -2.1, -0.66], to: 'shinL', b: [0.3, -0.95, -0.92], radius: 0.16, sleeve: 1.15 },
+  { from: 'thighL', a: [-0.28, -2.1, -0.66], to: 'shinL', b: [-0.28, -0.95, -0.92], radius: 0.16, sleeve: 1.15 },
+  { from: 'shinL', a: [0.5, -3.55, 0.72], to: 'footL', b: [0.46, -0.3, 1.25], radius: 0.13, sleeve: 0.7 },
+  { from: 'shinL', a: [-0.5, -3.55, 0.72], to: 'footL', b: [-0.46, -0.3, 1.25], radius: 0.13, sleeve: 0.7 },
+  { from: 'hips', a: [0.62, 0.3, -0.72], to: 'chest', b: [0.8, -0.35, -0.8], radius: 0.15, sleeve: 0.85 },
+];
+
 /** 왼쪽에 단 것을 오른쪽에도 단다. */
 export function mirrored(list: readonly Strut[]): Strut[] {
   const right = (n: BoneName): BoneName => n.replace(/L$/, 'R') as BoneName;

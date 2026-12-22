@@ -1,5 +1,5 @@
-import { FIRST, PLAIN, type Threat, type Trait, type Tune } from '../game/tune';
-import { BONUS, GRADE, GRADES, GROWTH, LIMIT, LINE, LINES, NAMES, RIVAL, SLOT, SLOTS, STATS, TEMPO, type Grade, type Line, type Slot, type Stat } from './catalog';
+import { FIRST, PLAIN, type FoeKind, type Threat, type Trait, type Tune } from '../game/tune';
+import { BONUS, ENEMY, GRADE, GRADES, GROWTH, LIMIT, LINE, LINES, NAMES, RIVAL, SLOT, SLOTS, STATS, TEMPO, type Grade, type Line, type Slot, type Stat } from './catalog';
 
 export interface Bonus {
   stat: Stat;
@@ -37,10 +37,10 @@ function draw<T extends string>(from: readonly T[], weight: (t: T) => number, ra
   return from[from.length - 1]!;
 }
 
-/** 부품 하나를 굴린다. clean은 모아 베기로 깨끗하게 떼어 냈다는 뜻이고, 좋은 등급이 더 자주 나온다. */
-export function roll(slot: Slot, level: number, clean: boolean, id: number, random: () => number): Part {
+/** 이 상대에게서 뜯어낸 부품 하나를 굴린다. clean은 모아 베기로 깨끗하게 떼어 냈다는 뜻이고, 좋은 등급이 더 자주 나온다. */
+export function roll(from: FoeKind, slot: Slot, level: number, clean: boolean, id: number, random: () => number): Part {
   const grade = draw(GRADES, (g) => (clean ? GRADE[g].clean : GRADE[g].weight), random);
-  const line = draw(LINES, (l) => LINE[l].weight, random);
+  const line = draw(LINES, (l) => ENEMY[from].lines[l], random);
   const [least, most] = GRADE[grade].bonuses;
   const count = least + Math.floor(random() * (most - least + 1));
   // 주 능력치와 같은 옵션은 빼서, 옵션마다 다른 것을 올리게 한다

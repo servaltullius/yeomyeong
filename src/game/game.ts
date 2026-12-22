@@ -3,7 +3,7 @@ import { Ballot } from '../audio/picks';
 import { Synth } from '../audio/synth';
 import { clamp, follow } from '../core/math';
 import { View } from '../gfx/renderer';
-import { SPOILS, type Slot } from '../parts/catalog';
+import { ENEMY, SPOILS, type Slot } from '../parts/catalog';
 import { advance, equip, stow, type Haul, type Stock } from '../parts/hangar';
 import { roll, threat, tune, worth } from '../parts/part';
 import type { Store } from '../parts/store';
@@ -15,7 +15,7 @@ import { Input } from './input';
 import { reader, type Pilot } from './pilots';
 import { Room } from './room';
 import { Show } from './show';
-import { FIRST, PLAIN } from './tune';
+import { FIRST, PLAIN, type FoeKind } from './tune';
 
 type Phase = 'title' | 'play' | 'pause' | 'result' | 'room' | 'bay' | 'broken';
 
@@ -91,7 +91,7 @@ export class Game {
     this.view = new View(canvas);
     this.chase = new Chase(this.view.camera);
     this.show = new Show(this.view, this.chase, hud, () => this.synth, () => this.clock);
-    this.battle = new Battle(this.show.hero, this.show.foe, (e) => this.pending.push(e));
+    this.battle = new Battle(this.show.hero, { kind: 'mute', actor: this.show.foe }, (e) => this.pending.push(e));
     this.input = new Input(canvas, () => this.phase === 'play');
     this.input.onRelease = () => {
       if (this.phase === 'play') this.pause();
@@ -124,7 +124,14 @@ export class Game {
   private readonly toBay: Act = { label: '격납고', run: () => this.enter() };
   private readonly toRoom: Act = { label: '소리 고르기', run: () => this.choose(false) };
 
+  /** 맞설 상대를 세운다. */
+  private meet(kind: FoeKind): void {
+    this.show.face(kind);
+    this.battle.face({ kind, actor: this.show.foe });
+  }
+
   private stand(): void {
+    this.meet(this.stock.rival);
     this.battle.fit(PLAIN, FIRST);
     this.battle.reset();
     this.show.reset();
@@ -159,7 +166,7 @@ export class Game {
         this.show.dress(this.stock.worn);
         this.show.mount(part.slot);
       },
-      aim: (danger) => this.keep({ ...this.stock, danger }),
+      aim: (rival, danger) => this.keep({ ...this.stock, rival, danger }),
       wear: (worn) => this.show.dress(worn),
       look: (slot) => {
         this.aimed = slot;
@@ -238,7 +245,8 @@ export class Game {
     this.bay.close();
     this.view.aside(0);
     this.hud.close();
-    this.hud.reset(this.stock.danger);
+    this.meet(this.stock.rival);
+    this.hud.reset(this.stock.rival, this.stock.danger);
     this.hud.show(true);
     this.hud.fadeKeys(false);
     this.battle.fit(tune(this.stock.worn), threat(this.stock.danger));
@@ -295,7 +303,7 @@ export class Game {
     ]);
   }
 
-  /** 정해진 승패. 여명이 먼저 쓰러졌어도 묵언의 내구를 다 깎았으면 이긴 것이다. */
+  /** 정해진 승패. 여명이 먼저 쓰러졌어도 적의 내구를 다 깎았으면 이긴 것이다. */
   private get verdict(): 'win' | 'lose' | null {
     const { hero, foe } = this.battle;
     return foe.hp <= 0 ? 'win' : hero.mode === 'down' ? 'lose' : null;
@@ -306,11 +314,11 @@ export class Game {
     this.backdrop = end === 'quit' ? 'frozen' : 'stand';
     this.hud.show(false);
     if (document.pointerLockElement) document.exitPointerLock();
-    const { got, stock: { worn } } = this;
-    const again: Act = { label: got.opened ? `위험 ${got.opened} 출격` : '다시 싸우기', key: 'R', run: () => this.start() };
+    const { got, stock: { worn, rival } } = this;
+    const again: Act = { label: got.opened ? `위험 ${got.opened} ${ENEMY[rival].name}에게 출격` : '다시 싸우기', key: 'R', run: () => this.start() };
     // 더 좋은 것을 얻었으면 갈아 끼우러 가는 것이 먼저다
     const rises = got.gained.some((p) => !got.dropped.includes(p) && worth(p) > worth(worn[p.slot]));
-    this.hud.result({ end, seconds: this.played, hurt: this.show.hurtCount, best: this.show.best, haul: got, worn }, rises ? [this.toBay, again, this.toRoom] : [again, this.toBay, this.toRoom]);
+    this.hud.result({ end, seconds: this.played, hurt: this.show.hurtCount, best: this.show.best, haul: got, worn, rival }, rises ? [this.toBay, again, this.toRoom] : [again, this.toBay, this.toRoom]);
   }
 
   /** 실제 시간 real초만큼 나아가고 한 장 그린다. */
@@ -358,8 +366,9 @@ export class Game {
       this.survey(dt, lookX);
     }
     if ((intent.mx !== 0 || intent.mz !== 0) && battle.hero.mode !== 'attack') chase.yield();
-    chase.lag = battle.flashing && battle.heroAttackTime < 0.9 ? 0.3 : battle.hero.mode === 'dash' ? 0.55 : 1;
-    chase.update(dt, heroAt, show.hero.velocity, battle.foeAlive && battle.foe.mode !== 'drop' ? show.foe.position : null, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 40, 1));
+    chase.crossing = battle.foePiercing;
+    chase.lag = battle.flashing && battle.heroAttackTime < 0.9 ? 0.3 : battle.foePiercing ? 0.6 : battle.hero.mode === 'dash' ? 0.55 : 1;
+    chase.update(dt, heroAt, show.hero.velocity, battle.foeAlive && battle.foe.mode !== 'drop' ? show.foe.position.clone().setY(show.foe.position.y + show.foe.pose.py) : null, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 40, 1));
     // 연출이 이번 프레임의 카메라로 자리를 잡게, 먼저 행렬을 맞춘다
     view.camera.updateMatrixWorld();
     show.frame(dt, stepped, battle);
@@ -385,8 +394,9 @@ export class Game {
   private collect(e: BattleEvent): void {
     if (e.type === 'spoil') {
       const { danger, next } = this.stock;
+      const { kind } = this.battle;
       const last = e.order === SPOILS.length - 1;
-      const part = roll(SPOILS[e.order]!, danger, e.clean, next, Math.random);
+      const part = roll(kind, SPOILS[e.order]!, danger, e.clean, next, Math.random);
       const [stowed, over] = stow(this.stock, part);
       const [stock, opened] = last ? advance(stowed) : [stowed, null];
       this.got = { gained: [...this.got.gained, part], dropped: [...this.got.dropped, ...over], opened };
@@ -411,14 +421,16 @@ export class Game {
     } else if (e.type === 'fall' && e.who === 'foe') {
       const d = foe.position.clone().sub(hero.position).setY(0).normalize();
       const side = new Vector3(d.z, 0, -d.x);
-      const mid = foe.position.clone().lerp(hero.position, 0.4);
-      this.chase.play({ at: mid.clone().addScaledVector(side, 27).addScaledVector(d, -9).setY(3), look: mid.clone().setY(8.5), fov: 44, in: 0.35, hold: 3.6, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
+      // 멀리서 쓰러뜨렸거나 맞고 밀려나도, 터지는 적이 화면 밖으로 나가지 않게 따라간다
+      const lead = Math.min(foe.position.distanceTo(hero.position) * 0.4, 6.5);
+      const mid = () => foe.position.clone().addScaledVector(d, -lead);
+      this.chase.play({ at: () => mid().addScaledVector(side, 27).addScaledVector(d, -9).setY(3), look: () => mid().setY(8.5), fov: 44, in: 0.35, hold: 3.6, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
     }
   }
 
   private endCheck(dt: number): void {
     const { verdict } = this;
-    // 이겼으면 묵언이 터져 사라질 때까지 보여 준다
+    // 이겼으면 적이 터져 사라질 때까지 보여 준다
     if (!verdict || (verdict === 'win' && this.battle.foe.mode !== 'gone')) return;
     this.ending = Math.max(this.ending, 0) + dt;
     if (this.ending <= (verdict === 'win' ? 3.4 : 2.8)) return;

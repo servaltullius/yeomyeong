@@ -86,7 +86,7 @@ function original(id: string, name: string, note: string, trim: number, { of, sw
 }
 
 const swing: Shot = {
-  kind: 'shot', id: 'swing', name: '휘두르기', when: '여명이 칼을, 묵언이 망치를 휘두를 때', loud: -24, power: 1,
+  kind: 'shot', id: 'swing', name: '휘두르기', when: '여명이나 적이 무기를 휘두를 때', loud: -24, power: 1,
   takes: [
     original('blade', '큰 칼', '크고 무거운 칼이 휙 지나간다. 짧다', 0.52, SWING),
     original('gust', '몰아치는 바람', '바람이 확 몰렸다가 길게 빠진다', 0.33, SWING),
@@ -95,7 +95,7 @@ const swing: Shot = {
 };
 
 const hit: Shot = {
-  kind: 'shot', id: 'hit', name: '베기가 맞을 때', when: '여명의 칼이 묵언의 장갑에 박힐 때', loud: -15.6, power: 1.5,
+  kind: 'shot', id: 'hit', name: '베기가 맞을 때', when: '여명의 칼이 적의 장갑에 박힐 때', loud: -15.6, power: 1.5,
   takes: [
     original('robot', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음. 낮은 울림보다 쇠 부딪는 소리가 앞선다', 0.39, HIT),
     original('slash', '베고 박히는 칼', '큰 칼이 베고 들어가 박힌다. 짧고 날카롭다', 0.6, HIT),
@@ -154,7 +154,7 @@ const flash: Shot = {
 };
 
 const tear: Shot = {
-  kind: 'shot', id: 'tear', name: '장갑이 뜯길 때', when: '묵언의 장갑판이 떨어져 나갈 때', loud: -20, power: 1,
+  kind: 'shot', id: 'tear', name: '장갑이 뜯길 때', when: '적의 장갑판이 떨어져 나갈 때', loud: -20, power: 1,
   takes: [
     {
       id: 'sheet', name: '찢기는 철판', note: '지금 쓰는 소리. 짧게 찢기고 두 번 울린다', trim: 0.88,
@@ -258,7 +258,7 @@ const evade: Shot = {
 };
 
 const hurt: Shot = {
-  kind: 'shot', id: 'hurt', name: '여명이 맞을 때', when: '묵언의 공격에 맞았을 때', loud: -16.5, power: 1,
+  kind: 'shot', id: 'hurt', name: '여명이 맞을 때', when: '적의 공격에 맞았을 때', loud: -16.5, power: 1,
   takes: [
     original('crush', '묵직한 충돌', '낮고 짧게 쿵 부딪고 조각이 떨어진다', 0.58, HURT),
     original('metal', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음. 쇠 부딪는 소리가 앞선다', 0.42, HURT),
@@ -274,7 +274,7 @@ const hurt: Shot = {
 };
 
 const tell: Shot = {
-  kind: 'shot', id: 'tell', name: '공격 예고', when: '묵언이 곧 때린다는 신호. 듣자마자 피해야 한다', loud: -20, power: 1,
+  kind: 'shot', id: 'tell', name: '공격 예고', when: '적이 곧 때린다는 신호. 듣자마자 피해야 한다', loud: -20, power: 1,
   takes: [
     original('gears', '거대한 기계', '거대 기계가 드르륵 움직인다. 가장 낮고 길다', 0.297, TELL),
     original('alien', '낯선 신호', '외계 기계가 짧게 두 번 운다. 가장 짧다', 0.325, TELL),
@@ -290,7 +290,7 @@ const tell: Shot = {
 };
 
 const slam: Shot = {
-  kind: 'shot', id: 'slam', name: '내려찍기', when: '묵언의 망치가 땅을 때리거나, 하늘에서 떨어질 때', loud: -14.5, power: 1,
+  kind: 'shot', id: 'slam', name: '내려찍기', when: '적의 무기가 땅을 때리거나, 묵언이 하늘에서 떨어질 때', loud: -14.5, power: 1,
   takes: [
     {
       id: 'blast', name: '땅의 폭발', note: '지금 쓰는 소리. 크게 터지고 자잘하게 부서진다', trim: 0.46,
@@ -339,7 +339,7 @@ const slam: Shot = {
 };
 
 const collapse: Shot = {
-  kind: 'shot', id: 'collapse', name: '균형 붕괴', when: '묵언의 관절이 풀려 주저앉을 때', loud: -18, power: 1,
+  kind: 'shot', id: 'collapse', name: '균형 붕괴', when: '적의 관절이 풀려 주저앉을 때', loud: -18, power: 1,
   takes: [
     original('mech', '주저앉는 기계', '거대 기계가 세 번 힘을 쓰다 뚝 멎는다. 가장 낮고 꽉 찬다', 0.37, COLLAPSE),
     original('steam', '터진 압축 공기', '데몰리셔의 공기 소리. 높게 뿜고 잦아든다', 0.29, COLLAPSE),
@@ -358,7 +358,7 @@ const collapse: Shot = {
 };
 
 const explode: Shot = {
-  kind: 'shot', id: 'explode', name: '묵언의 폭발', when: '이겼을 때. 한 판에 한 번 난다', loud: -10.5, power: 1,
+  kind: 'shot', id: 'explode', name: '적의 폭발', when: '이겼을 때. 한 판에 한 번 난다', loud: -10.5, power: 1,
   takes: [
     original('drone', '전투 드론', '전투 드론이 터진다. 가장 낮고, 2초 가까이 묵직하게 이어진다', 0.99, EXPLODE),
     original('urban', '시가지 폭발', '건물 사이에서 한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.8, EXPLODE),

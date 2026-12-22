@@ -37,6 +37,8 @@ html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden
 .lock .rail { stroke: rgb(6 9 14 / .55); stroke-width: 4; }
 .lock .poise { stroke: #ffe2b0; stroke-width: 3; transition: stroke-dasharray .15s; }
 .lock.weak .poise { stroke: var(--ember); }
+/* 칼이 읽힌 동안에는 균형이 깎이지 않는다. 얇게 비워 잠긴 것처럼 보인다 */
+.lock.read .poise { stroke: #ff6fae; stroke-width: 1.2; }
 .lock.broken .rail { stroke: var(--ember); animation: open .3s linear infinite alternate; }
 @keyframes open { to { opacity: .35; } }
 .lock.ready circle:first-of-type { stroke: #fff; filter: drop-shadow(0 0 .3125rem var(--signal)); }
@@ -174,7 +176,7 @@ em { font-style: normal; }
 /* 격납고. 왼쪽에 부품, 오른쪽에 성능, 가운데는 여명 */
 .bay { position: absolute; inset: 0; animation: in .35s ease-out; }
 .bay[hidden] { display: none; }
-.bay::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(8 11 17 / .86), rgb(8 11 17 / .62) 26rem, transparent 38rem), linear-gradient(270deg, rgb(8 11 17 / .72), transparent 27rem); }
+.bay::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(8 11 17 / .86), rgb(8 11 17 / .62) 26rem, transparent 38rem), linear-gradient(270deg, rgb(8 11 17 / .72), transparent 27rem), linear-gradient(0deg, rgb(8 11 17 / .8), transparent 10rem); }
 .bay p, .bay h2, .bay ul { margin: 0; padding: 0; list-style: none; }
 .bay button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; pointer-events: auto; }
 .bay button:disabled { opacity: .3; cursor: default; }
@@ -222,8 +224,15 @@ em { font-style: normal; }
 .bay .from { color: var(--dim); font-size: .875rem; }
 
 .bay .sortie { position: absolute; left: clamp(1.25rem, 3vw, 3.25rem); right: clamp(1.25rem, 3vw, 3.25rem); bottom: clamp(1.25rem, 4vh, 2.75rem); display: flex; justify-content: space-between; align-items: center; }
+.bay .match { display: flex; align-items: center; gap: clamp(1rem, 2.4vw, 2.25rem); }
+.bay .rivals { display: flex; align-items: center; gap: .5rem; }
+.bay .rival { min-width: 10.5rem; padding: .5rem 1rem; text-align: left; border-left: .1875rem solid #ffffff2e; background: linear-gradient(90deg, rgb(6 9 14 / .72), rgb(6 9 14 / .3)); }
+.bay .rival b { display: block; font-size: 1.25rem; line-height: 1.25; }
+.bay .rival small { display: block; font-size: .875rem; color: #c3ced3; }
+.bay .rival[aria-pressed='true'] { border-left-color: var(--signal); background: linear-gradient(90deg, rgb(20 58 70 / .85), rgb(20 58 70 / .25)); }
+.bay .rival:hover:not(:disabled) { border-left-color: var(--ink); }
 .bay .danger { display: flex; align-items: center; gap: 1rem; }
-.bay .danger p { min-width: 13.5rem; }
+.bay .danger p { min-width: 11.5rem; }
 .bay .danger b { display: block; font-size: 1.5rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .bay .danger span { font-size: .9375rem; color: #c3ced3; font-variant-numeric: tabular-nums; }
 .bay .danger button { font-size: 1.75rem; line-height: 1; padding: .5rem; display: flex; align-items: center; gap: .375rem; }

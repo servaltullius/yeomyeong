@@ -1,6 +1,7 @@
 import { Sink, type Paint } from '../geo/solid';
 import { bolts, greeble, nozzle, sym } from './kit';
 import { FOE as P } from './paints';
+import type { RigSpec } from './pose';
 import type { PartSet, Proportions } from './skeleton';
 
 /** 묵언. 통신을 끊으러 온 중장기. 머리를 가슴에 묻고, 팔이 무릎까지 내려온다. */
@@ -227,6 +228,7 @@ function stack(): Sink {
 
 /** 말뚝 망치. 손잡이가 원점, 머리는 +y 끝에 달리고 때리는 면이 +z다. */
 export const MAUL = { tip: 11.6, base: 6.6, radius: 1.9, offGrip: -2.4 } as const;
+export const FOE_RIG: RigSpec = { offGrip: MAUL.offGrip, wing: [18, 9], tail: [20, 10] };
 
 export function foeMaul(): Sink {
   const s = new Sink();

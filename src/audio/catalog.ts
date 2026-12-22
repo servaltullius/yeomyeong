@@ -13,7 +13,7 @@ export const NONE = 'none';
 export const GROUPS: readonly { name: string; cues: readonly Cue[] }[] = [
   { name: '여명의 칼', cues: [SHOTS.hit, SHOTS.swing, BEDS.charge, SHOTS.ready, SHOTS.flash] },
   { name: '여명의 몸', cues: [SHOTS.step, SHOTS.dash, BEDS.jet, SHOTS.skid, SHOTS.evade, SHOTS.hurt] },
-  { name: '묵언', cues: [SHOTS.tell, SHOTS.slam, SHOTS.tear, SHOTS.collapse, SHOTS.explode] },
+  { name: '적', cues: [SHOTS.tell, SHOTS.slam, SHOTS.tear, SHOTS.collapse, SHOTS.explode] },
   { name: '부품', cues: [SHOTS.drop, SHOTS.mount] },
   { name: '배경', cues: [BEDS.wind] },
 ];
