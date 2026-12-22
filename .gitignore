@@ -1,0 +1,9 @@
+node_modules/
+dist/
+save/
+*.log
+.shots/
+sound/out/
+__pycache__/
+# 이용 약관이 소리 파일을 따로 공개하지 못하게 한다. sound/originals.py로 다시 만든다
+src/audio/originals/

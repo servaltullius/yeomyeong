@@ -1,0 +1,61 @@
+import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type IUniform } from 'three';
+
+export type DepthUniforms = Record<'uDepth' | 'uResolution' | 'uNear' | 'uFar' | 'uTime' | 'uMirrored', IUniform>;
+
+/** 화면 깊이를 읽어, 물체와 만나는 자리를 부드럽게 지운다. */
+export const SOFT_GLSL = /* glsl */ `
+uniform sampler2D uDepth; uniform vec2 uResolution; uniform float uNear, uFar, uMirrored;
+float softFade(float viewZ, float range){
+  if (uMirrored > .5) return 1.;
+  float z = texture2D(uDepth, gl_FragCoord.xy / uResolution).x * 2. - 1.;
+  float scene = 2. * uNear * uFar / (uFar + uNear - z * (uFar - uNear));
+  return clamp((scene - viewZ) / range, 0., 1.);
+}`;
+
+/** 색은 더하고 알파만큼 뒤를 가리는 재질. 알파 0이면 빛, 1이면 연기다. */
+export function fxMaterial(vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader, fragmentShader, uniforms,
+    // 진행 방향에 맞춰 펼친 조각은 감긴 방향이 뒤집힌다
+    side: DoubleSide,
+    transparent: true, depthWrite: false, depthTest: true,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
+  });
+}
+
+/** 정해진 수의 네모 조각을 돌려쓴다. 움직임은 셰이더가 태어난 때의 값으로 계산한다. */
+export class SpriteRing {
+  readonly mesh: Mesh;
+  private readonly data: Float32Array[] = [];
+  private readonly attrs: InstancedBufferAttribute[] = [];
+  private head = 0;
+
+  constructor(readonly capacity: number, names: readonly string[], material: ShaderMaterial, order: number) {
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    for (const name of names) {
+      const a = new Float32Array(capacity * 4);
+      const attr = new InstancedBufferAttribute(a, 4);
+      this.data.push(a);
+      this.attrs.push(attr);
+      g.setAttribute(name, attr);
+    }
+    // 태어난 적 없는 조각은 수명이 0이라 그려지지 않는다
+    g.instanceCount = capacity;
+    this.mesh = new Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = order;
+  }
+
+  push(...rows: readonly (readonly [number, number, number, number])[]): void {
+    rows.forEach((row, i) => this.data[i]!.set(row, this.head * 4));
+    this.head = (this.head + 1) % this.capacity;
+    for (const a of this.attrs) a.needsUpdate = true;
+  }
+
+  clear(): void {
+    for (const d of this.data) d.fill(0);
+    for (const a of this.attrs) a.needsUpdate = true;
+  }
+}

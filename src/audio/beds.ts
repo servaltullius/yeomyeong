@@ -1,0 +1,167 @@
+import type { Voice } from './desk';
+
+/** 끊기지 않고 이어지는 소리들. 세기(0~1)에 따라 커지고 음색이 바뀐다. */
+export type BedId = 'jet' | 'charge' | 'wind';
+
+/** 세기를 at 시각부터 level로 옮긴다. */
+export type Lever = (level: number, at: number) => void;
+
+export interface BedTake {
+  id: string;
+  name: string;
+  note: string;
+  trim: number;
+  /** 일부러 정한 크기보다 작게 들리게 하는 폭(dB). */
+  under?: number;
+  /** 이 안이 트는 녹음. 읽지 못했으면 다른 안으로 대신한다. */
+  tapes?: readonly string[];
+  build(v: Voice): Lever;
+}
+
+export interface Bed {
+  kind: 'bed';
+  id: BedId;
+  name: string;
+  when: string;
+  /** 들어 볼 때의 길이(초)와, 그동안 세기가 변하는 모양. */
+  seconds: number;
+  rehearse(t: number): number;
+  /** 이만큼 크게 들려야 한다(dB). */
+  loud: number;
+  takes: readonly BedTake[];
+}
+
+/**
+ * 전문가가 완성한 소리를 그대로 이어 트는 안. 세기가 0에서 올라올 때마다 처음부터 틀고, 끝까지 가면 from초로 돌아가 되풀이한다.
+ * 켜질 때 이미 세기가 다 찼으면(누른 채 간파한 뒤의 힘 모으기) 차오르는 앞부분을 건너뛴다.
+ * 세기에 따라 크기만 바뀌며, swell이 0이면 늘 같고 1이면 세기에 비례한다. 어디를 잘라 이었는지는 sound/originals.py에 있다.
+ */
+function original(file: string, name: string, note: string, trim: number, from: number, swell: number): BedTake {
+  return {
+    id: file.slice(file.indexOf('_') + 1), name, note, trim,
+    tapes: [file],
+    build(v) {
+      let running: ReturnType<Voice['reel']>;
+      return (k, at) => {
+        // 자세를 섞는 동안 남는 아주 작은 값은 꺼진 것으로 본다
+        const on = k > 0.02;
+        if (on) running ??= v.reel(file, from, at, k < 1 ? 0 : from);
+        running?.level(on ? 1 - swell + swell * k : 0, at);
+        if (!on) {
+          running?.stop(at);
+          running = undefined;
+        }
+      };
+    },
+  };
+}
+
+const ramp = (t: number, from: number, to: number): number => Math.min(Math.max((t - from) / (to - from), 0), 1);
+
+const jet: Bed = {
+  kind: 'bed', id: 'jet', name: '분사 이동', when: '등에서 불을 뿜는 동안. Shift로 달릴 때 가장 크다', loud: -28.5, seconds: 2.4,
+  rehearse: (t) => ramp(t, 0, 0.35) * (1 - ramp(t, 1.7, 2.1)),
+  takes: [
+    original('jet_flame', '타오르는 불길', '공장 보일러의 가스 불길을 가까이서 녹음했다. 고르게 뿜는다', 0.32, 0.5, 1),
+    original('jet_liner', '여객기', '나는 비행기 안에서 녹음한 진짜 제트 소리. 가장 낮다', 1.45, 0.5, 1),
+    original('jet_engine', '트럭 배기구', '큰 트럭의 배기구에 대고 녹음했다. 엔진이 우웅 돈다', 0.45, 0.5, 1),
+    {
+      id: 'stream', name: '지난번 소리', note: '코드로 만든 것. 비교하려고 남겼다', trim: 0.73,
+      build(v) {
+        const high = v.knob();
+        const tone = v.filter('band', 420, 0.5);
+        v.loop('white').connect(tone).connect(high);
+        const low = v.knob();
+        v.loop('brown').connect(v.filter('low', 170)).connect(low);
+        return (k, at) => {
+          high.gain.setTargetAtTime(k * 0.07, at, 0.05);
+          low.gain.setTargetAtTime(k * 0.11, at, 0.05);
+          tone.frequency.setTargetAtTime(320 + k * 420, at, 0.08);
+        };
+      },
+    },
+  ],
+};
+
+const charge: Bed = {
+  kind: 'bed', id: 'charge', name: '힘 모으기', when: '오른쪽 버튼을 누르고 있는 동안', loud: -23.5, seconds: 1.8,
+  rehearse: (t) => (t < 1.35 ? ramp(t, 0, 0.7) : 0),
+  takes: [
+    original('charge_rev', '치솟는 엔진', '큰 트럭이 가속 페달을 밟는다. 누르고 있으면 점점 올라간다', 0.92, 2.1, 0.5),
+    original('charge_spell', '모이는 번개', '전기가 지직거리며 부풀어 오른다. 다 모일 때쯤 가장 크다', 0.26, 0.45, 0.5),
+    original('charge_static', '전자기 잡음', '전자기 잡음이 거칠게 끓는다', 0.8, 0.8, 0.5),
+    {
+      id: 'saw', name: '지난번 소리', note: '코드로 만든 것. 비교하려고 남겼다', trim: 0.72,
+      build(v) {
+        const hum = v.knob();
+        const filter = v.filter('low', 300);
+        filter.connect(hum);
+        const osc = [55, 55.6, 110.3].map((f) => {
+          const o = v.drone('sawtooth', f);
+          o.connect(filter);
+          return { o, f };
+        });
+        return (k, at) => {
+          hum.gain.setTargetAtTime(k * 0.09, at, 0.04);
+          filter.frequency.setTargetAtTime(160 + k * k * 2600, at, 0.04);
+          for (const { o, f } of osc) o.frequency.setTargetAtTime(f * (1 + k), at, 0.05);
+        };
+      },
+    },
+  ],
+};
+
+const wind: Bed = {
+  kind: 'bed', id: 'wind', name: '공터의 공기', when: '싸우는 내내 뒤에 깔리는 소리', loud: -34.5, seconds: 5,
+  rehearse: () => 1,
+  takes: [
+    {
+      id: 'gust', name: '바람', note: '지금 쓰는 소리. 천천히 일렁이는 바람', trim: 0.73,
+      build(v) {
+        const bed = v.knob();
+        const tone = v.filter('band', 240, 0.6);
+        v.drone('sine', 0.09).connect(v.knob(tone.frequency, 120));
+        v.loop('brown').connect(tone).connect(bed);
+        return (k, at) => { bed.gain.setTargetAtTime(k * 0.09, at, 0.9); };
+      },
+    },
+    {
+      id: 'city', name: '먼 도시', note: '건너편 불빛에서 넘어오는 낮은 웅웅거림', trim: 0.28,
+      build(v) {
+        const bed = v.knob();
+        const tone = v.filter('low', 190, 0.7);
+        v.loop('brown', 0.7).connect(tone).connect(v.knob(bed, 0.5));
+        v.drone('sine', 0.05).connect(v.knob(tone.frequency, 50));
+        const hum = v.filter('low', 240, 0.8);
+        for (const f of [60, 60.3, 120.2]) v.drone('triangle', f).connect(hum);
+        hum.connect(v.knob(bed, 0.5));
+        return (k, at) => { bed.gain.setTargetAtTime(k * 0.13, at, 0.9); };
+      },
+    },
+    {
+      id: 'wires', name: '우는 전선', note: '머리 위 전선이 바람에 가늘게 운다. 가장 쓸쓸하다', trim: 0.68,
+      build(v) {
+        const bed = v.knob();
+        for (const [f, speed, depth, k] of [[311, 0.11, 26, 1], [466, 0.07, 34, 0.7], [698, 0.13, 40, 0.35]] as const) {
+          const tone = v.filter('band', f, 22);
+          v.drone('sine', speed).connect(v.knob(tone.frequency, depth));
+          v.loop('white', 0.8 + speed).connect(tone).connect(v.knob(bed, k * 9));
+        }
+        const air = v.filter('band', 230, 0.6);
+        v.drone('sine', 0.09).connect(v.knob(air.frequency, 90));
+        v.loop('brown').connect(air).connect(v.knob(bed, 0.45));
+        return (k, at) => { bed.gain.setTargetAtTime(k * 0.1, at, 0.9); };
+      },
+    },
+    {
+      id: 'still', name: '거의 고요', note: '바람을 겨우 들릴 만큼만 남긴다. 타격 소리가 가장 또렷하다', trim: 0.74, under: 10,
+      build(v) {
+        const bed = v.knob();
+        v.loop('brown', 0.6).connect(v.filter('band', 170, 0.5)).connect(bed);
+        return (k, at) => { bed.gain.setTargetAtTime(k * 0.028, at, 0.9); };
+      },
+    },
+  ],
+};
+
+export const BEDS = { jet, charge, wind } as const satisfies Record<BedId, Bed>;

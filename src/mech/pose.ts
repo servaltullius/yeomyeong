@@ -1,0 +1,365 @@
+import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
+import { clamp, DEG, EASE, lerp, Spring, type EaseName } from '../core/math';
+import { SIDES, type Body, type BoneName, type Side } from './skeleton';
+
+/**
+ * 자세는 숫자 묶음 하나다. 칼은 가슴 앞 공간에서 손잡이 자리와 칼끝 방향으로 적고, 팔은 칼을 따라간다.
+ * 발은 땅 위의 자리로 적고, 다리가 그 자리를 따라간다.
+ *
+ * 각도는 도, 길이는 미터. 앞은 +z, 기체의 왼쪽이 +x다.
+ */
+export interface Pose {
+  /** 골반을 선 자세에서 옮긴 거리. */
+  px: number; py: number; pz: number;
+  hx: number; hy: number; hz: number;
+  wx: number; wy: number; wz: number;
+  cx: number; cy: number; cz: number;
+  nx: number; ny: number; nz: number;
+  /** 손잡이 자리(가슴 관절에서 위로 1.6m인 점 기준). */
+  gx: number; gy: number; gz: number;
+  /** 칼끝 방향: 0이면 앞, +면 왼쪽. */
+  az: number;
+  /** 칼끝 높이: 90이면 하늘. */
+  el: number;
+  /** 날이 보는 쪽: 0 아래, 90 왼쪽으로 베기, -90 오른쪽으로 베기, 180 위. */
+  ro: number;
+  /** 왼손이 손잡이를 쥔 정도. */
+  two: number;
+  /** 팔꿈치를 바깥으로 든 각도. */
+  re: number; le: number;
+  /** 칼을 쥐지 않은 왼팔: 앞으로, 옆으로, 비틀기, 팔꿈치 굽힘. */
+  af: number; ao: number; at: number; ae: number;
+  /** 왼발, 오른발: 자리, 발끝 방향, 발목 숙임. */
+  lx: number; ly: number; lz: number; lw: number; lp: number;
+  rx: number; ry: number; rz: number; rw: number; rp: number;
+  /** 날개 펼침과 분사 세기(0~1). */
+  wo: number;
+  bo: number;
+  /** 1이면 발을 땅에 심지 않는다. */
+  air: number;
+}
+
+export type PoseKey = keyof Pose;
+
+export const STAND: Pose = {
+  px: 0, py: -0.55, pz: 0, hx: 4, hy: -16, hz: 0, wx: 2, wy: -4, wz: 0, cx: 4, cy: -8, cz: 0, nx: -3, ny: 22, nz: 0,
+  gx: -3.55, gy: -4.0, gz: 0.1, az: -148, el: -21, ro: 90, two: 0, re: 28, le: 20,
+  af: 14, ao: 17, at: 10, ae: 38,
+  lx: 1.75, ly: 0, lz: 1.35, lw: 12, lp: 0, rx: -1.85, ry: 0, rz: -1.35, rw: -34, rp: 0,
+  wo: 0, bo: 0, air: 0,
+};
+
+const KEYS = Object.keys(STAND) as PoseKey[];
+const BODY_KEYS = new Set<PoseKey>(['px', 'py', 'pz', 'hx', 'hy', 'hz', 'wx', 'wy', 'wz', 'cx', 'cy', 'cz']);
+
+export function copyPose(from: Pose, to: Pose): Pose {
+  for (const k of KEYS) to[k] = from[k];
+  return to;
+}
+
+export function blendPose(a: Pose, b: Pose, t: number, out: Pose): Pose {
+  for (const k of KEYS) out[k] = lerp(a[k], b[k], t);
+  return out;
+}
+
+export interface KeyFrame {
+  t: number;
+  /** 이 자세에 닿기까지의 빠르기 변화. */
+  ease?: EaseName;
+  pose: Partial<Pose>;
+}
+
+/** 동작 하나. 첫 자세는 시작할 때의 자세를 그대로 이어받는다. */
+export class Clip {
+  readonly duration: number;
+  private readonly frames: { t: number; ease: EaseName; pose: Pose }[] = [];
+
+  constructor(
+    readonly name: string,
+    keys: readonly KeyFrame[],
+    /** 몸통이 칼보다 먼저 움직이는 시간. 허리에서 칼끝으로 힘이 옮겨 가게 한다. */
+    readonly lead = 0.05,
+    base: Pose = STAND,
+  ) {
+    let last = base;
+    for (const key of keys) {
+      const pose = { ...last, ...key.pose };
+      this.frames.push({ t: key.t, ease: key.ease ?? 'inout', pose });
+      last = pose;
+    }
+    this.duration = keys[keys.length - 1]!.t;
+  }
+
+  sample(t: number, from: Pose, out: Pose): Pose {
+    this.at(t, from, out, false);
+    this.at(Math.min(t + this.lead, this.duration), from, out, true);
+    return out;
+  }
+
+  private at(t: number, from: Pose, out: Pose, body: boolean): void {
+    let i = 0;
+    while (i < this.frames.length - 1 && t > this.frames[i]!.t) i++;
+    const b = this.frames[i]!;
+    const a = i > 0 ? this.frames[i - 1]! : { t: 0, pose: from };
+    const span = b.t - a.t;
+    const k = EASE[b.ease](span > 0 ? clamp((t - a.t) / span, 0, 1) : 1);
+    for (const key of KEYS) if (BODY_KEYS.has(key) === body) out[key] = lerp(a.pose[key], b.pose[key], k);
+  }
+}
+
+const X = new Vector3(1, 0, 0);
+
+function eulerQ(x: number, y: number, z: number, out: Quaternion): Quaternion {
+  // YXZ
+  const c1 = Math.cos((x * DEG) / 2), c2 = Math.cos((y * DEG) / 2), c3 = Math.cos((z * DEG) / 2);
+  const s1 = Math.sin((x * DEG) / 2), s2 = Math.sin((y * DEG) / 2), s3 = Math.sin((z * DEG) / 2);
+  return out.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3);
+}
+
+interface Frame {
+  p: Vector3;
+  q: Quaternion;
+}
+
+export interface RigSpec {
+  /** 왼손이 쥐는 자리(무기 길이 방향). */
+  offGrip: number;
+  /** 등에 단 위쪽 부품과 아래쪽 부품의 기본 각도: 뒤로 눕힘, 바깥으로 벌림(도). */
+  wing: readonly [number, number];
+  tail: readonly [number, number];
+}
+
+/** 손목에서 손잡이 한가운데까지. */
+const PALM = 0.9;
+const SOLE = 1.08;
+
+export class Rig {
+  /** 칼은 손이 아니라 기체에 달고, 손이 칼을 쥔다. */
+  readonly weapon = new Object3D();
+  private readonly frames = new Map<BoneName, Frame>();
+  private readonly springs = {
+    wingX: new Spring(70, 7), wingZ: new Spring(70, 7), hitX: new Spring(120, 11), hitZ: new Spring(120, 11), hitY: new Spring(110, 11), drop: new Spring(150, 14), shoulder: new Spring(160, 12), swayX: new Spring(85, 9), swayZ: new Spring(85, 9),
+  };
+  private readonly lastHips = new Vector3();
+  private readonly lastVel = new Vector3();
+  private readonly tmp = { m: new Matrix4(), q: new Quaternion(), a: new Vector3(), b: new Vector3(), c: new Vector3(), d: new Vector3() };
+  private readonly q0 = new Quaternion();
+  private warm = false;
+
+  constructor(readonly body: Body, private readonly spec: RigSpec) {
+    body.group.add(this.weapon);
+    for (const name of Object.keys(body.bones) as BoneName[]) this.frames.set(name, { p: new Vector3(), q: new Quaternion() });
+  }
+
+  /** 맞은 충격. 앞뒤, 좌우, 비틀림을 도 단위 속도로 준다. */
+  jolt(x: number, y: number, z: number, drop = 0): void {
+    this.springs.hitX.kick(x);
+    this.springs.hitY.kick(y);
+    this.springs.hitZ.kick(z);
+    this.springs.drop.kick(-drop);
+    this.springs.shoulder.kick(Math.abs(x) + Math.abs(z));
+  }
+
+  /** 마지막으로 잡은 뼈의 자리(기체 기준). */
+  joint(name: BoneName): Readonly<Frame> {
+    return this.frame(name);
+  }
+
+  private frame(name: BoneName): Frame {
+    return this.frames.get(name)!;
+  }
+
+  /** 부모 기준 회전 local로 뼈의 자리를 잡는다. */
+  private fk(name: BoneName, parent: BoneName | null, local: Quaternion, offset?: Vector3): Frame {
+    const f = this.frame(name);
+    const rest = this.body.rest[name];
+    if (parent) {
+      const p = this.frame(parent);
+      f.q.copy(p.q).multiply(local);
+      f.p.copy(rest);
+      if (offset) f.p.add(offset);
+      f.p.applyQuaternion(p.q).add(p.p);
+    } else {
+      f.q.copy(local);
+      f.p.copy(rest);
+      if (offset) f.p.add(offset);
+    }
+    return f;
+  }
+
+  /** 두 마디 팔다리를 목표에 맞춘다. pole은 가운데 관절이 튀어나올 쪽이다. */
+  private limb(upper: BoneName, lower: BoneName, root: Vector3, target: Vector3, pole: Vector3, la: number, lb: number, hinge: 1 | -1): void {
+    const { a, b, c, d, m } = this.tmp;
+    const to = a.copy(target).sub(root);
+    const dist = clamp(to.length(), Math.abs(la - lb) + 0.05, la + lb - 0.015);
+    to.normalize();
+    const cos = clamp((la * la + dist * dist - lb * lb) / (2 * la * dist), -1, 1);
+    const side = b.copy(pole).addScaledVector(to, -pole.dot(to));
+    if (side.lengthSq() < 1e-6) side.set(0, 0, 1).addScaledVector(to, -to.z);
+    side.normalize();
+    const mid = c.copy(root).addScaledVector(to, cos * la).addScaledVector(side, Math.sqrt(1 - cos * cos) * la);
+    const end = d.copy(root).addScaledVector(to, dist);
+    const x = new Vector3().crossVectors(side, to).multiplyScalar(hinge).normalize();
+    const place = (name: BoneName, from: Vector3, until: Vector3): void => {
+      const y = new Vector3().subVectors(from, until).normalize();
+      const z = new Vector3().crossVectors(x, y).normalize();
+      m.makeBasis(x, y, z);
+      const f = this.frame(name);
+      f.q.setFromRotationMatrix(m);
+      f.p.copy(from);
+    };
+    place(upper, root, mid);
+    place(lower, mid, end);
+  }
+
+  /** 관성으로 흔들리는 부위까지 포함해 자세를 기체에 입힌다. */
+  apply(pose: Pose, dt: number, worldVelocity: Vector3): void {
+    const { body, springs, q0 } = this;
+    const dims = body.proportions;
+    const ql = new Quaternion();
+    const hit = {
+      x: springs.hitX.step(0, dt), y: springs.hitY.step(0, dt), z: springs.hitZ.step(0, dt), d: springs.drop.step(0, dt),
+    };
+    this.fk('root', null, q0.identity());
+    const hipsOffset = new Vector3(pose.px, pose.py + hit.d, pose.pz);
+    const hips = this.fk('hips', 'root', eulerQ(pose.hx + hit.x * 0.25, pose.hy + hit.y * 0.3, pose.hz + hit.z * 0.25, ql), hipsOffset);
+    // 속도 변화가 상체와 등과 날개에 남긴 관성. 다리가 먼저 가고 상체는 한 박자 늦게 따라온다
+    const vel = worldVelocity.clone().addScaledVector(hips.p.clone().sub(this.lastHips), dt > 0 ? 1 / dt : 0);
+    const acc = this.warm && dt > 0 ? vel.clone().sub(this.lastVel).divideScalar(dt) : new Vector3();
+    this.lastHips.copy(hips.p);
+    this.lastVel.copy(vel);
+    this.warm = true;
+    springs.swayX.kick(clamp(-acc.z * dt * 0.95, -80, 80));
+    springs.swayZ.kick(clamp(acc.x * dt * 0.95, -80, 80));
+    const sx = clamp(springs.swayX.step(0, dt), -13, 13);
+    const sz = clamp(springs.swayZ.step(0, dt), -13, 13);
+    this.fk('waist', 'hips', eulerQ(pose.wx + hit.x * 0.35 + sx * 0.5, pose.wy + hit.y * 0.35, pose.wz + hit.z * 0.35 + sz * 0.5, ql));
+    const chest = this.fk('chest', 'waist', eulerQ(pose.cx + hit.x * 0.4 + sx * 0.5, pose.cy + hit.y * 0.4, pose.cz + hit.z * 0.4 + sz * 0.5, ql));
+    this.fk('head', 'chest', eulerQ(pose.nx - hit.x * 0.5 - sx * 0.7, pose.ny - hit.y * 0.3, pose.nz - hit.z * 0.4 - sz * 0.7, ql));
+    this.fk('pack', 'chest', ql.identity());
+    springs.wingX.kick(clamp(acc.z * 0.12 + acc.y * 0.1, -14, 14));
+    springs.wingZ.kick(clamp(acc.x * 0.1, -10, 10));
+    const wx = clamp(springs.wingX.step(0, dt), -22, 22);
+    const wz = clamp(springs.wingZ.step(0, dt), -16, 16);
+    const open = pose.wo;
+
+    // 칼
+    const az = pose.az * DEG;
+    const el = pose.el * DEG;
+    const ro = pose.ro * DEG;
+    const dir = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const down = new Vector3(Math.sin(az) * Math.sin(el), -Math.cos(el), Math.cos(az) * Math.sin(el));
+    const turn = new Vector3(Math.cos(az), 0, -Math.sin(az));
+    const edge = down.multiplyScalar(Math.cos(ro)).addScaledVector(turn, Math.sin(ro)).normalize();
+    dir.applyQuaternion(chest.q);
+    edge.applyQuaternion(chest.q);
+    const grip = new Vector3(pose.gx, pose.gy + 1.6, pose.gz).applyQuaternion(chest.q).add(chest.p);
+    this.weapon.position.copy(grip);
+    this.tmp.m.makeBasis(new Vector3().crossVectors(dir, edge), dir, edge);
+    this.weapon.quaternion.setFromRotationMatrix(this.tmp.m);
+
+    for (const side of SIDES) this.solveArm(side, pose, chest, grip, dir);
+    for (const side of SIDES) this.solveLeg(side, pose, hips, dims.thigh, dims.shin);
+
+    const lift = springs.shoulder.step(0, dt) * 0.12;
+    for (const side of SIDES) {
+      const s = side === 'L' ? 1 : -1;
+      // 어깨 장갑은 팔을 반쯤만 따라간다
+      const arm = this.frame(`arm${side}`);
+      const rel = chest.q.clone().invert().multiply(arm.q);
+      const raise = new Vector3(0, -1, 0).applyQuaternion(rel);
+      const out = clamp(Math.asin(clamp(raise.x * s, -0.4, 1)) / DEG, -14, 70);
+      const fwd = clamp(Math.atan2(raise.z, Math.max(-raise.y, 0.25)) / DEG, -50, 78);
+      this.fk(`pauldron${side}`, 'chest', eulerQ(-fwd * 0.42 + lift, 0, s * (out * 0.55 + open * 5 + lift), ql));
+      const thigh = this.frame(`thigh${side}`);
+      const relT = new Vector3(0, -1, 0).applyQuaternion(hips.q.clone().invert().multiply(thigh.q));
+      const tf = Math.atan2(relT.z, -relT.y) / DEG;
+      const to = Math.atan2(relT.x * s, -relT.y) / DEG;
+      this.fk(`skirtF${side}`, 'hips', eulerQ(-clamp(tf + 2, 0, 95) * 0.92 - wx * 0.2, 0, s * clamp(to, 0, 40) * 0.4, ql));
+      this.fk(`skirtS${side}`, 'hips', eulerQ(-tf * 0.3 - wx * 0.35, 0, s * (clamp(to, 0, 60) * 0.9 + 3 + open * 9), ql));
+      this.fk(`wing${side}`, 'pack', eulerQ(-this.spec.wing[0] + open * 14 + wx, 0, -s * (this.spec.wing[1] + open * 30) + wz, ql));
+      this.fk(`tail${side}`, 'pack', eulerQ(this.spec.tail[0] + open * 16 - wx * 0.7, 0, s * (this.spec.tail[1] + open * 26) + wz * 0.7, ql));
+    }
+    this.fk('skirtB', 'hips', eulerQ(6 - wx * 0.4 + open * 10, 0, 0, ql));
+
+    // 뼈의 부모 기준 회전으로 되돌린다
+    for (const [name, bone] of Object.entries(body.bones) as [BoneName, Object3D][]) {
+      const f = this.frame(name);
+      const parentName = bone.parent?.name as BoneName | '';
+      const parent = parentName ? this.frame(parentName) : null;
+      if (!parent) {
+        bone.position.copy(f.p);
+        bone.quaternion.copy(f.q);
+        continue;
+      }
+      const inv = parent.q.clone().invert();
+      bone.quaternion.copy(inv).multiply(f.q);
+      bone.position.copy(f.p).sub(parent.p).applyQuaternion(inv);
+    }
+  }
+
+  private solveArm(side: Side, pose: Pose, chest: Frame, grip: Vector3, dir: Vector3): void {
+    const { body } = this;
+    const dims = body.proportions;
+    const s = side === 'L' ? 1 : -1;
+    const shoulder = body.rest[`arm${side}`].clone().applyQuaternion(chest.q).add(chest.p);
+    const palm = side === 'R' ? grip : grip.clone().addScaledVector(dir, this.spec.offGrip);
+    const hold = side === 'R' ? 1 : pose.two;
+    const elbowOut = (side === 'R' ? pose.re : pose.le) * DEG;
+    const poleC = new Vector3(s * Math.sin(elbowOut), -Math.cos(elbowOut) * 0.85, -0.55).applyQuaternion(chest.q);
+    const hand = this.frame(`hand${side}`);
+
+    let wrist = new Vector3();
+    const handQ = new Quaternion();
+    // 손목은 아래팔이 뻗은 쪽으로 손잡이를 감싼다
+    const reach = palm.clone().sub(shoulder).normalize();
+    for (let i = 0; i < 3; i++) {
+      const f = reach.clone().addScaledVector(dir, -reach.dot(dir));
+      if (f.lengthSq() < 1e-4) f.set(0, -1, 0).applyQuaternion(chest.q).addScaledVector(dir, dir.y);
+      f.normalize();
+      wrist = palm.clone().addScaledVector(f, -PALM);
+      this.limb(`arm${side}`, `fore${side}`, shoulder, wrist, poleC, dims.upperArm, dims.foreArm, -1);
+      reach.copy(palm).sub(this.frame(`fore${side}`).p).normalize();
+      const y = f.clone().negate();
+      this.tmp.m.makeBasis(new Vector3().crossVectors(y, dir), y, dir);
+      handQ.setFromRotationMatrix(this.tmp.m);
+    }
+    if (hold < 1) {
+      const heldArm = this.frame(`arm${side}`).q.clone();
+      const heldFore = this.frame(`fore${side}`).q.clone();
+      const freeArm = chest.q.clone().multiply(eulerQ(-pose.af, s * -pose.at, s * pose.ao, new Quaternion()));
+      const freeFore = freeArm.clone().multiply(new Quaternion().setFromAxisAngle(X, -pose.ae * DEG));
+      const qa = freeArm.slerp(heldArm, hold);
+      const qf = freeFore.clone().slerp(heldFore, hold);
+      const arm = this.frame(`arm${side}`);
+      arm.q.copy(qa);
+      arm.p.copy(shoulder);
+      const fore = this.frame(`fore${side}`);
+      fore.p.copy(new Vector3(0, -dims.upperArm, 0).applyQuaternion(qa)).add(shoulder);
+      fore.q.copy(qf);
+      hand.p.copy(new Vector3(0, -dims.foreArm, 0).applyQuaternion(qf)).add(fore.p);
+      hand.q.copy(qf).slerp(handQ, hold);
+      return;
+    }
+    const fore = this.frame(`fore${side}`);
+    hand.p.copy(new Vector3(0, -dims.foreArm, 0).applyQuaternion(fore.q)).add(fore.p);
+    hand.q.copy(handQ);
+  }
+
+  private solveLeg(side: Side, pose: Pose, hips: Frame, lt: number, ls: number): void {
+    const { body } = this;
+    const s = side === 'L' ? 1 : -1;
+    const [x, y, z, yaw, pitch] = side === 'L' ? [pose.lx, pose.ly, pose.lz, pose.lw, pose.lp] : [pose.rx, pose.ry, pose.rz, pose.rw, pose.rp];
+    const joint = body.rest[`thigh${side}`].clone().applyQuaternion(hips.q).add(hips.p);
+    const foot = this.frame(`foot${side}`);
+    eulerQ(pitch, yaw, 0, foot.q);
+    // 발목 숙임은 발끝이나 뒤꿈치를 축으로 돈다
+    const pivot = pitch > 0 ? 2.3 : -1.3;
+    const lift = new Vector3(0, SOLE, -pivot).applyQuaternion(foot.q).add(new Vector3(0, 0, pivot).applyAxisAngle(new Vector3(0, 1, 0), yaw * DEG));
+    const ankle = new Vector3(x, y, z).add(lift);
+    const knee = new Vector3(Math.sin(yaw * DEG) * 0.9 + s * 0.12, 0.05, Math.cos(yaw * DEG));
+    this.limb(`thigh${side}`, `shin${side}`, joint, ankle, knee, lt, ls, 1);
+    const shin = this.frame(`shin${side}`);
+    foot.p.copy(new Vector3(0, -ls, 0).applyQuaternion(shin.q)).add(shin.p);
+  }
+}

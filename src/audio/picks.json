@@ -1,0 +1,21 @@
+{
+  "hit": "scifi",
+  "swing": "blade",
+  "step": "giant",
+  "dash": "boom",
+  "slam": "crack",
+  "tear": "groan",
+  "explode": "drone",
+  "drop": "crash",
+  "mount": "wrench",
+  "wind": "wires",
+  "ready": "reload",
+  "charge": "rev",
+  "flash": "slash",
+  "jet": "flame",
+  "skid": "rubble",
+  "evade": "down",
+  "tell": "gears",
+  "collapse": "steam",
+  "hurt": "crush"
+}

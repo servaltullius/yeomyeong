@@ -1,0 +1,55 @@
+/** 부품이 싸움에 더하는 특별한 규칙. */
+export type Trait =
+  /** 내리찍기가 한 박자 뒤 한 번 더 벤다. */
+  | 'echo'
+  /** 내리찍기의 울림이 균형을 더 깎는다. */
+  | 'quake'
+  /** 한 판에 한 번, 쓰러질 공격을 버틴다. */
+  | 'stand'
+  /** 분사하며 달려든 첫 베기가 세진다. */
+  | 'ram'
+  /** 회피를 곧바로 한 번 더 쓴다. */
+  | 'twice'
+  /** 간파하면 내구가 돌아온다. */
+  | 'mend'
+  /** 베는 동안 맞아도 동작이 끊기지 않는다. */
+  | 'steady'
+  /** 회피하고 처음 맞힌 베기가 세진다. */
+  | 'wake';
+
+/** 여명의 성능. 1은 기본 부품을 단 상태다. */
+export interface Tune {
+  /** 연격 피해. */
+  attack: number;
+  /** 균형을 깎는 힘. */
+  crush: number;
+  /** 받는 피해를 나누는 값. */
+  armor: number;
+  /** 내구. */
+  hull: number;
+  /** 모아 베기 피해. */
+  output: number;
+  /** 모으는 데 걸리는 시간. */
+  charge: number;
+  /** 회피를 다시 쓸 때까지 걸리는 시간. */
+  cool: number;
+  /** 분사 이동 속도. */
+  boost: number;
+  /** 칼을 휘두르는 빠르기. */
+  haste: number;
+  /** 균형이 무너진 적에게 주는 피해. */
+  punish: number;
+  traits: ReadonlySet<Trait>;
+}
+
+/** 상대의 성능. 1은 첫 단계의 묵언이다. */
+export interface Threat {
+  hull: number;
+  damage: number;
+  guard: number;
+  /** 몰아치는 빠르기. 클수록 공격 사이가 짧다. */
+  tempo: number;
+}
+
+export const PLAIN: Tune = { attack: 1, crush: 1, armor: 1, hull: 1, output: 1, charge: 1, cool: 1, boost: 1, haste: 1, punish: 1, traits: new Set() };
+export const FIRST: Threat = { hull: 1, damage: 1, guard: 1, tempo: 1 };
