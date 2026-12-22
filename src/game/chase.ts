@@ -1,6 +1,7 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import { calm } from '../core/calm';
 import { clamp, follow, lerp, smooth, Spring, wrapAngle } from '../core/math';
+import type { Terrain } from './terrain';
 
 /** 연출로 잠깐 바꾸는 시점. */
 export interface Shot {
@@ -19,9 +20,30 @@ export interface Shot {
 }
 
 const UP = new Vector3(0, 1, 0);
-/** 카메라가 물러날 수 있는 끝. 이 밖에는 컨테이너와 창고가 있다. */
+/** 발진장에서 카메라가 물러날 수 있는 끝. 이 밖에는 컨테이너와 창고가 있다. */
 const REACH = 134;
+/** 여명이 이 안에 있으면 발진장에서 싸우는 것이다. */
+const ARENA = 100;
 const ASIDE = 0.62;
+/** 표적을 붙잡지 않았을 때 여명까지의 거리. */
+const LOOSE = 34;
+/** 올려다볼 수 있는 끝과 내려다볼 수 있는 끝. 붙잡고 있으면 표적이 화면을 벗어나지 않게 덜 올려다본다. */
+const TILT = { held: -0.16, loose: -0.55, down: 0.7 };
+/** 벽에 막혀도 여명에게 이보다 다가가지 않는다. 그때는 막아선 벽을 걷어 내고 본다. */
+const CLOSEST = 22;
+/** 막혔는지 볼 때 기준으로 삼는 여명의 가슴 높이. */
+const EYE = 10;
+/** 막혔는지 볼 때 카메라의 굵기. */
+const BULK = 1.4;
+
+/** at을 hero를 가운데로 a만큼 돌린다. */
+function swing(at: Vector3, hero: Vector3, a: number): void {
+  const [x, z] = [at.x - hero.x, at.z - hero.z];
+  at.x = hero.x + x * Math.cos(a) + z * Math.sin(a);
+  at.z = hero.z + z * Math.cos(a) - x * Math.sin(a);
+}
+/** 자유 시점의 높이. 눈을 들면 카메라가 내려가다가, 바닥에 닿은 뒤로는 바라보는 곳이 올라간다. */
+const lift = (pitch: number): { at: number; look: number } => ({ at: 6.5 + Math.sin(Math.max(pitch, -0.14)) * LOOSE, look: 10.5 + Math.max(-0.05 - pitch, 0) * 44 });
 
 /**
  * 뒤에서 따라가며 적을 함께 담는 카메라.
@@ -30,7 +52,9 @@ const ASIDE = 0.62;
 export class Chase {
   yaw = 0;
   private pitch = 0.05;
+  /** 표적을 붙잡고 있으면 표적 쪽에서 비켜선 각도, 아니면 보는 방향 그대로다. */
   private freeYaw = 0;
+  private loose = true;
   private readonly at = new Vector3(0, 7, -40);
   private readonly look = new Vector3(0, 10, 0);
   private readonly pushX = new Spring(210, 19);
@@ -43,6 +67,11 @@ export class Chase {
   private reach = 0;
   /** 옆에서 보는 자리로 옮겨 간 정도(0~1). */
   private cross = 0;
+  /** 막힌 만큼 여명 쪽으로 당긴 정도. 1이면 막히지 않은 것이다. */
+  private pull = 1;
+  /** 보고 있는 곳과, 그 앞을 막아선 것을 걷어 낸 정도(0~1). */
+  readonly sight = new Vector3();
+  veil = 0;
   private shot: Shot | null = null;
   private shotT = 0;
   /** 뒤따르는 빠르기. 스쳐 지나갈 때는 낮춰서 기체가 화면 안으로 뻗어 나가게 한다. */
@@ -51,6 +80,8 @@ export class Chase {
   crossing = false;
   /** 앞으로 가기를 눌렀을 때 나아갈 방향. 적을 잡고 있으면 비켜선 카메라가 아니라 적 쪽이다. */
   steer = 0;
+  /** 시야를 막는 건물들. 발진장에서만 싸울 때는 비운다. */
+  terrain: Terrain | null = null;
 
   constructor(private readonly camera: PerspectiveCamera) {}
 
@@ -82,18 +113,29 @@ export class Chase {
     this.shot = { ...s, hold: this.shotT - s.in, out: Math.min(s.out, 0.35) };
   }
 
-  snap(yaw: number): void {
-    this.yaw = yaw;
-    this.freeYaw = this.steer = 0;
+  /** hero의 뒤에서 yaw 쪽을 보는 자리로 곧바로 옮긴다. */
+  snap(yaw: number, hero: Vector3): void {
+    this.yaw = this.freeYaw = this.steer = yaw;
+    this.loose = true;
     this.pitch = 0.05;
+    const { at, look } = lift(this.pitch);
+    this.at.set(hero.x - Math.sin(yaw) * LOOSE, hero.y + at, hero.z - Math.cos(yaw) * LOOSE);
+    this.look.set(hero.x, hero.y + look, hero.z);
+    this.pull = 1;
+    this.veil = 0;
     this.bank = this.reach = this.aside = this.cross = 0;
     this.crossing = false;
     for (const s of [this.pushX, this.pushY, this.roll, this.zoom]) s.reset();
   }
 
-  /** foe는 적이 떠오른 높이까지 담은 자리, speed는 기체의 속도, boost는 분사로 달리는 정도(0~1). */
+  /** foe는 붙잡은 표적이 떠오른 높이까지 담은 자리(붙잡지 않았으면 null), speed는 기체의 속도, boost는 분사로 달리는 정도(0~1). */
   update(dt: number, hero: Vector3, speed: Vector3, foe: Vector3 | null, lookX: number, lookY: number, boost: number): void {
-    this.pitch = clamp(this.pitch + lookY, -0.16, 0.7);
+    const loose = foe === null;
+    // 붙잡거나 놓는 순간에도 보던 쪽을 그대로 본다
+    if (loose !== this.loose) this.freeYaw = loose ? this.yaw : 0;
+    this.loose = loose;
+    const tilted = this.pitch;
+    this.pitch = clamp(this.pitch + lookY, loose ? TILT.loose : TILT.held, TILT.down);
     // 분사하면 한 발 물러나며 넓게 본다
     this.reach += (boost - this.reach) * follow(boost > this.reach ? 6 : 2.6, dt);
     let fov = 46 + this.reach * 8;
@@ -128,19 +170,27 @@ export class Chase {
     } else {
       this.freeYaw = wrapAngle(this.freeYaw - lookX);
       this.yaw = this.steer = this.freeYaw;
-      const dist = 34;
-      at.set(hero.x - Math.sin(this.yaw) * dist, hero.y + 6.5 + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
-      look.set(hero.x, hero.y + 10.5, hero.z);
+      const now = lift(this.pitch);
+      const was = lift(tilted);
+      // 둘러보는 손은 곧바로 따르고, 여명의 움직임만 부드럽게 따라간다
+      for (const v of [this.at, this.look]) swing(v, hero, -lookX);
+      this.at.y += now.at - was.at;
+      this.look.y += now.look - was.look;
+      at.set(hero.x - Math.sin(this.yaw) * LOOSE, hero.y + now.at, hero.z - Math.cos(this.yaw) * LOOSE);
+      look.set(hero.x, hero.y + now.look, hero.z);
     }
-    at.y = Math.max(at.y, 1.6);
+    at.y = Math.max(at.y, (this.terrain?.floor(at.x, at.z, hero.y, 0) ?? 0) + 1.6);
     const r = Math.hypot(at.x, at.z);
-    if (r > REACH) at.set((at.x * REACH) / r, at.y, (at.z * REACH) / r);
+    if (r > REACH && (!this.terrain || Math.hypot(hero.x, hero.z) < ARENA)) at.set((at.x * REACH) / r, at.y, (at.z * REACH) / r);
     this.at.lerp(at, follow(7.5 * this.lag, dt));
     this.look.lerp(look, follow(9 * this.lag, dt));
 
     const c = this.camera;
-    const p = this.at.clone();
+    const p = this.unblocked(dt, hero);
     const q = this.look.clone();
+    this.sight.set(hero.x, hero.y + EYE, hero.z);
+    // 바짝 다가선 만큼 넓게 본다
+    fov += (1 - this.pull) * 24;
     if (this.shot) {
       const s = this.shot;
       this.shotT += dt;
@@ -149,10 +199,15 @@ export class Chase {
       const from = (typeof s.at === 'function' ? s.at() : s.at).clone();
       if (s.drift) from.addScaledVector(s.drift, t);
       p.lerp(from, k);
-      q.lerp(typeof s.look === 'function' ? s.look() : s.look, k);
+      const seen = typeof s.look === 'function' ? s.look() : s.look;
+      q.lerp(seen, k);
+      this.sight.lerp(seen, k);
       fov = lerp(fov, s.fov, k);
       if (t > s.in + s.hold + s.out) this.shot = null;
     }
+    const hidden = this.terrain !== null && !this.terrain.clear(this.sight, p);
+    this.veil += ((hidden ? 1 : 0) - this.veil) * follow(hidden ? 16 : 6, dt);
+    if (this.veil < 0.01) this.veil = 0;
     c.position.copy(p);
     c.up.copy(UP);
     c.lookAt(q);
@@ -166,5 +221,19 @@ export class Chase {
     c.rotateZ((this.roll.step(0, dt) - (this.shot || calm() ? 0 : this.bank)) * 0.0175);
     c.fov = clamp(fov + this.zoom.step(0, dt), 18, 80);
     c.updateProjectionMatrix();
+  }
+
+  /** 여명과 카메라 사이에 건물이 끼면 여명 쪽으로 당긴다. 여명이 카메라 쪽으로 튀어도 CLOSEST보다 가까워지지 않는다. */
+  private unblocked(dt: number, hero: Vector3): Vector3 {
+    if (!this.terrain) return this.at.clone();
+    const eye = new Vector3(hero.x, hero.y + EYE, hero.z);
+    const touch = this.terrain.strike(eye, this.at, BULK);
+    const want = touch ? Math.min(Math.max(touch.s, CLOSEST / Math.max(eye.distanceTo(this.at), CLOSEST)), 1) : 1;
+    this.pull += (want - this.pull) * follow(want < this.pull ? 18 : 2.6, dt);
+    const p = eye.clone().lerp(this.at, this.pull);
+    const away = p.distanceTo(eye);
+    if (away >= CLOSEST) return p;
+    if (away < 1) p.set(eye.x - Math.sin(this.yaw), eye.y, eye.z - Math.cos(this.yaw));
+    return p.sub(eye).setLength(CLOSEST).add(eye);
   }
 }

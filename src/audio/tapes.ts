@@ -8,8 +8,11 @@ const FILES = Object.keys(reels);
 /** 답이 없는 서버를 끝없이 기다리지 않는다. 배포본의 묶음(6MB쯤)을 느린 회선으로 받을 만큼은 준다. */
 const PATIENCE = 60000;
 
-/** 소리마다 변형 파일들. 파일 이름 끝의 번호가 변형이다: hit_fist_01.ogg */
-const REELS = Map.groupBy(FILES, (path) => /([a-z_]+)_\d+\.ogg$/.exec(path)![1]!);
+/** 파일 이름 끝의 번호가 변형이다: hit_fist_01.ogg */
+const nameOf = (path: string): string | undefined => /([a-z_]+)_\d+\.ogg$/.exec(path)?.[1];
+
+/** 소리마다 변형 파일들. 이름이 다르게 생긴 파일은 쓰지 않는다. */
+const REELS = Map.groupBy(FILES.filter(nameOf), (path) => nameOf(path)!);
 
 const fetched = new Map<string, Promise<ArrayBuffer | null>>();
 

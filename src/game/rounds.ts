@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { clamp, smooth } from '../core/math';
 import type { Who } from './events';
+import type { Terrain } from './terrain';
 
 /** 날아가는 것들의 생김새. */
 export type RoundKind =
@@ -44,6 +45,8 @@ interface Homing {
 export interface Round {
   readonly from: Who;
   readonly spec: RoundSpec;
+  /** 쏜 몸의 한가운데. 첫 걸음을 떼고 나면 비운다. */
+  body: Vector3 | null;
   readonly at: Vector3;
   /** 한 걸음 앞의 자리. */
   readonly was: Vector3;
@@ -51,6 +54,8 @@ export interface Round {
   /** 피해와 충격에 곱한다. 부품과 위험 단계가 정한다. */
   readonly power: number;
   readonly force: number;
+  /** 유도탄이 쫓는 것. 사라지면 가까운 다른 것을 쫓는다. */
+  seek: Mark | null;
   age: number;
   /** 지나쳐서 더 따라가지 않나. */
   lost: boolean;
@@ -59,17 +64,19 @@ export interface Round {
 
 /** 맞을 수 있는 몸. 세로로 선 기둥이다. */
 export interface Mark {
+  readonly who: Who;
   readonly at: Vector3;
   readonly v: Vector3;
   girth: number;
-  /** 발바닥에서 잰 기둥의 아래와 위. */
+  /** 발바닥에서 잰 기둥의 아래와 위, 유도탄이 노리는 높이. */
   lo: number;
   hi: number;
+  heart: number;
+  /** 부서져 없어졌나. */
+  readonly gone: boolean;
 }
 
-export type Marks = Record<Who, Mark | null>;
-
-/** 땅을 훑으며 퍼지는 파동. 뛰어넘거나 순간 회피로 지나간다. */
+/** 바닥을 훑으며 퍼지는 파동. 뛰어넘거나 순간 회피로 지나간다. */
 export interface Ring {
   readonly at: Vector3;
   r: number;
@@ -90,19 +97,23 @@ export interface Inbound {
 
 export interface RoundReport {
   /** share는 폭발의 가장자리일수록 작은 몫(0~1). */
-  hit(round: Round, who: Who, at: Vector3, share: number): void;
-  /** 땅에 닿거나 수명이 다해 터졌다. */
-  burst(round: Round, at: Vector3): void;
+  hit(round: Round, mark: Mark, at: Vector3, share: number): void;
+  /** 땅이나 벽에 닿거나 수명이 다해 터졌다. normal은 닿은 면의 바깥 방향이고, 허공에서 터졌으면 null이다. */
+  burst(round: Round, at: Vector3, normal: Vector3 | null): void;
 }
 
 /** 이보다 크게 빗나가면 놓친 것으로 친다(라디안). */
 const MISS = 1.75;
 /** 노리는 쪽과 이만큼 어긋나 있으면 가속하지 않는다(라디안). */
 const SWING = 1.1;
-/** 놓치지 않은 유도탄이 노리는 높이(발바닥 기준). */
-const HEART = 9;
+/** 쫓던 것이 사라진 유도탄이 다음 것을 찾는 거리. */
+const NEXT = 70;
+/** 벽에 닿은 것으로 치는 굵기는 몸에 맞는 굵기보다 가늘다. 모서리를 스친 총알이 허공에서 막히지 않는다. */
+const SLIM = 0.4;
+const UP = new Vector3(0, 1, 0);
 
-const other = (who: Who): Who => (who === 'hero' ? 'foe' : 'hero');
+/** 쏜 쪽에서 볼 때 맞혀도 되는 상대인가. 여명 말고는 모두 한편이다. */
+export const hostile = (from: Who, who: Who): boolean => (from === 'hero') !== (who === 'hero');
 
 /**
  * 선분 a→b가 기둥에 가장 깊이 들어가는 자리와, 거기서 기둥까지의 거리. 기둥 안이면 0보다 작다.
@@ -140,22 +151,23 @@ export class Rounds {
     this.rings.length = 0;
   }
 
-  launch(from: Who, spec: RoundSpec, at: Vector3, dir: Vector3, power = 1, force = 1, speed = spec.speed): Round {
-    const round: Round = { from, spec, at: at.clone(), was: at.clone(), v: dir.clone().normalize().multiplyScalar(speed), power, force, age: 0, lost: false, gone: false };
+  /** body는 쏘는 몸의 한가운데. 총구 at이 벽 속이나 너머로 나와 있으면 그 벽에 맞는다. */
+  launch(from: Who, spec: RoundSpec, body: Vector3, at: Vector3, dir: Vector3, power = 1, force = 1, seek: Mark | null = null): Round {
+    const round: Round = { from, spec, body: body.clone(), at: at.clone(), was: at.clone(), v: dir.clone().normalize().multiplyScalar(spec.speed), power, force, seek, age: 0, lost: false, gone: false };
     this.live.push(round);
     return round;
   }
 
   ring(at: Vector3, speed: number, most: number, high: number, damage: number, impact: number): void {
-    this.rings.push({ at: at.clone().setY(0), r: 3, speed, most, high, damage, impact, passed: false });
+    this.rings.push({ at: at.clone(), r: 3, speed, most, high, damage, impact, passed: false });
   }
 
-  /** who에게 날아오는 것 가운데 가장 먼저 닿을 것. counts는 셈에 넣을 종류를 고른다. */
-  nearest(who: Who, mark: Mark, counts: (kind: RoundKind) => boolean): Inbound | null {
+  /** mark에게 날아오는 것 가운데 가장 먼저 닿을 것. counts는 셈에 넣을 종류를 고른다. */
+  nearest(mark: Mark, counts: (kind: RoundKind) => boolean): Inbound | null {
     let soon: Inbound | null = null;
     for (const r of this.live) {
-      if (r.from === who || r.lost || !counts(r.spec.kind)) continue;
-      this.want.copy(mark.at).setY(mark.at.y + HEART).sub(r.at);
+      if (!hostile(r.from, mark.who) || r.lost || !counts(r.spec.kind)) continue;
+      this.want.copy(mark.at).setY(mark.at.y + mark.heart).sub(r.at);
       const away = this.want.length();
       const closing = (r.v.dot(this.want) - mark.v.dot(this.want)) / (away || 1);
       if (closing <= 8) continue;
@@ -165,10 +177,11 @@ export class Rounds {
     return soon;
   }
 
-  step(dt: number, marks: Marks, report: RoundReport): void {
+  /** marks는 지금 맞을 수 있는 몸들이다. */
+  step(dt: number, marks: readonly Mark[], terrain: Terrain, report: RoundReport): void {
     // 맞은 순간 새것이 생겨도 이번 걸음에는 움직이지 않는다
     const count = this.live.length;
-    for (let i = 0; i < count; i++) this.move(this.live[i]!, dt, marks, report);
+    for (let i = 0; i < count; i++) this.move(this.live[i]!, dt, marks, terrain, report);
     if (this.live.some((r) => r.gone)) this.keep((r) => !r.gone);
     for (const ring of this.rings) ring.r += ring.speed * dt;
     for (let i = this.rings.length - 1; i >= 0; i--) if (this.rings[i]!.r > this.rings[i]!.most) this.rings.splice(i, 1);
@@ -185,36 +198,90 @@ export class Rounds {
     this.live.push(...left);
   }
 
-  private move(r: Round, dt: number, marks: Marks, report: RoundReport): void {
+  private move(r: Round, dt: number, marks: readonly Mark[], terrain: Terrain, report: RoundReport): void {
     const { spec } = r;
-    const who = other(r.from);
-    const mark = marks[who];
     r.age += dt;
     r.was.copy(r.at);
-    if (spec.home && mark && !r.lost && r.age > spec.home.wait) this.steer(r, spec.home, mark, dt);
+    if (spec.home && !r.lost && r.age > spec.home.wait) {
+      if (r.seek?.gone) r.seek = this.another(r, marks);
+      // 순간 회피로 튀는 찰나에는 쫓지 못한다
+      if (r.seek && marks.includes(r.seek)) this.steer(r, spec.home, r.seek, dt);
+    }
     if (spec.drop) r.v.y -= spec.drop * dt;
-    r.at.addScaledVector(r.v, dt);
-    if (mark && graze(r.was, r.at, mark, spec.girth, spec.tall ?? spec.girth, this.spot) <= 0) {
+    // 총구가 벽 너머로 나와 있으면 몸과 총구 사이의 벽에 맞는다
+    let wall = r.body && terrain.strike(r.body, r.was);
+    if (r.body && wall) {
+      r.at.lerpVectors(r.body, r.was, wall.s);
+      r.was.copy(r.body);
+    } else {
+      r.at.addScaledVector(r.v, dt);
+      wall = terrain.strike(r.was, r.at, spec.girth * SLIM);
+      if (wall) r.at.lerpVectors(r.was, r.at, wall.s);
+    }
+    r.body = null;
+    const struck = this.first(r, marks);
+    if (struck) {
       r.gone = true;
-      report.hit(r, who, this.spot.clone(), 1);
+      const at = this.spot.clone();
+      report.hit(r, struck, at, 1);
+      if (spec.blast) this.splash(r, at, spec.blast, marks, struck, report);
       return;
     }
     const grounded = r.at.y <= 0;
-    if (!grounded && r.age < spec.life) return;
+    const landed = grounded || wall !== null;
+    if (!landed && r.age < spec.life) return;
     r.gone = true;
     if (grounded) r.at.y = 0;
     // 줄기는 멀리서 조용히 사라지고, 터지는 것만 허공에서도 터진다
-    if (!grounded && !spec.blast) return;
-    report.burst(r, r.at.clone());
-    if (!spec.blast || !mark) return;
-    const gap = graze(r.at, r.at, mark, 0, 0, this.spot);
-    if (gap < spec.blast) report.hit(r, who, r.at.clone(), 1 - 0.65 * Math.max(gap, 0) / spec.blast);
+    if (!landed && !spec.blast) return;
+    report.burst(r, r.at.clone(), grounded ? UP.clone() : (wall?.normal ?? null));
+    if (spec.blast) this.splash(r, r.at.clone(), spec.blast, marks, null, report);
+  }
+
+  /** 이번 걸음에 지나온 길에서 가장 먼저 맞는 몸. 맞은 자리는 spot에 남긴다. */
+  private first(r: Round, marks: readonly Mark[]): Mark | null {
+    const { girth, tall = girth } = r.spec;
+    let struck: Mark | null = null;
+    let least = Infinity;
+    for (const mark of marks) {
+      if (mark.gone || !hostile(r.from, mark.who) || graze(r.was, r.at, mark, girth, tall, this.want) > 0) continue;
+      const d = this.want.distanceToSquared(r.was);
+      if (d >= least) continue;
+      least = d;
+      struck = mark;
+      this.spot.copy(this.want);
+    }
+    return struck;
+  }
+
+  /** 터진 자리의 둘레에 있는 몸들. 곧바로 맞은 것은 뺀다. */
+  private splash(r: Round, at: Vector3, blast: number, marks: readonly Mark[], struck: Mark | null, report: RoundReport): void {
+    for (const mark of marks) {
+      if (mark === struck || mark.gone || !hostile(r.from, mark.who)) continue;
+      const gap = graze(at, at, mark, 0, 0, this.want);
+      if (gap < blast) report.hit(r, mark, at.clone(), 1 - (0.65 * Math.max(gap, 0)) / blast);
+    }
+  }
+
+  /** 쫓던 것이 사라졌다. 앞쪽에서 가까운 것을 다시 고른다. */
+  private another(r: Round, marks: readonly Mark[]): Mark | null {
+    let found: Mark | null = null;
+    let least = NEXT;
+    for (const mark of marks) {
+      if (mark.gone || !hostile(r.from, mark.who)) continue;
+      this.want.copy(mark.at).setY(mark.at.y + mark.heart).sub(r.at);
+      const d = this.want.length();
+      if (d >= least || this.want.dot(r.v) < 0) continue;
+      least = d;
+      found = mark;
+    }
+    return found;
   }
 
   private steer(r: Round, home: Homing, mark: Mark, dt: number): void {
     const { want } = this;
     const speed = r.v.length();
-    want.copy(mark.at).setY(mark.at.y + HEART).sub(r.at);
+    want.copy(mark.at).setY(mark.at.y + mark.heart).sub(r.at);
     const away = want.length();
     want.divideScalar(away || 1);
     const now = r.v.divideScalar(speed || 1);

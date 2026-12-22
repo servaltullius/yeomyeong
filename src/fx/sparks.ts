@@ -20,6 +20,8 @@ export interface SparkBurst {
 /** 쇳물 불꽃. 떨어진 뒤 바닥에서 한 번 튄다. */
 export class Sparks {
   readonly mesh;
+  /** 그 자리에서 떨어져 닿을 높이. */
+  floor: (at: Vector3) => number = () => 0;
   private readonly ring: SpriteRing;
   private readonly uNow = { value: 0 };
 
@@ -35,7 +37,8 @@ vec3 fly(float t){
   if (t > hit) {
     float s = t - hit; vec3 w = v * e; w.y -= g / k * (1. - e);
     float up = -w.y * .34; p.xz += w.xz * .5 * (1. - exp(-2.5 * s)) / 2.5;
-    p.y = .06 + max(up * s - g * .5 * s * s, 0.);
+    // 닿은 때의 높이가 곧 바닥이다
+    p.y += max(up * s - g * .5 * s * s, 0.);
   }
   return p;
 }
@@ -78,6 +81,7 @@ void main(){
     const gravity = b.gravity ?? 22;
     const drag = b.drag ?? 1.1;
     const dir = b.dir.clone().normalize();
+    const above = Math.max(b.at.y - this.floor(b.at), 0);
     const v = new Vector3();
     const mix = (r: readonly [number, number], bias = 1): number => r[0] + (r[1] - r[0]) * Math.random() ** bias;
     for (let i = 0; i < b.count; i++) {
@@ -89,13 +93,13 @@ void main(){
         [b.at.x + (Math.random() - 0.5) * 0.4, b.at.y + (Math.random() - 0.5) * 0.4, b.at.z + (Math.random() - 0.5) * 0.4, this.uNow.value],
         [v.x, v.y, v.z, life],
         [b.color[0] * bright, b.color[1] * bright, b.color[2] * bright, mix(b.size, 2)],
-        [gravity, drag, b.stretch ?? 0.035, landing(b.at.y, v.y, gravity, drag, life)],
+        [gravity, drag, b.stretch ?? 0.035, landing(above, v.y, gravity, drag, life)],
       );
     }
   }
 }
 
-/** 땅에 닿는 때. 수명 안에 닿지 않으면 아주 큰 수. */
+/** 바닥에서 y0만큼 떠서 떠난 것이 다시 닿는 때. 수명 안에 닿지 않으면 아주 큰 수. */
 function landing(y0: number, vy: number, g: number, k: number, life: number): number {
   const y = (t: number): number => {
     const e = Math.exp(-k * t);

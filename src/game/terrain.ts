@@ -1,0 +1,308 @@
+// 부딪히고 올라설 수 있는 덩어리와, 나갈 수 없는 끝. 그림은 보지 않는다.
+import { Vector3 } from 'three';
+import { clamp } from '../core/math';
+import { Routes } from './route';
+
+/** 덩어리 하나. 네모이거나, round면 지름이 w인 원기둥이다. */
+export interface Block {
+  readonly x: number;
+  readonly z: number;
+  /** 가로와 세로의 길이. */
+  readonly w: number;
+  readonly d: number;
+  /** 도는 각도(라디안). */
+  readonly yaw: number;
+  /** 밑면과 윗면의 높이. 밑면이 떠 있으면 그 아래로 지나갈 수 있다. */
+  readonly low: number;
+  readonly top: number;
+  readonly round?: boolean;
+}
+
+/** 들어갈 수 있는 땅 한 조각. after는 이 조각이 열리는 데 필요한 문의 수. */
+export type Room = { readonly after: number } & (
+  | { readonly how: 'rect'; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number }
+  | { readonly how: 'disc'; readonly x: number; readonly z: number; readonly r: number }
+);
+
+/** 싸움터 하나의 지형. */
+export interface Layout {
+  readonly blocks: readonly Block[];
+  /** 차례로 열리는 문. */
+  readonly gates: readonly Block[];
+  readonly rooms: readonly Room[];
+}
+
+/** 선이 덩어리에 닿은 곳. s는 처음을 0, 끝을 1로 한 자리다. */
+export interface Touch {
+  s: number;
+  readonly normal: Vector3;
+}
+
+/** 이보다 낮은 턱은 그냥 올라선다. */
+const STEP = 1.2;
+/** 가장자리를 이만큼 벗어나야 떨어진다. 몸 굵기에 곱한다. */
+const EDGE = 0.5;
+/** 떨어지다 겹친 몸을 한 걸음에 밀어내는 거리. 한꺼번에 밀면 튄다. */
+export const EASE = 0.35;
+/** 선이 닿은 자리에서 이만큼 앞에 멈춘다. 벽 안에서 다시 시작하지 않게 한다. */
+const HAIR = 1e-4;
+/** 길을 따로 찾는 높이의 간격. */
+const LEVEL = 8;
+/** 길을 찾을 때 몸의 키. 이보다 높이 떠 있는 것 아래로는 지나간다. */
+const HEAD = 16;
+
+/** 덩어리의 자리와 방향을 기준으로 잰 좌표. */
+function local(b: Block, x: number, z: number): [number, number] {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  const dx = x - b.x;
+  const dz = z - b.z;
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+function world(b: Block, x: number, z: number): [number, number] {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  return [x * c + z * s, -x * s + z * c];
+}
+
+/** 덩어리의 옆면까지의 거리와 바깥 방향. 안에 있으면 거리가 0보다 작다. */
+function side(b: Block, x: number, z: number): { gap: number; nx: number; nz: number } {
+  const [lx, lz] = local(b, x, z);
+  if (b.round) {
+    const r = Math.hypot(lx, lz);
+    const [nx, nz] = r > 1e-6 ? world(b, lx / r, lz / r) : [1, 0];
+    return { gap: r - b.w / 2, nx, nz };
+  }
+  const ox = Math.abs(lx) - b.w / 2;
+  const oz = Math.abs(lz) - b.d / 2;
+  if (ox <= 0 && oz <= 0) {
+    const across = ox > oz;
+    const [nx, nz] = world(b, across ? Math.sign(lx) || 1 : 0, across ? 0 : Math.sign(lz) || 1);
+    return { gap: Math.max(ox, oz), nx, nz };
+  }
+  const ex = Math.max(ox, 0) * (Math.sign(lx) || 1);
+  const ez = Math.max(oz, 0) * (Math.sign(lz) || 1);
+  const gap = Math.hypot(ex, ez);
+  const [nx, nz] = world(b, ex / gap, ez / gap);
+  return { gap, nx, nz };
+}
+
+/** 덩어리를 fat만큼 부풀려, 선분 a→b가 처음 닿는 곳. 안에서 시작하면 닿지 않은 것으로 친다. */
+function cross(b: Block, from: Vector3, to: Vector3, fat: number): Touch | null {
+  const [ax, az] = local(b, from.x, from.z);
+  const [bx, bz] = local(b, to.x, to.z);
+  const dx = bx - ax;
+  const dy = to.y - from.y;
+  const dz = bz - az;
+  let s0 = 0;
+  let s1 = 1;
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  let entered = false;
+  const slab = (p: number, v: number, lo: number, hi: number, set: (sign: number) => void): boolean => {
+    if (Math.abs(v) < 1e-9) return p > lo && p < hi;
+    const near = (v > 0 ? lo - p : hi - p) / v;
+    const far = (v > 0 ? hi - p : lo - p) / v;
+    if (near > s0) {
+      s0 = near;
+      entered = true;
+      set(v > 0 ? -1 : 1);
+    }
+    s1 = Math.min(s1, far);
+    return s0 < s1;
+  };
+  const lay = (x: number, y: number, z: number): void => {
+    nx = x;
+    ny = y;
+    nz = z;
+  };
+  if (!slab(from.y, dy, b.low - fat, b.top + fat, (k) => lay(0, k, 0))) return null;
+  if (b.round) {
+    const r = b.w / 2 + fat;
+    const qa = dx * dx + dz * dz;
+    const qb = ax * dx + az * dz;
+    const qc = ax * ax + az * az - r * r;
+    if (qa < 1e-12) {
+      if (qc >= 0) return null;
+    } else {
+      const root = qb * qb - qa * qc;
+      if (root <= 0) return null;
+      const near = (-qb - Math.sqrt(root)) / qa;
+      const far = (-qb + Math.sqrt(root)) / qa;
+      if (near > s0) {
+        s0 = near;
+        entered = true;
+        lay((ax + dx * near) / r, 0, (az + dz * near) / r);
+      }
+      s1 = Math.min(s1, far);
+      if (s0 >= s1) return null;
+    }
+  } else {
+    if (!slab(ax, dx, -b.w / 2 - fat, b.w / 2 + fat, (k) => lay(k, 0, 0))) return null;
+    if (!slab(az, dz, -b.d / 2 - fat, b.d / 2 + fat, (k) => lay(0, 0, k))) return null;
+  }
+  if (!entered) return null;
+  const [wx, wz] = world(b, nx, nz);
+  return { s: s0, normal: new Vector3(wx, ny, wz) };
+}
+
+/** 아무것도 없는 둥근 터. 상대와 곧바로 맞붙을 때 쓴다. */
+export const open = (r: number): Layout => ({ blocks: [], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r }] });
+
+/** 한 판의 지형. 문이 몇 개 열렸는지만 바뀐다. */
+export class Terrain {
+  private unlocked = 0;
+  private solid: readonly Block[];
+  private rooms: readonly Room[];
+  private readonly known = new Map<string, Routes>();
+
+  constructor(readonly layout: Layout) {
+    this.solid = [...layout.blocks, ...layout.gates];
+    this.rooms = layout.rooms.filter((r) => r.after === 0);
+  }
+
+  /** 열린 문의 수. */
+  get opened(): number {
+    return this.unlocked;
+  }
+
+  /** 지금 서 있는 덩어리들. */
+  get blocks(): readonly Block[] {
+    return this.solid;
+  }
+
+  /** 문을 count개까지 연다. 한 번 연 문은 닫히지 않는다. */
+  unlock(count: number): void {
+    if (count <= this.unlocked) return;
+    this.unlocked = Math.min(count, this.layout.gates.length);
+    this.solid = [...this.layout.blocks, ...this.layout.gates.slice(this.unlocked)];
+    this.rooms = this.layout.rooms.filter((r) => r.after <= this.unlocked);
+    this.known.clear();
+  }
+
+  /** 발밑의 높이. 발이 y에 있을 때 딛고 설 수 있는 가장 높은 면이다. */
+  floor(x: number, z: number, y: number, girth: number): number {
+    let high = 0;
+    for (const b of this.solid) if (b.top > high && b.top <= y + STEP && this.near(b, x, z, girth) && side(b, x, z).gap < girth * EDGE) high = b.top;
+    return high;
+  }
+
+  /** 머리 위가 막혀 더 오르지 못하는 발의 높이. 없으면 Infinity. */
+  ceiling(x: number, z: number, y: number, girth: number, tall: number): number {
+    let low = Infinity;
+    for (const b of this.solid) if (b.low > 0 && b.low < low && b.low > y + tall - 3 && this.near(b, x, z, girth) && side(b, x, z).gap < girth) low = b.low;
+    return low - tall;
+  }
+
+  /**
+   * 벽에 겹친 몸을 바깥으로 밀어낸다. was는 이번 걸음을 떼기 전의 자리다.
+   * 이번 걸음에 파고든 만큼은 모두 되돌리므로 아무리 빨라도 뚫지 못한다. 부딪힌 면의 바깥 방향을 돌려준다.
+   */
+  push(at: Vector3, was: Vector3, girth: number, tall: number): Vector3 | null {
+    let hit: Vector3 | null = null;
+    // 모서리에 두 벽이 만나면 한쪽을 밀어낸 자리가 다른 쪽에 겹친다
+    for (let round = 0; round < 3; round++) {
+      let moved = false;
+      for (const b of this.solid) {
+        if (b.top <= at.y + STEP || b.low >= at.y + tall || !this.near(b, at.x, at.z, girth)) continue;
+        const { gap, nx, nz } = side(b, at.x, at.z);
+        if (gap >= girth - 1e-6) continue;
+        const before = side(b, was.x, was.z).gap;
+        const by = Math.min(girth - gap, Math.max(before - gap, 0) + EASE);
+        at.x += nx * by;
+        at.z += nz * by;
+        hit = new Vector3(nx, 0, nz);
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    return hit;
+  }
+
+  /** 선분이 처음 닿는 덩어리. fat만큼 굵은 것이 지나간다고 본다. */
+  strike(from: Vector3, to: Vector3, fat = 0): Touch | null {
+    let first: Touch | null = null;
+    const mx = (from.x + to.x) / 2;
+    const mz = (from.z + to.z) / 2;
+    const half = Math.hypot(to.x - from.x, to.z - from.z) / 2 + fat;
+    for (const b of this.solid) {
+      if (!this.near(b, mx, mz, half)) continue;
+      // 겉에서 fat보다 가까운 곳에서 떠나면 이미 부풀린 덩어리의 안이다. 그때는 가운데 줄이 닿는지 본다
+      const touch = cross(b, from, to, fat) ?? (fat > 0 ? cross(b, from, to, 0) : null);
+      if (touch && (!first || touch.s < first.s)) first = touch;
+    }
+    if (first) first.s = Math.max(first.s - HAIR, 0);
+    return first;
+  }
+
+  /** 두 자리 사이가 트여 있나. */
+  clear(from: Vector3, to: Vector3): boolean {
+    return this.strike(from, to) === null;
+  }
+
+  /** 두 자리 사이를 막아선 것 가운데 가장 높은 윗면. 막는 것이 없으면 0이다. */
+  hurdle(from: Vector3, to: Vector3, fat: number): number {
+    let high = 0;
+    for (const b of this.solid) if (b.top > high && cross(b, from, to, fat)) high = b.top;
+    return high;
+  }
+
+  /** 구역 밖으로 나간 자리를 가장 가까운 끝으로 되돌린다. 나가려 했으면 true. */
+  hold(at: Vector3): boolean {
+    let least = Infinity;
+    let bx = at.x;
+    let bz = at.z;
+    for (const r of this.rooms) {
+      let x: number;
+      let z: number;
+      if (r.how === 'rect') {
+        x = clamp(at.x, r.x0, r.x1);
+        z = clamp(at.z, r.z0, r.z1);
+      } else {
+        const d = Math.hypot(at.x - r.x, at.z - r.z);
+        const k = d > r.r ? r.r / d : 1;
+        x = r.x + (at.x - r.x) * k;
+        z = r.z + (at.z - r.z) * k;
+      }
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (d === 0) return false;
+      if (d >= least) continue;
+      least = d;
+      bx = x;
+      bz = z;
+    }
+    if (least === Infinity) return false;
+    at.x = bx;
+    at.z = bz;
+    return true;
+  }
+
+  /** 땅에서 from에서 to로 갈 때 먼저 향할 자리. 막혀 있으면 돌아가는 길을 찾고, 길이 없으면 곧장 간다. */
+  detour(from: Vector3, to: Vector3, girth: number, out: Vector3): Vector3 {
+    out.copy(to);
+    const eye = from.clone().setY(from.y + STEP + 0.5);
+    const goal = eye.clone();
+    const seen = (x: number, z: number): boolean => this.strike(eye, goal.set(x, eye.y, z), girth * 0.9) === null;
+    if (!seen(to.x, to.z)) this.routes(from.y, girth).next(from, to, seen, out);
+    return out;
+  }
+
+  /** 높이 y에서 다닐 수 있는 길. 높이는 칸을 띄워 나눠서, 떠오르는 동안 내내 새로 만들지 않는다. */
+  private routes(y: number, girth: number): Routes {
+    const level = Math.floor(Math.max(y, 0) / LEVEL) * LEVEL;
+    const key = `${girth}/${level}`;
+    let found = this.known.get(key);
+    if (!found) {
+      found = new Routes(this.solid.filter((b) => b.top > level + STEP && b.low < level + HEAD), this.rooms, girth, (b, x, z) => side(b, x, z).gap);
+      this.known.set(key, found);
+    }
+    return found;
+  }
+
+  private near(b: Block, x: number, z: number, more: number): boolean {
+    const r = Math.hypot(b.w, b.round ? 0 : b.d) / 2 + more;
+    return Math.abs(x - b.x) <= r && Math.abs(z - b.z) <= r;
+  }
+}

@@ -3,15 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { rng } from '../src/core/math';
 import { CANNONS } from '../src/game/arms';
 import { Rounds, type Mark } from '../src/game/rounds';
+import { open, Terrain } from '../src/game/terrain';
 
-const mark = (at: Vector3): Mark => ({ at, v: new Vector3(), girth: 3.6, lo: 1.5, hi: 16 });
+const mark = (at: Vector3): Mark => ({ who: 'foe', at, v: new Vector3(), girth: 3.6, lo: 1.5, hi: 16, heart: 9, gone: false });
 
 /** from에서 dir로 쏜 관통포가 표적에 맞나. */
 function lands(from: Vector3, dir: Vector3, foe: Mark, fps: number): boolean {
   const rounds = new Rounds();
   let hit = false;
-  rounds.launch('hero', CANNONS.after.round, from, dir);
-  for (let t = 0; t < CANNONS.after.round.life; t += 1 / fps) rounds.step(1 / fps, { hero: null, foe }, { hit: () => { hit = true; }, burst: () => {} });
+  rounds.launch('hero', CANNONS.after.round, from, from, dir);
+  for (let t = 0; t < CANNONS.after.round.life; t += 1 / fps) rounds.step(1 / fps, [foe], new Terrain(open(500)), { hit: () => { hit = true; }, burst: () => {} });
   return hit;
 }
 

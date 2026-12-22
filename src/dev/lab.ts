@@ -1,6 +1,6 @@
 import { IDLE, type Intent } from '../game/battle';
 import type { Game } from '../game/game';
-import { reader } from '../game/pilots';
+import { raider, reader, type Pilot } from '../game/pilots';
 
 /** 확인용 도구. 시간을 손으로 흘리고, 연속 장면을 한 장으로 모은다. 게임에는 실리지 않는다. */
 export class Lab {
@@ -59,6 +59,15 @@ export class Lab {
 
   /** 예고를 보고 피하는 조종사에게 맡긴다. */
   autopilot(on: boolean): void {
-    this.game.pilot = on ? reader(Math.random, 0.04) : null;
+    const { game } = this;
+    const duel = reader(Math.random, 0.04);
+    let raid: { of: unknown; pilot: Pilot } | null = null;
+    const pilot: Pilot = (battle, dt) => {
+      const { mission } = game;
+      if (!mission) return duel(battle, dt);
+      if (raid?.of !== mission) raid = { of: mission, pilot: raider(() => mission, Math.random, 0.04) };
+      return raid.pilot(battle, dt);
+    };
+    game.pilot = on ? pilot : null;
   }
 }

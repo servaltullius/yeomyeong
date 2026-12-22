@@ -2,6 +2,10 @@ import { FOES, type FoeKind } from '../game/tune';
 import { BONUS, ENEMY, GRADE, GRADES, LINES, ROOM, SLOTS, STATS, TOP_LEVEL, type Slot } from './catalog';
 import { issued, outfit, worth, type Bonus, type Part } from './part';
 
+/** 출격하는 방식. raid는 부대를 뚫고 상대에게 가는 임무, duel은 상대와 곧바로 맞붙는 결투다. */
+export const SORTIES = ['raid', 'duel'] as const;
+export type Sortie = (typeof SORTIES)[number];
+
 /** 저장되는 전부. */
 export interface Stock {
   worn: Record<Slot, Part>;
@@ -14,6 +18,7 @@ export interface Stock {
   next: number;
   /** 다음에 싸울 상대. */
   rival: FoeKind;
+  sortie: Sortie;
 }
 
 /** 한 판에서 얻은 것. */
@@ -33,7 +38,7 @@ export function mark(text: string | null): string {
   return `"${text.length}-${(h >>> 0).toString(16)}"`;
 }
 
-export const fresh = (): Stock => ({ worn: { ...outfit(issued) }, shelf: [], reached: 1, danger: 1, next: 1, rival: 'mute' });
+export const fresh = (): Stock => ({ worn: { ...outfit(issued) }, shelf: [], reached: 1, danger: 1, next: 1, rival: 'mute', sortie: 'raid' });
 
 /** 만날 수 있는 상대. */
 export const met = (stock: Pick<Stock, 'reached'>): FoeKind[] => FOES.filter((f) => ENEMY[f].meet <= stock.reached);
@@ -110,8 +115,12 @@ export function read(raw: unknown): Stock | null {
     next: Math.max(whole(raw.next, 1, Number.MAX_SAFE_INTEGER) ? raw.next : 1, ...[...seen].map((id) => id + 1)),
     // 상대가 하나뿐이던 때의 저장이면 그 뒤에 나타난 상대부터 만난다
     rival: oneOf(met({ reached }), raw.rival) ? raw.rival : 'rival' in raw ? 'mute' : met({ reached }).at(-1)!,
+    sortie: oneOf(SORTIES, raw.sortie) ? raw.sortie : 'raid',
   };
 }
+
+/** 나중에 생긴 항목. 없으면 그 전의 저장이고, 망가진 것이 아니다. */
+const LATE = ['rival', 'sortie'] as const satisfies readonly (keyof Stock)[];
 
 /** 저장된 글을 읽는다. 빠진 것이 있으면 intact가 거짓이고, 덮어쓰기 전에 원래 글을 따로 남겨야 한다. */
 export function parse(text: string): { stock: Stock | null; intact: boolean } {
@@ -122,7 +131,7 @@ export function parse(text: string): { stock: Stock | null; intact: boolean } {
     return { stock: null, intact: false };
   }
   const stock = read(raw);
-  // 상대가 하나뿐이던 때의 저장에는 rival이 없다. 망가진 것이 아니다
-  const full = isRecord(raw) && !('rival' in raw) ? { ...raw, rival: stock?.rival } : raw;
+  const late = (key: string): boolean => oneOf(LATE, key);
+  const full = isRecord(raw) && stock ? { ...Object.fromEntries(Object.entries(raw).filter(([k]) => !late(k))), ...Object.fromEntries(LATE.map((k) => [k, k in raw ? raw[k] : stock[k]])) } : raw;
   return { stock, intact: stock !== null && JSON.stringify(stock) === JSON.stringify(full) };
 }

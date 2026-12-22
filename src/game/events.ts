@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import type { FoeMove } from '../mech/foeMotions';
 import type { BoneName, Side } from '../mech/skeleton';
 import type { RoundKind } from './rounds';
+import type { TroopKind } from './troops';
 import type { Trait } from './tune';
 
 /** 조종. 방향은 세계 좌표다. */
@@ -24,21 +25,29 @@ export interface Intent {
   pod: boolean;
   cannon: boolean;
   mend: boolean;
+  /** 카메라가 보는 방향. 이 앞에 있는 것을 겨눈다. 모르면 null이고, 여명이 보는 쪽으로 친다. */
+  look: number | null;
+  /** 겨누던 것을 붙잡거나 놓는다. 누른 순간에만 참이다. */
+  hold: boolean;
+  /** 옆 표적으로 넘긴다. 오른쪽이 1, 왼쪽이 -1이다. */
+  swap: -1 | 0 | 1;
 }
 
 /** 아무것도 누르지 않은 조종. */
-export const IDLE: Readonly<Intent> = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false };
+export const IDLE: Readonly<Intent> = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, look: null, hold: false, swap: 0 };
 
 export type Strike = 'rise' | 'sweep' | 'crash' | 'flash';
-export type Who = 'hero' | 'foe';
+/** 여명, 맞서는 상대, 잡졸. */
+export type Who = 'hero' | 'foe' | 'troop';
 /** 여명이 쏘는 세 가지. */
 export type Mount = 'gun' | 'pod' | 'cannon';
 
 export type BattleEvent =
-  | { type: 'step'; who: Who; side: Side; x: number; z: number; stride: number }
+  | { type: 'step'; who: Who; side: Side; x: number; y: number; z: number; stride: number }
   | { type: 'swing'; who: Who; move: Strike | FoeMove }
-  | { type: 'hit'; move: Strike; at: Vector3; dir: Vector3; normal: Vector3; power: number; heavy: boolean }
-  | { type: 'graze'; at: Vector3; dir: Vector3; /** 지나가서 멈출 자리. */ end: Vector3 }
+  | { type: 'hit'; who: Who; move: Strike; at: Vector3; dir: Vector3; normal: Vector3; power: number; heavy: boolean }
+  /** 모아 베며 지나쳤다. great는 지나친 것 가운데 큰 상대가 있었는지다. */
+  | { type: 'graze'; who: Who; great: boolean; at: Vector3; dir: Vector3; /** 지나가서 멈출 자리. */ end: Vector3 }
   | { type: 'plow'; at: Vector3; power: number }
   /** 여명의 몸이 크게 흔들렸다. blow면 휘두른 무기에 맞은 것이고, 아니면 쌓인 충격에 굳은 것이다. */
   | { type: 'hurt'; at: Vector3; dir: Vector3; damage: number; blow: boolean }
@@ -77,7 +86,7 @@ export type BattleEvent =
   /** 칼을 들고 적에게 날아든다. */
   | { type: 'chase'; dir: Vector3 }
   /** 돌격하던 몸으로 걷어찼다. */
-  | { type: 'kick'; at: Vector3; dir: Vector3 }
+  | { type: 'kick'; who: Who; at: Vector3; dir: Vector3 }
   /** 에너지가 바닥났다. */
   | { type: 'dry' }
   // ---- 사격 ----
@@ -86,19 +95,39 @@ export type BattleEvent =
   /** 쏜 것이 맞았다. */
   | { type: 'bite'; who: Who; kind: RoundKind; at: Vector3; dir: Vector3; damage: number; blast: number }
   /** 쏜 것이 땅에 닿거나 스스로 터졌다. */
-  | { type: 'burst'; kind: RoundKind; at: Vector3; blast: number }
+  | { type: 'burst'; kind: RoundKind; at: Vector3; blast: number; /** 닿은 면의 바깥 방향. 허공에서 터졌으면 null이다. */ normal: Vector3 | null }
   /** 어깨 포를 겨누며 버틴다. */
   | { type: 'brace' }
   /** 장전이 끝났다. */
   | { type: 'loaded'; mount: Mount }
   /** 쏠 것이 없는데 눌렀다. */
   | { type: 'click'; mount: Mount | 'blade' }
-  /** 땅을 훑는 파동이 퍼지기 시작했다. */
-  | { type: 'ring'; at: Vector3 }
+  /** 바닥을 훑는 파동이 퍼지기 시작했다. */
+  | { type: 'ring'; who: Who; at: Vector3 }
   /** 파동이 여명의 발밑을 쓸고 갔다. */
   | { type: 'scour'; at: Vector3; dir: Vector3; damage: number }
   /** 유도탄이 여명을 쫓는다. */
   | { type: 'locked' }
   /** 충격이 쌓여 여명의 균형이 무너졌다. */
   | { type: 'overload' }
-  | { type: 'mend' };
+  | { type: 'mend' }
+  // ---- 임무 ----
+  /** 달리던 몸이 벽에 부딪혔다. normal은 벽의 바깥 방향. */
+  | { type: 'bump'; at: Vector3; normal: Vector3; speed: number }
+  /** 구역 밖으로 나가려 했다. */
+  | { type: 'edge' }
+  /** 잡졸이 나타나고, 쏘려고 겨누고, 균형을 잃고, 부서졌다. */
+  | { type: 'deploy'; kind: TroopKind; at: Vector3 }
+  | { type: 'warn'; kind: TroopKind; at: Vector3; heavy: boolean }
+  | { type: 'topple'; kind: TroopKind; at: Vector3 }
+  | { type: 'wreck'; kind: TroopKind; id: number; at: Vector3; dir: Vector3; clean: boolean; /** 여명이 부쉈나. 신호가 끊겨 스스로 부서진 것이면 false. */ own: boolean }
+  /** 겨누던 것을 붙잡거나 놓았다. */
+  | { type: 'aim'; held: boolean }
+  /** 새 목표가 정해졌다. nth는 구역의 순서다. */
+  | { type: 'goal'; nth: number }
+  /** 문이 열리기 시작했다. */
+  | { type: 'gate'; nth: number }
+  /** 문을 넘어 다시 시작할 자리가 생겼다. nth는 넘은 문의 수다. */
+  | { type: 'checkpoint'; nth: number }
+  /** 탄과 수리가 채워졌다. */
+  | { type: 'supply' };

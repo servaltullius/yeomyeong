@@ -64,6 +64,7 @@ void main(){
   add(wreck: Wreck, grade: Grade, color: readonly [number, number, number]): void {
     const b = this.list.find((x) => !x.wreck);
     if (!b) return;
+    wreck.kept = true;
     Object.assign(b, { wreck, grade, landed: false });
     b.power.value = 0;
     b.high.value = 9 + GRADES.indexOf(grade) * 8;
@@ -82,12 +83,13 @@ void main(){
       const w = b.wreck;
       if (!w) continue;
       const p = w.object.position;
-      if (!b.landed && p.y < w.radius + 0.6 && w.v.y > -4) {
+      // 땅에 닿은 조각은 튀거나 멈춰 있다
+      if (!b.landed && w.v.y > -4 && (w.rest || w.bounced)) {
         b.landed = true;
         this.onLand(p, b.grade);
       }
       if (b.landed) b.power.value = clamp(b.power.value + (1.02 - b.power.value) * follow(4, dt), 0, 1);
-      b.at.value.set(p.x, 0.05, p.z);
+      b.at.value.set(p.x, p.y - w.radius + 0.05, p.z);
       b.mesh.visible = b.power.value > 0.01;
     }
   }

@@ -281,7 +281,7 @@ describe('파편이 떨어지는 소리', () => {
       expect(sparks).toHaveBeenCalledTimes(6);
       const [alone, close, near, apart] = play.mock.calls.map(([, power]) => power) as [number, number, number, number];
       expect(play).toHaveBeenCalledTimes(4);
-      show.handle({ type: 'step', who: 'hero', side: 'L', x: 0, z: 0, stride: 5 });
+      show.handle({ type: 'step', who: 'hero', side: 'L', x: 0, y: 0, z: 0, stride: 5 });
       expect(alone).toBeLessThan(play.mock.lastCall![1]);
       expect(close).toBeLessThan(near);
       expect(near).toBeLessThan(alone);

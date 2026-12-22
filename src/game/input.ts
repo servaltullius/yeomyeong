@@ -1,8 +1,11 @@
 import type { Intent } from './battle';
 
-type Tap = 'dash' | 'rise' | 'blade' | 'fire' | 'pod' | 'cannon' | 'mend';
-const KEYS: Readonly<Record<string, Tap>> = { Space: 'rise', ShiftLeft: 'dash', ShiftRight: 'dash', KeyJ: 'fire', KeyK: 'blade', KeyQ: 'pod', KeyE: 'cannon', KeyR: 'mend' };
-const BUTTONS: Readonly<Record<number, Tap>> = { 0: 'fire', 2: 'blade' };
+type Tap = 'dash' | 'rise' | 'blade' | 'fire' | 'pod' | 'cannon' | 'mend' | 'hold';
+const KEYS: Readonly<Record<string, Tap>> = { Space: 'rise', ShiftLeft: 'dash', ShiftRight: 'dash', KeyJ: 'fire', KeyK: 'blade', KeyQ: 'pod', KeyE: 'cannon', KeyR: 'mend', Tab: 'hold' };
+const BUTTONS: Readonly<Record<number, Tap>> = { 0: 'fire', 1: 'hold', 2: 'blade' };
+
+/** 휠을 한 칸 굴린 것으로 치는 양. */
+const NOTCH = 40;
 
 /** 자판과 마우스. 마우스는 화면을 누르면 게임이 붙잡는다. */
 export class Input {
@@ -15,6 +18,8 @@ export class Input {
   lookX = 0;
   lookY = 0;
   restart = false;
+  /** 휠을 굴린 양. 한 칸이 넘으면 옆 표적으로 넘긴다. */
+  private rolled = 0;
   /** 마우스를 붙잡지 못하는 환경에서는 누른 채 끌어 둘러본다. */
   captured = false;
   /** 손을 뗐다: Esc를 눌렀거나, 붙잡은 마우스가 풀렸거나, 다른 창으로 갔다. */
@@ -26,12 +31,14 @@ export class Input {
     playing: () => boolean,
   ) {
     window.addEventListener('keydown', (e) => {
+      // 단추에 초점이 있으면 스페이스로 누를 수 있어야 한다
+      if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
+      // 싸우는 동안에는 Tab이 초점을 옮기지 않는다. 누르고 있으면 되풀이해서 오므로 그때도 막는다
+      if (e.code === 'Tab' && playing()) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       const tap = KEYS[e.code];
       if (tap) this.taps.add(tap);
-      // 단추에 초점이 있으면 스페이스로 누를 수 있어야 한다
-      if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
       if (e.code === 'KeyR') this.restart = true;
       // 붙잡은 동안의 Esc는 브라우저가 가져가고 pointerlockchange로 온다
       if (e.code === 'Escape') this.letGo();
@@ -43,10 +50,17 @@ export class Input {
       if (!playing()) return;
       // 방금 Esc로 풀었으면 브라우저가 잠시 붙잡기를 거절하므로, 싸우다 누를 때 다시 청한다
       if (!this.captured) void this.capture();
+      // 가운데 단추로 화면이 스스로 흐르는 것을 막는다
+      if (e.button === 1) e.preventDefault();
       this.buttons.add(e.button);
       const tap = BUTTONS[e.button];
       if (tap) this.taps.add(tap);
     });
+    target.addEventListener('wheel', (e) => {
+      if (!playing()) return;
+      e.preventDefault();
+      this.rolled += e.deltaY;
+    }, { passive: false });
     window.addEventListener('mouseup', (e) => this.buttons.delete(e.button));
     window.addEventListener('mousemove', (e) => {
       if (!this.captured && e.buttons === 0) return;
@@ -85,10 +99,11 @@ export class Input {
     for (const code of Object.keys(KEYS)) this.keys.delete(code);
     this.buttons.clear();
     this.taps.clear();
+    this.rolled = 0;
   }
 
-  /** yaw는 카메라가 보는 방향. 눌린 순간의 입력은 읽으면 지워진다. */
-  read(yaw: number): Intent {
+  /** yaw는 앞으로 갈 때 나아갈 방향, look은 카메라가 보는 방향. 눌린 순간의 입력은 읽으면 지워진다. */
+  read(yaw: number, look: number): Intent {
     const k = this.keys;
     const x = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     const z = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
@@ -107,8 +122,12 @@ export class Input {
       pod: this.taps.has('pod'),
       cannon: this.taps.has('cannon'),
       mend: this.taps.has('mend'),
+      look,
+      hold: this.taps.has('hold'),
+      swap: this.rolled > NOTCH ? 1 : this.rolled < -NOTCH ? -1 : 0,
     };
     this.taps.clear();
+    if (out.swap) this.rolled = 0;
     return out;
   }
 

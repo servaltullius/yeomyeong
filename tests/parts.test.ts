@@ -214,6 +214,13 @@ describe('저장', () => {
     expect(read({ ...old, reached: 1, danger: 1 })?.rival).toBe('mute');
   });
 
+  it('임무가 없던 때의 저장도 멀쩡한 것으로 읽고, 임무부터 권한다', () => {
+    const { sortie: _, ...old } = { ...stowAll(fresh(), torn(ALL)), reached: 5, danger: 4, rival: 'after' as const };
+    expect(parse(JSON.stringify(old))).toEqual({ stock: { ...old, sortie: 'raid' }, intact: true });
+    expect(parse(JSON.stringify({ ...old, sortie: 'duel' })).stock?.sortie).toBe('duel');
+    expect(parse(JSON.stringify({ ...old, sortie: 'race' })).intact).toBe(false);
+  });
+
   it('아직 만나지 못한 상대나 모르는 상대가 적혀 있으면 묵언으로 돌아간다', () => {
     for (const [reached, rival] of [[1, 'after'], [3, 'dragon']] as const) {
       const back = parse(JSON.stringify({ ...fresh(), reached, rival }));

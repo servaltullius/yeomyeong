@@ -1,4 +1,4 @@
-import { Color, PerspectiveCamera, Texture, Vector2, Vector3 } from 'three';
+import { Box3, BoxGeometry, Color, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Texture, Vector2, Vector3, type InstancedMesh } from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { wrapAngle } from '../src/core/math';
 import type { Chase } from '../src/game/chase';
@@ -23,7 +23,7 @@ function hold(x: number, z: number, assault: boolean, seconds: number) {
   const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
   const chase = new ChaseClass(camera);
   g.battle.reset();
-  chase.snap(0.5);
+  chase.snap(0, g.hero.position);
   g.battle.engage();
   const turns: number[] = [];
   const gaps: number[] = [];
@@ -68,7 +68,7 @@ describe('적을 잡은 카메라', () => {
   it('다시 싸울 때 지난 판의 방향이 남지 않는다', () => {
     const { chase } = hold(1, 0, false, 6);
     expect(Math.abs(chase.steer)).toBeGreaterThan(0.3);
-    chase.snap(0.5);
+    chase.snap(0, new Vector3());
     expect(chase.steer).toBe(0);
   });
 
@@ -77,7 +77,7 @@ describe('적을 잡은 카메라', () => {
       motion.matches = still;
       const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
       const chase = new ChaseClass(camera);
-      chase.snap(0);
+      chase.snap(0, new Vector3());
       const step = (): void => chase.update(1 / 60, new Vector3(), new Vector3(), new Vector3(0, 0, 25), 0, 0, 0);
       for (let i = 0; i < 300; i++) step();
       const rest = camera.clone();
@@ -104,5 +104,215 @@ describe('칼의 궤적', () => {
     for (let i = 0; i < trail.mesh.geometry.drawRange.count / 6; i++) seen.push([info.getX(i * 2), info.getZ(i * 2)]);
     expect(Math.max(...seen.filter(([t]) => t < 9 / 60).map(([, k]) => k))).toBeGreaterThan(0.4);
     expect(Math.max(...seen.filter(([t]) => t >= 10 / 60).map(([, k]) => k))).toBe(0);
+  });
+});
+
+describe('건물 사이의 카메라', () => {
+  it('벽에 막혀도 여명의 몸 전체가 담기는 거리를 지키고, 가리는 것은 곧 걷어 낸다', async () => {
+    const { raid } = await import('./raid');
+    for (const [seed, passed] of [[1, 0], [2, 1], [3, 2]] as const) {
+      const r = raid({ seed, passed });
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      // 첫 화면은 멀리 떨어진 발진장을 보고 있었다
+      chase.snap(1, new Vector3(0, 0, -30));
+      for (let i = 0; i < 30; i++) chase.update(1 / 60, new Vector3(0, 0, -30), new Vector3(), null, 0, 0, 0);
+      chase.snap(0, r.hero.position);
+      chase.terrain = r.battle.terrain;
+      let hidden = 0;
+      let blocked = 0;
+      r.go(45, () => {
+        const { prey, aim } = r.battle;
+        chase.update(1 / 60, r.hero.position, r.hero.velocity, prey && aim.held ? prey.at.clone().setY(prey.level) : null, 0.01, 0, r.hero.pose.bo);
+        const chest = r.hero.position.clone().setY(r.hero.position.y + 10);
+        expect(camera.position.y).toBeGreaterThan(0.7);
+        expect(camera.position.distanceTo(chest)).toBeGreaterThan(21.9);
+        const clear = r.battle.terrain.clear(chest, camera.position);
+        if (!clear) blocked++;
+        hidden = clear || chase.veil > 0.9 ? 0 : hidden + 1 / 60;
+        expect(hidden, `${seed} ${r.hero.position.toArray().map(Math.round)}`).toBeLessThan(0.35);
+        return false;
+      });
+      expect(blocked).toBeGreaterThan(0);
+      if (chase.veil > 0) expect(chase.sight.distanceTo(r.hero.position)).toBeLessThan(12);
+    }
+  });
+
+  it('출격하자마자 달려도 첫 장부터 여명이 화면 안에 있다', async () => {
+    const { raid } = await import('./raid');
+    const r = raid({ seed: 1 });
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    for (let i = 0; i < 60; i++) chase.update(1 / 60, new Vector3(0, 0, -30), new Vector3(), null, 0, 0, 0);
+    chase.snap(0, r.hero.position);
+    chase.terrain = r.battle.terrain;
+    r.go(3, () => {
+      chase.update(1 / 60, r.hero.position, r.hero.velocity, null, 0, 0, r.hero.pose.bo);
+      camera.updateMatrixWorld();
+      const p = r.hero.position.clone().setY(r.hero.position.y + 10).project(camera);
+      expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.8);
+      expect(p.z).toBeLessThan(1);
+      return false;
+    }, () => ({ mz: 1, look: 0 }));
+  });
+
+  it('트인 터에서는 아무것도 걷어 내지 않는다', () => {
+    expect(hold(1, 1, false, 6).chase.veil).toBe(0);
+  });
+});
+
+describe('잡졸의 다리', () => {
+  it.each(['walker', 'bastion'] as const)('%s의 발은 땅을 딛고 있는 동안 미끄러지지 않고, 다리는 늘어나지 않는다', async (kind) => {
+    const { raid } = await import('./raid');
+    const { Squad } = await import('../src/game/squad');
+    const { WALKER_LEG, BASTION_LEG } = await import('../src/mech/troopers');
+    const leg = kind === 'walker' ? WALKER_LEG : BASTION_LEG;
+    const r = raid({ seed: 4 });
+    r.mission.step = () => {};
+    r.hero.position.set(22, 0, -690);
+    r.battle.troops.clear();
+    r.battle.hero.hp = r.battle.hero.max = 1e6;
+    r.battle.troops.deploy(kind, 22, -620, Math.PI);
+    const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+    let steps = 0;
+    squad.onStep = () => steps++;
+    const at = (limb: string, i: number): Vector3 => {
+      const m = new Matrix4();
+      (squad['meshes'] as unknown as Record<string, InstancedMesh>)[limb]!.getMatrixAt(i, m);
+      return new Vector3().setFromMatrixPosition(m);
+    };
+    const feet = kind === 'walker' ? 2 : 4;
+    /** 부위의 옆축이 몸의 오른쪽을 얼마나 보나. */
+    const across = (limb: string, i: number, yaw: number): number => {
+      const m = new Matrix4();
+      (squad['meshes'] as unknown as Record<string, InstancedMesh>)[limb]!.getMatrixAt(i, m);
+      return new Vector3().setFromMatrixColumn(m, 0).dot(new Vector3(Math.cos(yaw), 0, -Math.sin(yaw)));
+    };
+    let was: Vector3[] = [];
+    for (let i = 0; i < 60 * 14; i++) {
+      const a = i / 90;
+      const dt = r.battle.play(1 / 60, { ...IDLE, mx: Math.sin(a), mz: Math.cos(a) }, () => r.battle.freeze > 0);
+      squad.update(dt, r.battle.troops.list);
+      if (i < 90) continue;
+      const now = Array.from({ length: feet }, (_, k) => at(`${kind}Foot`, k));
+      now.forEach((p, k) => {
+        expect(p.y).toBeGreaterThan(leg.ankle - 0.01);
+        const grounded = p.y < leg.ankle + 0.001 && was[k] && was[k]!.y < leg.ankle + 0.001;
+        if (grounded) expect(p.distanceTo(was[k]!)).toBeLessThan(0.01);
+        const [hip, knee] = [at(`${kind}Thigh`, k), at(`${kind}Shin`, k)];
+        expect(hip.distanceTo(knee)).toBeCloseTo(leg.thigh, 2);
+        expect(knee.distanceTo(p)).toBeLessThan(leg.shin + 1.2);
+        // 허벅지가 수평을 넘어 들려도 앞뒤가 뒤집히지 않는다
+        if (kind === 'walker') for (const l of ['walkerThigh', 'walkerShin']) expect(across(l, k, r.battle.troops.list[0]!.yaw)).toBeGreaterThan(0.6);
+      });
+      was = now;
+    }
+    expect(steps).toBeGreaterThan(12);
+  });
+});
+
+describe('잡졸의 등장과 잔해', () => {
+  it('한 발만 쏘는 큰 포도 쏘는 순간 포신이 되밀린다', async () => {
+    const { raid } = await import('./raid');
+    const { Squad } = await import('../src/game/squad');
+    const { TROOP } = await import('../src/game/troops');
+    for (const kind of ['turret', 'walker', 'drone', 'bastion'] as const) TROOP[kind].fires.forEach((fire, arm) => {
+      const r = raid({ seed: 1 });
+      r.mission.step = () => {};
+      r.hero.position.set(34, 0, -700);
+      r.battle.hero.hp = r.battle.hero.max = 1e6;
+      r.battle.troops.clear();
+      const t = r.battle.troops.deploy(kind, 34, -662, Math.PI, kind === 'drone' ? 18 : undefined);
+      t.cools.fill(1e6);
+      const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+      const step = (): void => squad.update(r.battle.play(1 / 60, IDLE, () => r.battle.freeze > 0), r.battle.troops.list);
+      for (let i = 0; i < 90; i++) step();
+      t.cools[arm] = 0;
+      let shots = 0;
+      for (let i = 0; i < 60 * 8 && shots < fire.count; i++) {
+        const before = t.fired;
+        step();
+        if (t.fired === before) continue;
+        shots += t.fired - before;
+        expect([kind, arm, squad['lives'].get(t.id)!.kick > 0.6]).toEqual([kind, arm, true]);
+      }
+      expect([kind, arm, shots]).toEqual([kind, arm, fire.count]);
+    });
+  });
+
+  it.each([24, 33, 45, 60, 144])('초당 %d장이어도 내려서는 순간을 한 번씩 빠짐없이 알린다', async (fps) => {
+    const { raid } = await import('./raid');
+    const { Squad } = await import('../src/game/squad');
+    const kinds = ['walker', 'bastion', 'turret', 'drone'] as const;
+    for (let shift = 0; shift < 6; shift++) {
+      const r = raid({ seed: 1 });
+      r.mission.step = () => {};
+      r.hero.position.set(22, 0, -720);
+      r.battle.troops.clear();
+      const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+      const down: string[] = [];
+      squad.onLand = (_, kind) => down.push(kind);
+      // 장이 넘어가는 때와 내려서는 때가 어긋나게 한다
+      r.battle.play((shift + 1) / 400, IDLE, () => false);
+      kinds.forEach((k, i) => r.battle.troops.deploy(k, 22 + i * 12 - 18, -640, Math.PI));
+      for (let t = 0; t < 1.6; t += 1 / fps) squad.update(r.battle.play(1 / fps, IDLE, () => r.battle.freeze > 0), r.battle.troops.list);
+      expect(down.sort()).toEqual([...kinds].sort());
+    }
+  });
+
+  it('부품의 빛이 선 잔해는 새 잔해에 밀려 사라지지 않는다', async () => {
+    const { Debris } = await import('../src/fx/debris');
+    const { Beacons } = await import('../src/fx/beacon');
+    const scene = new Object3D();
+    const debris = new Debris(scene, new MeshBasicMaterial(), [new Color(), new Color()] as never);
+    const beacons = new Beacons({} as never);
+    const drop = (n: number): void => {
+      for (let i = 0; i < n; i++) debris.detach(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()), new Vector3(0, 5, 0), new Vector3(), 1);
+    };
+    drop(3);
+    const [prize] = debris.wrecks;
+    beacons.add(prize!, 'proto', [1, 1, 1]);
+    drop(9);
+    debris.trim(4);
+    expect(debris.wrecks.length).toBe(4);
+    expect(debris.wrecks).toContain(prize);
+    expect(prize!.object.parent).not.toBeNull();
+    // 나머지는 오래된 것부터 치운다
+    expect(debris.wrecks.slice(1).every((w) => !w.kept)).toBe(true);
+    debris.clear();
+    expect(debris.wrecks.length).toBe(0);
+  });
+});
+
+describe('도시의 그림', () => {
+  it('속이 꽉 찬 덩어리는 어느 면에서도 뚫려 보이지 않는다', async () => {
+    const { Town } = await import('../src/gfx/town');
+    const { PLOTS } = await import('../src/game/field');
+    const town = new Town(new MeshBasicMaterial({ side: DoubleSide }));
+    town.group.updateMatrixWorld(true);
+    const ray = new Raycaster();
+    const meshes = town.group.children.filter((m): m is Mesh => m instanceof Mesh);
+    for (const m of meshes) m.geometry.computeBoundingBox();
+    const holes: string[] = [];
+    for (const p of PLOTS.filter((p) => p.skin === 'stack' || p.skin === 'tank' || p.skin === 'berm')) {
+      // 그 덩어리가 든 묶음만 본다
+      const reach = new Box3(new Vector3(p.x - 1, p.low, p.z - 1), new Vector3(p.x + 1, p.top, p.z + 1));
+      const near = meshes.filter((m) => m.geometry.boundingBox!.intersectsBox(reach));
+      for (let k = 0; k < 4; k++) {
+        const a = p.yaw + (k * Math.PI) / 2;
+        const [deep, wide] = k % 2 === 0 ? [p.d, p.w] : [p.w, p.d];
+        const dir = new Vector3(Math.sin(a), 0, Math.cos(a));
+        let through = 0;
+        // 컨테이너와 컨테이너 사이의 손가락만 한 틈은 비켜 쏜다
+        for (const u of p.round ? [-0.2, 0, 0.2] : [-0.36, -0.2, 0.04, 0.2, 0.36]) for (const h of [0.13, 0.37, 0.63, 0.87]) {
+          const from = new Vector3(p.x + dir.z * u * wide, p.low + (p.top - p.low) * h, p.z - dir.x * u * wide).addScaledVector(dir, -deep / 2 - 3);
+          ray.set(from, dir);
+          ray.far = deep * 0.75 + 3;
+          if (!near.some((m) => ray.intersectObject(m, false).length > 0)) through++;
+        }
+        if (through > 0) holes.push(`${p.skin} ${p.x},${p.z} ${k}번째 면 ${through}개`);
+      }
+    }
+    expect(holes).toEqual([]);
   });
 });

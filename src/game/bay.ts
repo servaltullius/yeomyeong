@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Main, type Slot, type Stat } from '../parts/catalog';
-import { choices, met, shelved, type Stock } from '../parts/hangar';
+import { choices, met, shelved, SORTIES, type Sortie, type Stock } from '../parts/hangar';
 import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
 import { gear } from './arms';
 import { FOES, type FoeKind, type Tune } from './tune';
@@ -8,17 +8,26 @@ import { FOES, type FoeKind, type Tune } from './tune';
 export interface BayHost {
   stock(): Stock;
   equip(part: Part): void;
-  /** 싸울 상대와 위험 단계를 바꾼다. */
-  aim(rival: FoeKind, danger: number): void;
+  /** 싸울 상대와 위험 단계, 출격하는 방식을 바꾼다. */
+  aim(plan: Partial<Pick<Stock, 'rival' | 'danger' | 'sortie'>>): void;
   /** 이 차림을 입어 본다. */
   wear(worn: Outfit): void;
   /** 카메라가 볼 자리. null이면 온몸을 본다. */
   look(slot: Slot | null): void;
   /** 자리가 화면의 어디에 있나. 0~1이고, 보이지 않으면 null이다. */
   spot(slot: Slot): Vector3 | null;
-  sortie(): void;
+  /** 이대로 나가면 이어서 설 수 있는 문. 없으면 0이다. */
+  gate(): number;
+  /** gate번째 문에서 출격한다. 0이면 처음부터다. */
+  sortie(gate: number): void;
   leave(): void;
 }
+
+/** 출격하는 방식의 이름. */
+const SORTIE: Record<Sortie, { name: string; what: string }> = {
+  raid: { name: '임무', what: '부대를 뚫고 간다' },
+  duel: { name: '결투', what: '곧바로 맞붙는다' },
+};
 
 const MAINS = Object.keys(MAIN) as Main[];
 /** 오각형에 없는 나머지 수치. */
@@ -130,6 +139,7 @@ export class Bay {
     else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') this.turn(e.code === 'ArrowRight' ? 1 : -1);
     else if (e.code === 'KeyQ' || e.code === 'KeyE') this.aim(e.code === 'KeyE' ? 1 : -1);
     else if (e.code === 'KeyF') this.swap();
+    else if (e.code === 'KeyT') this.plan();
     else if (e.code === 'Escape') this.back();
     else return;
     e.preventDefault();
@@ -166,12 +176,21 @@ export class Bay {
   private pit(rival: FoeKind): void {
     const { host } = this;
     if (!host) return;
-    const { danger, rival: now, worn } = host.stock();
+    const { rival: now, worn } = host.stock();
     if (rival !== now) {
-      host.aim(rival, danger);
+      host.aim({ rival });
       // 빈 자리에 적힌 '누구를 쓰러뜨리면 나오는지'도 따라 바뀐다
       if (this.slot) this.list(this.slot, (this.trying ?? worn[this.slot]).id);
     }
+    this.aim(0);
+  }
+
+  /** 임무와 결투를 바꾼다. */
+  private plan(sortie?: Sortie): void {
+    const { host } = this;
+    if (!host) return;
+    const now = host.stock().sortie;
+    host.aim({ sortie: sortie ?? SORTIES[(SORTIES.indexOf(now) + 1) % SORTIES.length]! });
     this.aim(0);
   }
 
@@ -179,10 +198,11 @@ export class Bay {
     const { host } = this;
     if (!host) return;
     const stock = host.stock();
-    const { danger, reached, rival } = stock;
+    const { danger, reached, rival, sortie } = stock;
     const next = Math.min(Math.max(danger + by, 1), reached);
-    if (next !== danger) host.aim(rival, next);
+    if (next !== danger) host.aim({ danger: next });
     const t = threat(next);
+    const gate = host.gate();
     const open = met(stock);
     const foes = FOES.map((f) => {
       const { name, what, meet, lines } = ENEMY[f];
@@ -190,12 +210,15 @@ export class Bay {
       const known = open.includes(f);
       return `<button type="button" class="rival" data-foe="${f}" aria-pressed="${f === rival}"${known ? '' : ' disabled'}><b>${known ? name : '???'}</b>${(known ? [what, `${LINE[line].name} 부품이 많음`] : ['아직 만나지 못함', `위험 ${meet - 1}을 이기면 나타남`]).map((t) => `<small>${t}</small>`).join('')}</button>`;
     }).join('');
-    this.foot.innerHTML = `<div class="match"><div class="rivals" role="group" aria-label="상대">${foes}${open.length > 1 ? '<kbd>F</kbd>' : ''}</div><div class="danger"><button type="button" class="less" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" class="more" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div></div><button type="button" class="go">출격 <kbd>R</kbd></button>`;
+    const plans = SORTIES.map((s) => `<button type="button" class="plan" data-plan="${s}" aria-pressed="${s === sortie}"><b>${SORTIE[s].name}</b><small>${SORTIE[s].what}</small></button>`).join('');
+    this.foot.innerHTML = `<div class="match"><div class="plans" role="group" aria-label="출격하는 방식">${plans}</div><kbd>T</kbd><div class="rivals" role="group" aria-label="상대">${foes}${open.length > 1 ? '<kbd>F</kbd>' : ''}</div><div class="danger"><button type="button" class="less" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" class="more" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div></div><div class="depart">${gate ? '<button type="button" class="anew">처음부터</button>' : ''}<button type="button" class="go">${gate ? `<small>${gate}번째 문에서</small>` : ''}출격 <kbd>R</kbd></button></div>`;
     const on = (at: string, run: () => void): void => this.foot.querySelector(at)!.addEventListener('click', run);
     for (const f of FOES) on(`[data-foe="${f}"]`, () => this.pit(f));
+    for (const s of SORTIES) on(`[data-plan="${s}"]`, () => this.plan(s));
     on('.less', () => this.aim(-1));
     on('.more', () => this.aim(1));
-    on('.go', () => this.host?.sortie());
+    on('.go', () => this.host?.sortie(gate));
+    if (gate) on('.anew', () => this.host?.sortie(0));
   }
 
   private show(slot: Slot | null): void {

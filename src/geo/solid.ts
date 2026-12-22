@@ -53,6 +53,8 @@ export interface BoxSpec extends Placement {
   bevel?: number;
   paint: Paint;
   faces?: readonly FaceOp[];
+  /** 이쪽을 보는 면은 만들지 않는다. 다른 덩어리에 묻혀 보이지 않는 면이다. */
+  omit?: Vec3;
 }
 
 export interface ExtrudeSpec extends Placement {
@@ -338,9 +340,10 @@ export class Sink {
       }
       if (best >= 0) ops.set(best, [...(ops.get(best) ?? []), op]);
     }
+    const buried = spec.omit && new Vector3(...spec.omit).normalize();
     for (let i = 0; i < main.length; i++) {
       const poly = polys[i]!;
-      if (poly.pts.length < 3) continue;
+      if (poly.pts.length < 3 || (buried && main[i]!.n.dot(buried) > 0.9)) continue;
       const op = ops.get(i)?.[0];
       if (op) this.carved(poly.pts, main[i]!.n, spec.paint, op, m, nm, seed);
       else this.flat(poly.pts, main[i]!.n, spec.paint, m, nm, seed);

@@ -17,6 +17,8 @@ export interface ArmorUniforms {
   uCutPlane: { value: Vector4[] };
   /** 정비 표식 도안. */
   uDecals: { value: Texture };
+  /** 가리면 안 되는 곳 xyz와 그 앞을 걷어 낸 정도 w. 음수면 걷지 않는다. 시설에만 쓴다. */
+  uSight: { value: Vector4 };
 }
 
 export interface ArmorOptions {
@@ -29,6 +31,17 @@ export interface ArmorOptions {
 
 export const MAX_CUTS = 8;
 
+/** 카메라와 여명 사이를 막아선 것을 걷어 낸다. 기둥처럼 가는 것은 늘 몸 앞에서만, 벽은 막힌 만큼 넓게 걷는다. 가장자리는 점으로 흩어진다. */
+const VEIL = /* glsl */ `if (uSight.w >= 0.) {
+  vec3 ray = uSight.xyz - cameraPosition, away = vWorldP - cameraPosition;
+  float far = length(ray), along = dot(away, ray / far);
+  if (along < far - 2.5) {
+    float wide = length(away - ray / far * along) / max(along, .01);
+    float open = max(uSight.w * (1. - smoothstep(.62, .9, wide)), 1. - smoothstep(.09, .19, wide)) * (1. - smoothstep(far - 4.5, far - 2.5, along));
+    if (open > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
+  }
+}`;
+
 /** 도장한 장갑. 패널 선, 볼트, 표식, 도장 벗겨짐, 흘러내린 때를 조각의 면 좌표로 그린다. */
 export function armorMaterial(opts: ArmorOptions): { material: MeshPhysicalMaterial; uniforms: ArmorUniforms } {
   const uniforms: ArmorUniforms = {
@@ -40,6 +53,7 @@ export function armorMaterial(opts: ArmorOptions): { material: MeshPhysicalMater
     uCutAt: { value: Array.from({ length: MAX_CUTS }, () => new Vector4(0, 0, 0, 0)) },
     uCutPlane: { value: Array.from({ length: MAX_CUTS }, () => new Vector4(0, 0, 0, 0)) },
     uDecals: { value: decalTexture() },
+    uSight: { value: new Vector4(0, 0, 0, -1) },
   };
   const site = opts.marks === 'site';
   const [first, count] = DECALS.sets[opts.marks];
@@ -80,7 +94,7 @@ vWorldP = (modelMatrix * inWorld).xyz; vWorldN = mat3(modelMatrix) * outward;`,
         /* glsl */ `#include <common>
 varying vec4 vSurf; varying vec3 vFace; flat varying float vSeed; varying vec3 vLocal; varying vec3 vWorldP; varying vec3 vWorldN;
 uniform float uTime, uGlow, uHit, uWet, uWear; uniform sampler2D uDecals;
-uniform vec4 uCutAt[${MAX_CUTS}], uCutPlane[${MAX_CUTS}];
+uniform vec4 uCutAt[${MAX_CUTS}], uCutPlane[${MAX_CUTS}]${site ? ', uSight' : ''};
 float gMolten; vec3 gCutGlow;
 ${NOISE_GLSL}
 float gGroove, gLip, gBolt, gCell, gWear, gDirt, gDrip; vec2 gDecal;
@@ -148,6 +162,7 @@ void panels(vec2 uv, float seed, float painted){
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+${site ? VEIL : ''}
 {
   float edge = vSurf.w, seed = abs(vSeed), plain = 1. - step(.01, vSurf.z);
   float painted = plain * step(vSurf.x, .6);

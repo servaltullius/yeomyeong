@@ -122,6 +122,30 @@ describe('조작이 먹히는가', () => {
     expect(h.count('graze')).toBe(0);
   });
 
+  it('바로 위에서든 멀리서든, 놓은 모아 베기는 앞의 상대를 벤다', () => {
+    for (const up of [0, 12, 20, 26, 40]) for (const gap of [0.5, 3, 6, 13, 25]) {
+      const g = make(3);
+      g.battle.reset();
+      g.battle.engage();
+      g.run(3, () => ({}), () => g.battle.foe.mode === 'stalk');
+      g.hush();
+      const held = g.foe.position.clone().setY(0);
+      g.battle['moveFoe'] = () => {
+        g.foe.position.copy(held);
+        g.foe.velocity.set(0, 0, 0);
+      };
+      const { hp } = g.battle.foe;
+      g.run(1, () => {
+        g.hero.position.set(held.x, up, held.z + gap);
+        g.hero.velocity.set(0, 0, 0);
+        g.hero.flying = up > 0;
+        return { charge: true };
+      });
+      g.run(1.2);
+      expect([up, gap, hp - g.battle.foe.hp]).toEqual([up, gap, 250]);
+    }
+  });
+
   it('간파한 뒤 모아 베기를 짧게 누르면 곧바로 되받아친다', () => {
     for (const wait of [0, 0.1, 0.4, 0.8]) {
       const g = faceOff(2);

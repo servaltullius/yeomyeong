@@ -11,6 +11,8 @@ interface Piece {
   spin: Vector3;
   size: number;
   life: number;
+  /** 바닥에 멈췄다. */
+  rest: boolean;
 }
 
 export interface Wreck {
@@ -18,9 +20,13 @@ export interface Wreck {
   v: Vector3;
   spin: Vector3;
   radius: number;
-  life: number;
-  smoke: number;
+  /** 불타며 연기를 내는 남은 시간. */
+  burn: number;
+  /** 바닥을 한 번이라도 때렸나. */
+  bounced: boolean;
   rest: boolean;
+  /** 위에 부품의 빛이 서 있나. 잔해가 넘쳐도 치우지 않는다. */
+  kept: boolean;
 }
 
 const turn = new Quaternion();
@@ -38,6 +44,8 @@ export class Debris {
   readonly wrecks: Wreck[] = [];
   /** 큰 조각이 땅을 때렸을 때. */
   onImpact: (at: Vector3, speed: number, radius: number) => void = () => {};
+  /** 그 자리에서 딛고 설 수 있는 높이. 건물 위에서 부서진 것은 지붕에 떨어진다. */
+  floor: (at: Vector3) => number = () => 0;
   private readonly pieces: Piece[] = [];
   private head = 0;
 
@@ -50,7 +58,7 @@ export class Debris {
     this.mesh.frustumCulled = false;
     const zero = new Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < COUNT; i++) {
-      this.pieces.push({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), spin: new Vector3(), size: 0, life: 0 });
+      this.pieces.push({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), spin: new Vector3(), size: 0, life: 0, rest: true });
       this.mesh.setMatrixAt(i, zero);
     }
     scene.add(this.mesh);
@@ -65,11 +73,12 @@ export class Debris {
       c.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(26);
       c.size = size[0] + (size[1] - size[0]) * Math.random() ** 2.5;
       c.life = 5 + Math.random() * 5;
+      c.rest = false;
     }
   }
 
-  /** 기체에 붙어 있던 부위를 그대로 떼어 날린다. */
-  detach(part: Mesh, v: Vector3, spin: Vector3): void {
+  /** 기체에 붙어 있던 부위를 그대로 떼어 날린다. burn은 불타는 시간이다. */
+  detach(part: Mesh, v: Vector3, spin: Vector3, burn = 0): void {
     part.updateWorldMatrix(true, false);
     if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     const sphere = part.geometry.boundingSphere!;
@@ -82,8 +91,17 @@ export class Debris {
     part.matrixWorld.decompose(object.position, object.quaternion, object.scale);
     object.position.add(sphere.center.clone().applyQuaternion(object.quaternion));
     this.scene.add(object);
-    this.wrecks.push({ object, v: v.clone(), spin: spin.clone(), radius: sphere.radius * 0.5, life: 60, smoke: 0, rest: false });
+    this.wrecks.push({ object, v: v.clone(), spin: spin.clone(), radius: sphere.radius * 0.5, burn, bounced: false, rest: false, kept: false });
     part.visible = false;
+  }
+
+  /** 오래된 것부터 치워 most개만 남긴다. */
+  trim(most: number): void {
+    let over = this.wrecks.length - most;
+    for (const w of this.wrecks.filter((w) => !w.kept && over-- > 0)) {
+      this.scene.remove(w.object);
+      this.wrecks.splice(this.wrecks.indexOf(w), 1);
+    }
   }
 
   clear(): void {
@@ -99,8 +117,8 @@ export class Debris {
       if (c.life <= 0 && c.size === 0) return;
       c.life -= dt;
       if (c.life <= 0) c.size = 0;
-      const floor = c.size * 0.18;
-      if (c.p.y > floor + 0.01 || Math.abs(c.v.y) > 0.6) {
+      const floor = c.size > 0 && !c.rest ? this.floor(c.p) + c.size * 0.18 : 0;
+      if (c.size > 0 && !c.rest) {
         c.v.y -= GRAVITY * dt;
         c.p.addScaledVector(c.v, dt);
         rotate(c.q, c.spin, dt);
@@ -110,6 +128,7 @@ export class Debris {
           c.v.x *= 0.62;
           c.v.z *= 0.62;
           c.spin.multiplyScalar(0.55);
+          c.rest = c.v.y < 0.6;
         }
       }
       m.compose(c.p, c.q, scale.setScalar(c.size * Math.min(1, Math.max(c.life, 0))));
@@ -117,13 +136,16 @@ export class Debris {
     });
     this.mesh.instanceMatrix.needsUpdate = true;
     for (const w of this.wrecks) {
+      w.burn = Math.max(0, w.burn - dt);
       if (w.rest) continue;
       w.v.y -= GRAVITY * dt;
       w.object.position.addScaledVector(w.v, dt);
       rotate(w.object.quaternion, w.spin, dt);
-      if (w.object.position.y < w.radius) {
+      const floor = this.floor(w.object.position) + w.radius;
+      if (w.object.position.y < floor) {
         const speed = -w.v.y;
-        w.object.position.y = w.radius;
+        w.object.position.y = floor;
+        w.bounced = true;
         if (speed > 3) this.onImpact(w.object.position, speed, w.radius);
         w.v.set(w.v.x * 0.55, speed * 0.24, w.v.z * 0.55);
         w.spin.multiplyScalar(0.42);

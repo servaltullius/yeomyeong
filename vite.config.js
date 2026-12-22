@@ -170,6 +170,8 @@ function reels() {
         throw error;
       });
       for (const name of names.filter((n) => n.endsWith('.ogg')).sort()) {
+        // 게임이 쓰지 않는 파일이 묶음에 섞여 나가지 않게 한다
+        if (!/^[a-z_]+_\d+\.ogg$/.test(name)) throw new Error(`src/audio/${folder}/${name}: 소리 파일 이름은 hit_fist_01.ogg처럼 지어야 합니다`);
         const bytes = await readFile(`${AUDIO}${folder}/${name}`);
         parts.push(bytes);
         slices[`/src/audio/${folder}/${name}`] = [at, (at += bytes.length)];

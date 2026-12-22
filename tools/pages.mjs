@@ -20,6 +20,8 @@ const originals = await readdir(join(ROOT, 'src/audio/originals')).catch(() => [
 if (originals.length === 0) stop('src/audio/originals가 비어 있습니다. README의 「소리 만들기」대로 먼저 만들어 주세요.');
 if (git(['status', '--porcelain'])) stop('커밋하지 않은 변경이 있습니다. 올린 판이 어느 커밋인지 알 수 있게 먼저 커밋해 주세요.');
 
+// 빠진 소리가 있는 판을 올리지 않는다
+execFileSync('npx vitest run tests/sound.test.ts -t "녹음을 쓰는 안마다" --reporter=dot', { cwd: ROOT, stdio: 'inherit', shell: true });
 execFileSync('npm run build', { cwd: ROOT, stdio: 'inherit', shell: true });
 const files = await readdir(DIST, { recursive: true });
 // 이용 약관은 소리를 게임에 넣는 것만 허락한다. 낱개 파일로 나가면 안 된다

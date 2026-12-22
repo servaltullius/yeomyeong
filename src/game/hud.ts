@@ -1,11 +1,14 @@
-import type { Vector3, PerspectiveCamera } from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { ENEMY, SLOT, TRAIT } from '../parts/catalog';
 import type { Haul } from '../parts/hangar';
 import { power, worth, type Outfit, type Part } from '../parts/part';
 import { title } from './bay';
 import type { Battle } from './battle';
 import type { Mount } from './events';
+import { DOORS } from './field';
+import type { Goal } from './mission';
 import type { RoundKind } from './rounds';
+import { Troop, type Troops } from './troops';
 import type { FoeKind, Trait } from './tune';
 
 const el = (cls: string, parent: Element, html = ''): HTMLElement => {
@@ -15,6 +18,10 @@ const el = (cls: string, parent: Element, html = ''): HTMLElement => {
   parent.append(e);
   return e;
 };
+
+/** 조작 안내. 임무에서는 표적을 고르는 법도 알려 준다. */
+const KEYS = [['W A S D', '이동'], ['Space', '누르는 동안 상승'], ['Shift', '회피'], ['Shift 누르기', '돌격'], ['우클릭 누르기', '모아 베기']] as const;
+const RAID_KEYS = [['Tab', '표적 붙잡기 / 놓기'], ['휠', '옆 표적으로']] as const;
 
 const ARC = 2 * Math.PI * 46;
 /** 조준점 아래에 걸친 균형 게이지의 길이(120도). */
@@ -69,6 +76,35 @@ export interface Result {
   worn: Outfit;
   /** 다음에 만날 상대. */
   rival: FoeKind;
+  /** 임무였으면 부순 기계, 문에서 다시 선 횟수, 넘은 문의 수. */
+  raid: { wrecks: number; retries: number; passed: number; prized: boolean } | null;
+}
+
+/** 게임의 거리를 화면에 적는 숫자로. */
+const METERS = 2;
+/** 화면 밖의 것을 가리키는 표시가 놓이는 자리. 화면의 폭과 높이에 곱한다. */
+const EDGE = { x: 0.4, y: 0.36 };
+/** 남은 기계가 이만큼이면 화면 밖에 있어도 어느 쪽인지 알려 준다. */
+const FEW = 3;
+/** 표시를 붙일 수 있는 기계의 수. */
+const BLIPS = 20;
+
+/** 쓰러졌을 때 알려 줄 것. 임무에서는 쓰러진 구역마다 다르고, 마지막은 상대와 맞붙는 곳이다. */
+const DUEL_TIP = '포와 유도탄으로 적의 균형을 깎고, 무너졌을 때 칼로 몰아치세요. 붉은 표시가 조여들면 Shift로 피하고, 내구가 줄면 R로 수리하세요.';
+const RAID_TIPS = [
+  '건물 뒤로 숨어 사격을 끊고, 드론은 포로, 보행기는 칼로 부수세요. 내구가 줄면 R로 수리하세요.',
+  '붉은 줄이 그어지면 곧 저격이 날아옵니다. 건물 뒤로 숨으면 포대가 쏘지 못합니다.',
+  '방벽이 앞발을 들면 뛰어오르고, 붉은 줄이 그어지면 건물 뒤로 숨으세요. 균형이 무너졌을 때 칼로 몰아치세요.',
+  DUEL_TIP,
+];
+
+/** 쓰러진 뒤의 안내. 뜯어낸 부품이 늘어서 있으면 싸우는 요령은 줄인다. */
+export function counsel({ end, raid, haul }: Pick<Result, 'end' | 'raid' | 'haul'>): string {
+  if (end !== 'lose') return '';
+  const passed = raid?.passed ?? 0;
+  const gate = passed ? `<p>문 ${DOORS.length}개 가운데 ${passed}개를 넘었습니다. 그 문에서 내구와 탄을 채우고 다시 섭니다. 격납고에서 부품을 갈아 달고 와도 이어집니다.</p>` : '';
+  // 방벽의 부품은 마지막 문을 넘은 사람이면 누구나 얻는다. 그것만으로는 줄이지 않는다
+  return gate + (haul.gained.length > (raid?.prized ? 1 : 0) ? '' : `<p>${raid ? RAID_TIPS[passed] : DUEL_TIP}</p>`);
 }
 
 /** 이번 싸움에서 뜯어낸 것. */
@@ -115,9 +151,20 @@ export class Hud {
   private readonly inboundName: HTMLElement;
   private readonly guard: HTMLElement;
   private readonly range: HTMLElement;
+  private readonly goal: HTMLElement;
+  private readonly order: HTMLElement;
+  private readonly tally: HTMLElement;
+  private readonly brief: HTMLElement;
+  private readonly way: HTMLElement;
+  private readonly wayFar: HTMLElement;
+  private readonly blips: readonly HTMLElement[];
   private readonly rows: Readonly<Record<Arm, Row>>;
   private heroShown = 1;
   private foeShown = 1;
+  /** 위쪽 막대에 이름이 뜬 것. */
+  private named = '';
+  private titles = { name: '', what: '' };
+  private readonly spot = new Vector3();
   private comboLeft = 0;
   private comboCount = 0;
   private lessons = 3;
@@ -138,6 +185,13 @@ export class Hud {
     this.inboundFill = el('fill', el('bar', this.inbound));
     this.energy = el('fill', el('bar energy', this.core));
     this.strain = el('fill', el('bar strain', this.core));
+    this.goal = el('goal', this.root, '<p></p><b></b>');
+    this.order = this.goal.querySelector('p')!;
+    this.tally = this.goal.querySelector('b')!;
+    this.blips = Array.from({ length: BLIPS }, () => el('blip', this.root));
+    this.way = el('way', this.root, '<i></i><span></span>');
+    this.wayFar = this.way.querySelector('span')!;
+    this.brief = el('brief', this.root);
     const arms = el('arms', this.root);
     this.rows = Object.fromEntries(ARMS.map((arm) => {
       const root = el('arm', arms, `<kbd>${HANDS[arm]}</kbd><b></b><span></span>`);
@@ -156,7 +210,7 @@ export class Hud {
     this.poise = this.lock.querySelector('.poise')!;
     this.combo = el('combo', this.root);
     this.call = el('call', this.root);
-    this.keys = el('keys', this.root, '<span><kbd>W A S D</kbd>이동</span><span><kbd>Space</kbd>누르는 동안 상승</span><span><kbd>Shift</kbd>회피</span><span><kbd>Shift 누르기</kbd>돌격</span><span><kbd>우클릭 누르기</kbd>모아 베기</span>');
+    this.keys = el('keys', this.root);
     this.memo = el('note', this.root);
     this.loots = el('loots', this.root);
     this.red = el('red', this.root);
@@ -185,7 +239,7 @@ export class Hud {
 
   result(r: Result, acts: readonly Act[]): void {
     const time = `${Math.floor(r.seconds / 60)}분 ${Math.floor(r.seconds % 60)}초`;
-    this.panel(r.end, `<h2>${{ win: '격파', lose: '대파', quit: '철수' }[r.end]}</h2><dl><dt>시간</dt><dd>${time}</dd><dt>맞은 횟수</dt><dd>${r.hurt}</dd><dt>가장 긴 연격</dt><dd>${r.best}</dd></dl>${spoils(r)}${r.end !== 'lose' || r.haul.gained.length ? '' : '<p>포와 유도탄으로 적의 균형을 깎고, 무너졌을 때 칼로 몰아치세요. 붉은 표시가 조여들면 Shift로 피하고, 내구가 줄면 R로 수리하세요.</p>'}`, acts);
+    this.panel(r.end, `<h2>${{ win: '격파', lose: '대파', quit: '철수' }[r.end]}</h2><dl><dt>시간</dt><dd>${time}</dd>${r.raid ? `<dt>부순 기계</dt><dd>${r.raid.wrecks}</dd>` : ''}<dt>맞은 횟수</dt><dd>${r.hurt}</dd><dt>가장 긴 연격</dt><dd>${r.best}</dd>${r.raid?.retries ? `<dt>문에서 다시 섬</dt><dd>${r.raid.retries}번</dd>` : ''}</dl>${spoils(r)}${counsel(r)}`, acts);
   }
 
   fail(title: string, message: string, ...more: readonly Act[]): void {
@@ -297,9 +351,17 @@ export class Hud {
     return this.comboCount;
   }
 
-  reset(rival: FoeKind, danger: number): void {
-    this.rival.textContent = ENEMY[rival].name;
-    this.rank.textContent = `${ENEMY[rival].what} · 위험 ${danger}`;
+  /** 새 목표를 잠깐 크게 띄운다. 그다음은 왼쪽 위에 남는다. */
+  announce(name: string, text: string): void {
+    this.brief.innerHTML = `<b>${name}</b><p>${text}</p>`;
+    replay(this.brief, 'on');
+  }
+
+  reset(rival: FoeKind, danger: number, raid: boolean): void {
+    this.titles = { name: ENEMY[rival].name, what: `${ENEMY[rival].what} · 위험 ${danger}` };
+    this.named = '';
+    this.keys.innerHTML = [...KEYS, ...(raid ? RAID_KEYS : [])].map(([key, what]) => `<span><kbd>${key}</kbd>${what}</span>`).join('');
+    this.brief.className = 'brief';
     this.loots.replaceChildren();
     this.perks.className = 'perk';
     this.heroShown = this.foeShown = 1;
@@ -308,38 +370,122 @@ export class Hud {
     this.core.classList.remove('no');
   }
 
-  update(dt: number, battle: Battle, heart: Vector3, camera: PerspectiveCamera): void {
+  /** goal은 임무에서 지금 할 일. 결투면 null이다. */
+  update(dt: number, battle: Battle, camera: PerspectiveCamera, goal: Goal | null): void {
     const hp = battle.hero.hp / battle.hero.max;
-    const fp = battle.foe.hp / battle.foe.max;
     this.heroShown = Math.max(hp, this.heroShown - dt * 0.35);
-    this.foeShown = Math.max(fp, this.foeShown - dt * 0.22);
     scale(this.heroBar, hp);
     scale(this.heroLag, this.heroShown);
-    scale(this.foeBar, fp);
-    scale(this.foeLag, this.foeShown);
-    const poise = Math.max(battle.foe.poise, 0) / battle.foe.guard;
-    this.poise.style.strokeDasharray = `${(POISE * poise).toFixed(1)} 999`;
-    scale(this.guard, poise);
-    this.gauges(battle);
-    this.lock.classList.toggle('weak', poise < 0.35);
-    this.lock.classList.toggle('read', battle.foe.reads);
-    this.lock.classList.toggle('broken', battle.foe.mode === 'stagger');
     this.heroBar.classList.toggle('low', hp < 0.35);
-    this.foeBox.classList.toggle('on', battle.foeAlive && battle.foe.mode !== 'drop');
+    this.gauges(battle);
+    this.header(dt, battle);
     this.comboLeft -= dt;
     this.combo.classList.toggle('on', this.comboLeft > 0 && this.comboCount > 1);
+    this.reticle(battle, camera);
+    this.errand(battle, camera, goal);
+  }
 
-    const p = heart.clone().project(camera);
-    const seen = battle.locked && battle.foeAlive && p.z < 1 && battle.foe.mode !== 'drop';
-    this.lock.classList.toggle('on', seen);
-    if (seen) {
-      const { clientWidth: w, clientHeight: h } = this.root;
-      write(this.range, `${Math.round(battle.range * 2)}`);
-      this.lock.style.transform = `translate(${((p.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-p.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
+  /** 위쪽의 큰 상대. 관문의 방벽이거나 맞서는 상대다. */
+  private header(dt: number, battle: Battle): void {
+    const { foe } = battle;
+    const chief = battle.troops.list.find((t) => t.great && !t.gone);
+    const met = battle.foeAlive && foe.mode !== 'drop';
+    this.foeBox.classList.toggle('on', met || chief !== undefined);
+    const [name, what, hp, poise] = chief ? [chief.spec.name, chief.spec.what ?? '', chief.hp / chief.max, chief.poise / chief.guard] : [this.titles.name, this.titles.what, foe.hp / foe.max, foe.poise / foe.guard];
+    if (!met && !chief && this.named) {
+      // 막 쓰러진 것의 막대는 바닥까지 줄어든 채로 사라진다
+      scale(this.foeBar, 0);
+      scale(this.guard, 0);
+      return;
     }
+    if (this.named !== name) {
+      this.named = name;
+      this.rival.textContent = name;
+      this.rank.textContent = what;
+      this.foeShown = 1;
+    }
+    this.foeShown = Math.max(hp, this.foeShown - dt * 0.22);
+    scale(this.foeBar, hp);
+    scale(this.foeLag, this.foeShown);
+    scale(this.guard, Math.max(poise, 0));
+  }
+
+  /** 겨누는 것에 붙는 조준점. 작은 것은 남은 내구를, 큰 것은 남은 균형을 두른다. */
+  private reticle(battle: Battle, camera: PerspectiveCamera): void {
+    const { prey, foe } = battle;
+    const { classList } = this.lock;
+    const p = prey?.exposed ? prey.core(this.spot).project(camera) : null;
+    const seen = p !== null && p.z < 1;
+    classList.toggle('on', seen);
+    if (!prey || !p || !seen) return;
+    const small = prey instanceof Troop && prey.guard === 0;
+    const full = prey instanceof Troop ? (small ? prey.hp / prey.max : prey.poise / prey.guard) : Math.max(foe.poise, 0) / foe.guard;
+    this.poise.style.strokeDasharray = `${(POISE * full).toFixed(1)} 999`;
+    classList.toggle('small', small);
+    classList.toggle('held', battle.aim.held);
+    classList.toggle('weak', full < 0.35);
+    classList.toggle('read', prey.who === 'foe' && foe.reads);
+    classList.toggle('broken', prey.stunned);
+    write(this.range, `${Math.round(battle.sightRange * METERS)}`);
+    this.pin(this.lock, p);
     const charge = battle.hero.mode === 'coil' ? battle.hero.charge : battle.counterLeft > 0 ? 1 : 0;
     this.arc.style.strokeDashoffset = `${ARC * (1 - charge)}`;
-    this.lock.classList.toggle('ready', charge >= 1);
+    classList.toggle('ready', charge >= 1);
+  }
+
+  /** 화면의 이 자리에 붙인다. p는 화면 좌표(-1~1)다. */
+  private pin(e: HTMLElement, p: { x: number; y: number }): void {
+    const { clientWidth: w, clientHeight: h } = this.root;
+    e.style.transform = `translate(${((p.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-p.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
+  }
+
+  /** 화면에 보이면 그 자리에, 벗어났으면 그쪽 가장자리에 붙이고 화살표를 돌린다. 화면 안에 있었는지 돌려준다. */
+  private point(e: HTMLElement, at: Vector3, camera: PerspectiveCamera): boolean {
+    const v = at.clone().applyMatrix4(camera.matrixWorldInverse);
+    const p = at.clone().project(camera);
+    const inside = v.z < 0 && Math.abs(p.x) < 0.96 && Math.abs(p.y) < 0.92;
+    e.classList.toggle('edge', !inside);
+    if (inside) this.pin(e, p);
+    else {
+      const n = Math.hypot(v.x, v.y) || 1;
+      this.pin(e, { x: (v.x / n) * EDGE.x * 2, y: (v.y / n) * EDGE.y * 2 });
+      e.style.setProperty('--turn', `${Math.atan2(v.x, v.y).toFixed(3)}rad`);
+    }
+    return inside;
+  }
+
+  /** 할 일과 갈 곳, 둘레의 기계들. */
+  private errand(battle: Battle, camera: PerspectiveCamera, goal: Goal | null): void {
+    this.goal.classList.toggle('on', goal !== null && goal.text !== '');
+    if (goal?.text) {
+      write(this.order, goal.text);
+      write(this.tally, goal.count ? `${goal.count[0]} / ${goal.count[1]}` : '');
+    }
+    const to = goal?.to ?? null;
+    this.way.classList.toggle('on', to !== null);
+    if (to) {
+      this.point(this.way, to, camera);
+      const { x, z } = battle.heroActor.position;
+      write(this.wayFar, `${Math.round(Math.hypot(to.x - x, to.z - z) * METERS)}`);
+    }
+    this.scatter(battle.troops, battle, camera, goal);
+  }
+
+  /** 기계마다 머리 위에 작은 표시를 단다. 화면 밖의 것은 쏘려고 겨누거나 몇 남지 않았을 때만 알린다. */
+  private scatter({ list }: Troops, { prey }: Battle, camera: PerspectiveCamera, goal: Goal | null): void {
+    const wanted = list.filter((t) => !t.gone && (!goal?.target || t.kind === goal.target));
+    this.blips.forEach((blip, i) => {
+      const t = list[i];
+      if (!t?.exposed || t === prey) {
+        blip.classList.remove('on');
+        return;
+      }
+      const aims = t.mode === 'aim' || t.mode === 'burst';
+      const inside = this.point(blip, this.spot.copy(t.at).setY(t.at.y + t.hi + 2.4), camera);
+      blip.classList.toggle('aims', aims);
+      blip.classList.toggle('want', goal?.target === t.kind);
+      blip.classList.toggle('on', inside || aims || (wanted.length <= FEW && wanted.includes(t)));
+    });
   }
 
   /** 여명의 몸과 무기. */

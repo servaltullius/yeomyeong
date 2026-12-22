@@ -1,9 +1,10 @@
-import { DirectionalLight, FogExp2, NoToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
+import { DirectionalLight, FogExp2, NoToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, type Vector3 } from 'three';
 import { armorMaterial, type ArmorUniforms } from './armor';
 import { Ground } from './ground';
 import { Pipeline } from './pipeline';
 import { Sky } from './sky';
 import { buildStage } from './stage';
+import { Town } from './town';
 import { installFog, SUN_COLOR, SUN_DIR } from './world';
 
 /** 그림자가 덮는 폭의 절반. 두 기체가 멀어지면 칸을 띄워 넓힌다. */
@@ -18,6 +19,7 @@ export class View {
   readonly camera = new PerspectiveCamera(42, 1, 0.3, 2600);
   readonly pipeline: Pipeline;
   readonly ground: Ground;
+  readonly town: Town;
   readonly sun = new DirectionalLight(SUN_COLOR, 11);
   private readonly sky: Sky;
   private readonly stage: ArmorUniforms;
@@ -43,7 +45,8 @@ export class View {
     this.scene.add(this.ground.mesh);
     const concrete = armorMaterial({ marks: 'site', wear: 0.4, clearcoat: 0, wet: 0.8 });
     this.stage = concrete.uniforms;
-    this.scene.add(buildStage(concrete.material));
+    this.town = new Town(concrete.material);
+    this.scene.add(buildStage(concrete.material), this.town.group);
 
     const { sun } = this;
     sun.castShadow = true;
@@ -76,6 +79,11 @@ export class View {
     const fz = Math.round(z / snap) * snap;
     this.sun.target.position.set(fx, 8, fz);
     this.sun.position.copy(SUN_DIR).multiplyScalar(170).add(this.sun.target.position);
+  }
+
+  /** 카메라와 at 사이를 막아선 시설을 k만큼 걷어 낸다. */
+  unveil(at: Vector3, k: number): void {
+    this.stage.uSight.value.set(at.x, at.y, at.z, k);
   }
 
   resize(): void {

@@ -1,105 +1,8 @@
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Material } from 'three';
 import { rng } from '../core/math';
-import { Sink, type BoxSpec, type Paint, type Vec3 } from '../geo/solid';
+import { Sink, type Paint, type Vec3 } from '../geo/solid';
+import { C, cable, container, DEG, plant, Site, truck, type Random } from './works';
 import { NOISE_GLSL } from './world';
-
-const C = {
-  concrete: { color: 0x77787a, metal: 0, rough: 0.82 },
-  concreteDark: { color: 0x47494d, metal: 0, rough: 0.85 },
-  steel: { color: 0x4d5259, metal: 0.65, rough: 0.5 },
-  steelDark: { color: 0x25282d, metal: 0.6, rough: 0.58 },
-  pipe: { color: 0x6d6f70, metal: 0.55, rough: 0.46 },
-  rust: { color: 0x6b3a24, metal: 0.35, rough: 0.68 },
-  dish: { color: 0xa9abab, metal: 0.15, rough: 0.52 },
-  yellow: { color: 0xa87416, metal: 0.2, rough: 0.55 },
-  red: { color: 0x7c2417, metal: 0.2, rough: 0.58 },
-  blue: { color: 0x213d5a, metal: 0.2, rough: 0.58 },
-  green: { color: 0x2c4a40, metal: 0.2, rough: 0.58 },
-  black: { color: 0x101114, metal: 0.4, rough: 0.6 },
-  glass: { color: 0x0c1118, metal: 0.6, rough: 0.14 },
-  lamp: { color: 0xffd2a0, metal: 0, rough: 0.4, glow: 11 },
-  flood: { color: 0xcfe6ff, metal: 0, rough: 0.4, glow: 14 },
-  window: { color: 0xffb566, metal: 0, rough: 0.3, glow: 2.2 },
-  windowCold: { color: 0x9ccbff, metal: 0, rough: 0.3, glow: 1.6 },
-  beacon: { color: 0xff3018, metal: 0, rough: 0.4, glow: 16 },
-} as const satisfies Record<string, Paint>;
-
-const DEG = Math.PI / 180;
-type Random = () => number;
-
-/** 한 자리에 세우는 구조물. 자리와 방향을 정해 두고 그 안의 좌표로 그린다. */
-class Site {
-  private readonly cos: number;
-  private readonly sin: number;
-
-  constructor(readonly s: Sink, private readonly x: number, private readonly z: number, private readonly yaw: number) {
-    this.cos = Math.cos(yaw * DEG);
-    this.sin = Math.sin(yaw * DEG);
-  }
-
-  at([x, y, z]: Vec3): Vec3 {
-    return [this.x + x * this.cos + z * this.sin, y, this.z - x * this.sin + z * this.cos];
-  }
-
-  turn(rot: Vec3 = [0, 0, 0]): Vec3 {
-    return [rot[0], rot[1] + this.yaw, rot[2]];
-  }
-
-  box(size: Vec3, at: Vec3, paint: Paint, more: Partial<BoxSpec> = {}): this {
-    this.s.box({ bevel: 0.08, ...more, size, paint, at: this.at(at), rot: this.turn(more.rot) });
-    return this;
-  }
-
-  drum(radius: number, height: number, at: Vec3, paint: Paint, rot?: Vec3, seg = 20): this {
-    this.s.drum({ radius, height, at: this.at(at), rot: this.turn(rot), seg, bevel: Math.min(radius * 0.12, 0.25), paint });
-    return this;
-  }
-
-  pipe(radius: number, path: readonly Vec3[], paint: Paint, steps = 12, rib = 0): this {
-    this.s.tube({ path: path.map((p) => this.at(p)), radius, steps, seg: 10, rib, paint });
-    return this;
-  }
-
-  /** 두 점을 잇는 각재. */
-  beam(a: Vec3, b: Vec3, w: number, paint: Paint, bevel = 0): this {
-    const va = new Vector3(...this.at(a));
-    const vb = new Vector3(...this.at(b));
-    const dir = vb.clone().sub(va);
-    const len = dir.length();
-    dir.divideScalar(len);
-    const mid = va.add(vb).multiplyScalar(0.5);
-    this.s.box({ size: [w, len, w], at: [mid.x, mid.y, mid.z], rot: [Math.acos(dir.y) / DEG, Math.atan2(dir.x, dir.z) / DEG, 0], bevel, paint });
-    return this;
-  }
-
-  /** 난간. 사람 키를 알려 주는 가장 작은 눈금이다. */
-  rail(a: Vec3, b: Vec3, step = 2.4): this {
-    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / step));
-    const mix = (t: number, up: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + up, a[2] + (b[2] - a[2]) * t];
-    for (let i = 0; i <= n; i++) this.beam(mix(i / n, 0), mix(i / n, 1.1), 0.09, C.yellow);
-    this.beam(mix(0, 1.1), mix(1, 1.1), 0.09, C.yellow);
-    this.beam(mix(0, 0.55), mix(1, 0.55), 0.06, C.yellow);
-    return this;
-  }
-
-  /** 네 모서리를 잇는 격자 기둥. */
-  lattice(from: Vec3, to: Vec3, w0: number, w1: number, cells: number, w: number, paint: Paint): this {
-    const corner = (k: number, t: number): Vec3 => {
-      const r = (w0 + (w1 - w0) * t) / 2;
-      return [from[0] + (to[0] - from[0]) * t + (k === 0 || k === 3 ? -r : r), from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t + (k < 2 ? -r : r)];
-    };
-    for (let k = 0; k < 4; k++) {
-      const n = (k + 1) % 4;
-      this.beam(corner(k, 0), corner(k, 1), w, paint);
-      for (let i = 0; i < cells; i++) {
-        const [t0, t1] = [i / cells, (i + 1) / cells];
-        this.beam(corner(i % 2 ? k : n, t0), corner(i % 2 ? n : k, t1), w * 0.55, paint);
-        this.beam(corner(k, t1), corner(n, t1), w * 0.6, paint);
-      }
-    }
-    return this;
-  }
-}
 
 /** 접시 안테나. tilt가 클수록 지평선을 본다. */
 function dish(s: Sink, x: number, z: number, r: number, yaw: number, tilt: number, base = r * 1.15): void {
@@ -274,55 +177,6 @@ function blastWall(s: Sink, x: number, z: number, yaw: number, len: number, h: n
   }
 }
 
-/** 배관과 저장조가 얽힌 동력 시설. */
-function plant(s: Sink, x: number, z: number, yaw: number, w: number, h: number, d: number, rnd: Random): void {
-  const site = new Site(s, x, z, yaw);
-  site.box([w, h, d], [0, h / 2, 0], rnd() < 0.5 ? C.concrete : C.concreteDark, { bevel: 0.25 });
-  const bays = Math.max(2, Math.round(w / 6));
-  for (const f of [-1, 1]) {
-    for (let i = 0; i <= bays; i++) site.box([1, h, 1.2], [-w / 2 + (w * i) / bays, h / 2, (f * d) / 2], C.concrete, { bevel: 0.08 });
-    for (let i = 0; i < bays; i++) {
-      const cx = -w / 2 + (w * (i + 0.5)) / bays;
-      const pick = rnd();
-      if (pick < 0.4) site.box([(w / bays) * 0.66, h * 0.36, 0.7], [cx, h * 0.7, (f * d) / 2], C.steel, { bevel: 0.06, faces: [{ dir: [0, 0, f], inset: 0.2, depth: 0.2, paint: C.black, slats: 9 }] });
-      else for (let y = 3; y < h - 1; y += 3) if (rnd() < 0.7) site.box([1.7, 0.8, 0.2], [cx + (rnd() - 0.5), y, (f * d) / 2 + f * 0.05], rnd() < 0.26 ? C.window : rnd() < 0.2 ? C.windowCold : C.glass, { bevel: 0.02 });
-    }
-    site.pipe(0.6, [[-w / 2 - 3, h * 0.42, (f * d) / 2 + f * 1.6], [w / 2 + 3, h * 0.42, (f * d) / 2 + f * 1.6]], C.pipe, 2);
-    site.pipe(0.35, [[-w / 2 - 3, h * 0.5, (f * d) / 2 + f * 1.5], [w / 2 + 3, h * 0.5, (f * d) / 2 + f * 1.5]], C.rust, 2);
-  }
-  site.box([w + 0.8, 0.7, d + 0.8], [0, h, 0], C.steelDark, { bevel: 0.1 });
-  for (const k of [-1, 1]) site.rail([-w / 2, h + 0.35, (k * d) / 2], [w / 2, h + 0.35, (k * d) / 2], 2.8);
-  // 지붕 위: 저장조, 굴뚝, 냉각기
-  for (let i = 0; i < 3; i++) {
-    const r = 2 + rnd() * 2.4;
-    const th = 5 + rnd() * 9;
-    const [tx, tz] = [(rnd() - 0.5) * w * 0.75, (rnd() - 0.5) * d * 0.5];
-    site.drum(r, th, [tx, h + th / 2, tz], rnd() < 0.3 ? C.rust : C.pipe, undefined, 26);
-    for (const t of [0.25, 0.75]) s.lathe({ at: site.at([tx, h + th * t, tz]), seg: 26, paint: C.steelDark, profile: [[r, 0], [r + 0.16, 0.05], [r + 0.16, 0.45], [r, 0.5]] });
-    site.pipe(0.4, [[tx, h + th, tz], [tx + r, h + th + 2, tz], [tx + r * 2, h + th * 0.6, tz], [tx + r * 2, h, tz]], C.pipe, 16);
-  }
-  for (let i = 0; i < 4; i++) site.box([2.4 + rnd() * 4, 2 + rnd() * 3, 2.4 + rnd() * 3], [(rnd() - 0.5) * w * 0.85, h + 1.6, (rnd() - 0.5) * d * 0.8], C.steel, { bevel: 0.1, faces: [{ dir: [0, 0, -1], inset: 0.3, depth: 0.2, paint: C.black, slats: 5 }] });
-  const sh = h * 1.2 + 14 + rnd() * 22;
-  const sx = (rnd() < 0.5 ? -1 : 1) * w * 0.38;
-  s.lathe({ at: site.at([sx, h, 0]), seg: 22, paint: C.concrete, paints: { 2: C.red, 4: C.red }, profile: [[2.4, 0], [1.9, sh * 0.72], [1.95, sh * 0.72], [1.9, sh * 0.8], [1.9, sh * 0.88], [1.85, sh], [1.5, sh], [1.5, sh * 0.9]] });
-  site.box([0.6, 0.6, 0.6], [sx + 2, h + sh, 0], C.beacon, { bevel: 0.05 });
-}
-
-function container(s: Sink, at: Vec3, yaw: number, paint: Paint): void {
-  const ribs = { inset: 0.14, depth: 0.08, paint, slats: 34, slatsVertical: true } as const;
-  s.box({ size: [2.44, 2.6, 12.2], at: [at[0], at[1] + 1.3, at[2]], rot: [0, yaw, 0], bevel: 0.06, paint, faces: [{ ...ribs, dir: [1, 0, 0] }, { ...ribs, dir: [-1, 0, 0] }, { dir: [0, 0, 1], inset: 0.12, depth: 0.06, paint, slats: 2, slatsVertical: true }] });
-}
-
-function truck(s: Sink, x: number, z: number, yaw: number, paint: Paint): void {
-  const site = new Site(s, x, z, yaw);
-  site.box([2.2, 0.3, 7], [0, 0.8, 0], C.black, { bevel: 0.05 });
-  site.box([2.3, 2.3, 4.9], [0, 2.1, -1], C.concrete, { bevel: 0.06 });
-  site.box([2.2, 1.9, 1.7], [0, 1.85, 2.5], paint, { top: [0.92, 0.7], shift: [0, -0.2] });
-  site.box([1.9, 0.7, 0.1], [0, 2.25, 3.12], C.glass, { rot: [-16, 0, 0], bevel: 0.02 });
-  for (const wx of [-1, 1]) for (const wz of [-2.6, -1.4, 2.4]) site.drum(0.5, 0.32, [wx, 0.5, wz], C.black, [0, 0, 90], 14);
-  for (const lx of [-0.8, 0.8]) site.box([0.3, 0.18, 0.06], [lx, 1.2, 3.36], C.lamp, { bevel: 0 });
-}
-
 function floodMast(s: Sink, x: number, z: number): void {
   const site = new Site(s, x, z, Math.atan2(-x, -z) / DEG);
   site.box([2.6, 1, 2.6], [0, 0.5, 0], C.concrete, { bevel: 0.1 });
@@ -365,15 +219,6 @@ function brokenRing(s: Sink, x: number, z: number, yaw: number, r: number, lift:
   }
 }
 
-/** 처진 전선. */
-function cable(s: Sink, a: Vec3, b: Vec3, sag: number, r = 0.22): void {
-  const path = Array.from({ length: 7 }, (_, i): Vec3 => {
-    const t = i / 6;
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
-  });
-  s.tube({ path, radius: r, steps: 24, seg: 5, paint: C.black });
-}
-
 export function buildStage(material: Material): Object3D {
   const group = new Object3D();
   const rnd = rng(20261222);
@@ -409,17 +254,17 @@ export function buildStage(material: Material): Object3D {
   }
   for (const [x, z, yaw] of [[-100, 112, 150], [118, 84, 210], [-140, -22, 80], [96, -112, 20]] as const) truck(near, x, z, yaw, pick());
 
-  for (const [x, z, yaw, w, h, d] of [[-206, 92, 64, 66, 30, 34], [-214, -14, 92, 76, 42, 38], [-196, -88, 72, 50, 26, 30], [214, 84, -70, 70, 36, 36], [220, -34, -98, 80, 46, 38], [-150, -158, 45, 72, 36, 36], [150, -164, -42, 76, 42, 36], [0, -222, 0, 104, 50, 40]] as const) {
+  for (const [x, z, yaw, w, h, d] of [[-206, 92, 64, 66, 30, 34], [-214, -14, 92, 76, 42, 38], [-196, -88, 72, 50, 26, 30], [214, 84, -70, 70, 36, 36], [220, -34, -98, 80, 46, 38], [-150, -158, 45, 72, 36, 36], [150, -164, -42, 76, 42, 36]] as const) {
     plant(far, x, z, yaw, w, h, d, rnd);
   }
   pylon(far, -176, 236, 14, 214, 56, rnd);
   pylon(far, 208, 236, -22, 182, 50, rnd);
   pylon(far, 284, -84, 40, 206, 54, rnd);
   pylon(far, -296, -122, 10, 230, 58, rnd);
-  pylon(far, 92, -298, 30, 196, 52, rnd);
+  pylon(far, 212, -302, 30, 196, 52, rnd);
   dish(far, -322, 132, 66, 112, 50);
   dish(far, 318, 116, 58, 250, 46);
-  dish(far, -98, -326, 60, 18, 52);
+  dish(far, -204, -352, 60, 24, 52);
   brokenRing(far, -210, 760, 195, 250, 96);
   // 탑과 탑, 탑과 기중기를 잇는 굵은 전선
   for (let i = 0; i < 4; i++) {
@@ -429,8 +274,8 @@ export function buildStage(material: Material): Object3D {
     cable(far, [204, 90 + o, 230], [86 + o, 76, 168], 8);
     cable(far, [208 + o, 108, 230], [282, 124 + o, -80], 32);
     cable(far, [-178 + o, 128, 234], [-294, 136 + o, -118], 34);
-    cable(far, [282 + o, 124, -88], [94, 118 + o, -294], 28);
-    cable(far, [-294 + o, 136, -124], [88, 118 + o, -296], 38);
+    cable(far, [282 + o, 124, -88], [214, 118 + o, -298], 28);
+    cable(far, [-294 + o, 136, -124], [208, 118 + o, -300], 38);
   }
 
   for (const [sink, shadow] of [[near, true], [far, false]] as const) {
@@ -442,6 +287,9 @@ export function buildStage(material: Material): Object3D {
   group.add(skyline(rnd));
   return group;
 }
+
+/** 임무 전장이 들어서는 자리. 안개 너머의 도시는 이곳을 비켜 선다. */
+const CLEAR = { x0: -190, x1: 235, z0: -900, z1: -150 };
 
 /** 안개 너머의 도시. 층층이 물러난 덩어리가 겹쳐 선다. */
 function skyline(rnd: Random): InstancedMesh {
@@ -500,15 +348,16 @@ void main(){
     const yaw = rnd() * Math.PI;
     const [x, z] = [Math.sin(a) * r, Math.cos(a) * r];
     const tiers = 2 + Math.floor(rnd() * 3);
+    const inside = x > CLEAR.x0 && x < CLEAR.x1 && z > CLEAR.z0 && z < CLEAR.z1;
     let y = 0;
     for (let k = 0; k < tiers; k++) {
       const s = 1 - k * 0.2 - rnd() * 0.06;
       const th = (h * (k === 0 ? 1.4 : 1)) / (tiers + 0.4);
-      put(x, z, y, w * s, th, d * s, yaw);
+      if (!inside) put(x, z, y, w * s, th, d * s, yaw);
       y += th;
     }
-    if (rnd() < 0.5) put(x, z, y, 2.4, h * 0.22, 2.4, yaw);
-    if (rnd() < 0.6) put(x + Math.cos(yaw) * w * 0.5, z - Math.sin(yaw) * w * 0.5, 0, w * 0.3, h * (0.5 + rnd() * 0.3), d * 0.5, yaw);
+    if (rnd() < 0.5 && !inside) put(x, z, y, 2.4, h * 0.22, 2.4, yaw);
+    if (rnd() < 0.6 && !inside) put(x + Math.cos(yaw) * w * 0.5, z - Math.sin(yaw) * w * 0.5, 0, w * 0.3, h * (0.5 + rnd() * 0.3), d * 0.5, yaw);
   }
   const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), material, boxes.length);
   boxes.forEach((m, i) => mesh.setMatrixAt(i, m));

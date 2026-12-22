@@ -14,6 +14,8 @@ interface Foot {
 export interface FootEvent {
   side: Side;
   x: number;
+  /** 딛고 선 면의 높이. */
+  y: number;
   z: number;
   /** 디딘 걸음의 크기(미터). */
   stride: number;
@@ -60,8 +62,8 @@ export class Actor {
     this.feet = { L: foot(), R: foot() };
   }
 
-  place(x: number, z: number, yaw: number): void {
-    this.position.set(x, 0, z);
+  place(x: number, z: number, yaw: number, y = 0): void {
+    this.position.set(x, y, z);
     this.pitch = this.lift = this.dangle = this.bob = 0;
     this.flying = false;
     this.velocity.set(0, 0, 0);
@@ -90,6 +92,15 @@ export class Actor {
   heart(out: Vector3): Vector3 {
     const chest = this.rig.joint('chest');
     return this.place3(out.set(0, 1.4, 0).applyQuaternion(chest.q).add(chest.p));
+  }
+
+  /**
+   * 몸통의 축에서 가슴 높이인 자리. 돌격하느라 깊이 숙이면 가슴은 벽 속까지 나가지만 이 자리는 몸과 함께 벽 밖에 있다.
+   * 벽이 사이에 있는지는 여기서 본다.
+   */
+  trunk(out: Vector3): Vector3 {
+    const { y } = this.heart(out);
+    return out.set(this.position.x, y, this.position.z);
   }
 
   /** 뼈에 붙은 점의 세계 좌표. */
@@ -215,7 +226,7 @@ export class Actor {
         Object.assign(f, { stepping: false, y: w.y, pitch: 0 });
         this.lastSide = side;
         this.bob = -Math.min(0.16 + stride * 0.07, 0.65);
-        this.onFoot({ side, x: f.x, z: f.z, stride });
+        this.onFoot({ side, x: f.x, y: this.position.y, z: f.z, stride });
       }
     }
     const limit = (speed > 2 ? 1.6 : 0.7) * this.gait;

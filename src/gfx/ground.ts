@@ -1,7 +1,12 @@
 import {
   HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, PlaneGeometry, Scene, Vector3, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
+import { AXIS, DOORS } from '../game/field';
 import { NOISE_GLSL } from './world';
+
+const f = (n: number): string => n.toFixed(1);
+/** 가장 가까운 문까지의 앞뒤 거리. */
+const TO_DOOR = DOORS.map((d) => `abs(p.y - ${f(d.z)})`).reduce((a, b) => `min(${a}, ${b})`);
 
 /** 비에 젖은 발진장 바닥. 물웅덩이가 장면을 거울처럼 비춘다. */
 export class Ground {
@@ -64,12 +69,18 @@ float voroEdge(vec2 p){ vec2 n = floor(p), f = fract(p); vec2 mr; float md = 8.;
   mark = max(mark, lineAt(r - 56., .22));
   mark = max(mark, lineAt(r - 72., .5) * step(.5, fract(ang * 72. / 6.28318)));
   mark = max(mark, lineAt((fract(ang * 12. / 6.28318) - .5) * r * .5236, .16) * step(58., r) * step(r, 98.) * step(.4, fract(r / 8.)));
-  float lane = lineAt(abs(p.x) - 7.5, .16) * step(27., abs(p.y));
-  float dash = lineAt(p.x, .22) * step(.5, fract(p.y / 9.)) * step(29., abs(p.y));
+  // 발진장의 남쪽은 임무 전장의 큰길이다. 길의 가운데가 옮겨 가고 차선이 넓어진다
+  float road = step(p.y, -118.), u = p.x - road * ${f(AXIS)};
+  float lane = lineAt(abs(u) - mix(7.5, 15., road), mix(.16, .22, road)) * step(27., abs(p.y));
+  float dash = lineAt(u, .22) * step(.5, fract(p.y / 9.)) * step(29., abs(p.y));
+  dash = max(dash, road * lineAt(abs(u) - 7.5, .14) * step(.55, fract(p.y / 14.)));
+  float door = ${TO_DOOR};
+  dash = max(dash, road * lineAt(door - 26., 2.) * step(.5, fract(u / 2.6)) * step(abs(u), 15.));
   c = mix(c, vec3(.62, .6, .55), max(lane, dash) * worn * .8);
   c = mix(c, vec3(.66, .4, .06), mark * worn * .82);
   float hz = max(abs(p.x), abs(p.y)); float stripe = step(.5, fract((p.x + p.y) / 3.2)) ;
   float band = max(lineAt(hz - 46., .9) * step(min(abs(p.x), abs(p.y)), 14.), lineAt(r - 106., 1.3));
+  band = max(band, road * lineAt(door - 17., .9) * step(abs(u), 22.));
   c = mix(c, mix(vec3(.03), vec3(.62, .4, .06), stripe), band * worn * .85);
   float tire = smoothstep(.62, .8, fbm(vec2(p.x * .9, p.y * .05) + 20.)) * .4;
   c *= 1. - tire * detail;
