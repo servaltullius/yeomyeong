@@ -61,4 +61,13 @@ saved.catch((error: unknown) => {
 });
 
 // 안내 글이 먼저 그려진 다음에 무거운 조립을 시작한다
-requestAnimationFrame(() => requestAnimationFrame(() => void saved.then(start, () => {})));
+const assemble = (): void => void requestAnimationFrame(() => requestAnimationFrame(() => void saved.then(start, () => {})));
+if (window.matchMedia('(any-pointer: fine)').matches) assemble();
+else {
+  boot.classList.add('off');
+  hud.handheld(() => {
+    hud.close();
+    boot.classList.remove('off');
+    assemble();
+  });
+}

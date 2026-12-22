@@ -174,6 +174,11 @@ export class Hud {
     this.panel('title', '<h1>여명</h1><p>끊긴 신호를 되찾는다</p>', acts, '소리를 켜고 하면 훨씬 좋습니다');
   }
 
+  /** 손가락뿐인 기기에서는 조종할 수 없다. 무거운 조립을 시작하기 전에 알린다. */
+  handheld(go: () => void): void {
+    this.panel('title', '<h1>여명</h1><p>키보드와 마우스로 하는 게임입니다. PC의 Chrome이나 Edge에서 이 주소를 열어 주세요.</p>', [{ label: '그래도 열기', run: go }]);
+  }
+
   pause(acts: readonly Act[]): void {
     this.panel('pause', '<h2>멈춤</h2>', acts, '그만둬도 떨어진 부품은 가져갑니다');
   }

@@ -1,10 +1,11 @@
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const FILE = fileURLToPath(new URL('./src/audio/picks.json', import.meta.url));
 const SAVE = fileURLToPath(new URL('./save/', import.meta.url));
 const STOCK = `${SAVE}hangar.json`;
+const AUDIO = fileURLToPath(new URL('./src/audio/', import.meta.url));
 
 /** 쓰다가 끊겨도 앞의 것이 남게, 다 쓴 다음에 바꿔 넣는다. */
 async function swap(file, text) {
@@ -149,4 +150,55 @@ function stock() {
   };
 }
 
-export default defineConfig({ plugins: [picks(), stock()] });
+/**
+ * 소리 파일 목록(virtual:reels). 개발 서버는 파일마다 주소를 주고, 배포본은 모두 한 묶음으로 합친다.
+ * originals의 이용 약관은 게임에 넣는 것만 허락하고 소리 파일로 내주는 것은 막는다. 받아 오는 횟수도 준다.
+ */
+function reels() {
+  const ID = 'virtual:reels';
+  const INSIDE = `\0${ID}`;
+  let building = false;
+
+  const pack = async () => {
+    const parts = [];
+    const slices = {};
+    let at = 0;
+    for (const folder of ['recorded', 'originals']) {
+      const names = await readdir(`${AUDIO}${folder}`).catch((error) => {
+        // originals는 git에 없으므로 받은 그대로 빌드하면 없을 수 있다
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const name of names.filter((n) => n.endsWith('.ogg')).sort()) {
+        const bytes = await readFile(`${AUDIO}${folder}/${name}`);
+        parts.push(bytes);
+        slices[`/src/audio/${folder}/${name}`] = [at, (at += bytes.length)];
+      }
+    }
+    return { bytes: Buffer.concat(parts), slices };
+  };
+
+  return {
+    name: 'yeomyeong-reels',
+    configResolved({ command }) {
+      building = command === 'build';
+    },
+    resolveId(id) {
+      if (id === ID) return INSIDE;
+    },
+    async load(id) {
+      if (id !== INSIDE) return;
+      if (!building) {
+        return `const files = import.meta.glob(['/src/audio/recorded/*.ogg', '/src/audio/originals/*.ogg'], { query: '?url', import: 'default', eager: true });
+export default Object.fromEntries(Object.entries(files).map(([path, url]) => [path, { url }]));`;
+      }
+      const { bytes, slices } = await pack();
+      const file = this.emitFile({ type: 'asset', name: 'sound.pack', source: bytes });
+      return `const url = import.meta.ROLLDOWN_FILE_URL_${file};
+export default Object.fromEntries(Object.entries(${JSON.stringify(slices)}).map(([path, [from, to]]) => [path, { url, from, to }]));`;
+    },
+  };
+}
+
+// GitHub Pages는 저장소 이름 아래에 올라간다. 어느 주소에 두어도 열리게 상대 경로로 적는다
+export default defineConfig({ base: './', plugins: [reels(), picks(), stock()] });
