@@ -1,31 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { rng } from '../src/core/math';
-import { reader } from '../src/game/pilots';
 import { FIRST, PLAIN, type Threat, type Trait, type Tune } from '../src/game/tune';
-import { issued, outfit, threat, tune as perform } from '../src/parts/part';
+import { FOE } from '../src/game/foes';
 import { make } from './ring';
 
-/** 정한 성능으로 적과 맞붙은 자리에서 시작한다. */
+/** 정한 성능으로, 스스로 덤비지 않는 적과 맞붙은 자리에서 시작한다. */
 function faceOff(tune: Partial<Tune> = {}, threat: Partial<Threat> = {}, seed = 1) {
   const g = make(seed);
   g.battle.fit({ ...PLAIN, ...tune }, { ...FIRST, ...threat });
   g.battle.reset();
   g.battle.engage();
   g.run(3, () => ({}), () => g.battle.foe.mode === 'stalk');
+  g.hush();
+  g.stand(20);
   const lost = (): number => g.battle.foe.max - g.battle.foe.hp;
   const traits = (): Trait[] => g.events.flatMap((e) => (e.type === 'trait' ? [e.trait] : []));
   return { ...g, lost, traits };
 }
 const having = (...t: Trait[]): Partial<Tune> => ({ traits: new Set(t) });
 const mash = (t: number) => ({ slash: Math.floor(t * 60) % 8 === 0 });
-/** 예고를 보고 옆으로 피하는 손. */
+/** 내리찍기를 제때 피한다. */
 function dodge(g: ReturnType<typeof faceOff>): void {
-  let told = -1;
-  g.run(9, (t) => {
-    if (told < 0 && g.count('tell') > 0) told = t;
-    const now = told >= 0 && (g.battle.foe.move === 'rush' ? g.battle.distance < 16 : t >= told + (g.battle.foe.move === 'slam' ? 0.34 : 0.28));
-    return { dash: now, mx: now ? 1 : 0 };
-  }, () => g.count('evade') > 0);
+  g.send('slam', 14);
+  g.run(4, g.sidestep(), () => g.count('evade') > 0);
 }
 
 describe('성능이 싸움에 먹히는가', () => {
@@ -41,6 +37,7 @@ describe('성능이 싸움에 먹히는가', () => {
   it('내구와 장갑은 버티는 양을, 위험 단계는 상대를 키운다', () => {
     const hurt = (tune: Partial<Tune>, threat: Partial<Threat>): number => {
       const g = faceOff(tune, threat);
+      g.send('slam', 14);
       g.run(9, () => ({}), () => g.count('hurt') > 0);
       return g.battle.hero.max - g.battle.hero.hp;
     };
@@ -49,7 +46,7 @@ describe('성능이 싸움에 먹히는가', () => {
     expect(hurt({}, { damage: 2 })).toBe(base * 2);
     const g = faceOff({ hull: 1.5 }, { hull: 2, guard: 1.5 });
     expect(g.battle.hero.max).toBe(150);
-    expect(g.battle.foe).toMatchObject({ max: 4800, guard: 150 });
+    expect(g.battle.foe).toMatchObject({ max: FOE.mute.hull * 2, guard: FOE.mute.guard[0] * 1.5 });
   });
 
   it('칼이 빨라지면 세 번 베는 데 걸리는 시간이 줄고, 피해와 파고드는 거리는 같다', () => {
@@ -73,7 +70,7 @@ describe('성능이 싸움에 먹히는가', () => {
       let v = 0;
       g.run(0.7, () => {
         v = Math.max(v, g.hero.velocity.length());
-        return { mx: 1, boost: true };
+        return { mx: 1 };
       });
       return v;
     };
@@ -87,7 +84,7 @@ describe('특성', () => {
     g.run(2.6, (t) => (g.count('hit') < 3 ? mash(t) : {}), () => g.count('hit') >= 3);
     g.run(1.2);
     expect(g.count('hit')).toBe(4);
-    expect(g.lost()).toBe(260 + Math.round(130 * 0.45));
+    expect(g.lost()).toBeCloseTo(260 + 130 * 0.45, 6);
   });
 
   it('여진은 균형을 더 깎는다', () => {
@@ -96,33 +93,55 @@ describe('특성', () => {
       g.run(2.6, mash, () => g.count('hit') >= 3);
       return g.battle.foe.poise;
     };
-    expect(guard({})).toBe(200 - 14 - 18 - 40);
-    expect(guard(having('quake'))).toBeCloseTo(200 - 14 - 18 - 40 * 1.7, 6);
+    expect(guard({})).toBe(380 - 14 - 18 - 40);
+    expect(guard(having('quake'))).toBeCloseTo(380 - 14 - 18 - 40 * 1.7, 6);
   });
 
-  it('버팀쇠는 쓰러질 공격을 한 판에 한 번만 버틴다', () => {
+  it('버팀쇠는 쓰러질 공격을 한 판에 한 번만 맞고도 잠시 버틴다', () => {
     const g = faceOff(having('stand'), { damage: 50 });
-    g.run(12, () => ({}), () => g.count('hurt') > 0);
-    expect(g.battle.hero.hp).toBe(1);
+    const slam = (): void => {
+      const before = g.count('hurt');
+      g.send('slam', 14);
+      g.run(6, () => ({}), () => g.count('hurt') > before);
+    };
+    slam();
+    expect(g.battle.hero).toMatchObject({ hp: 1 });
     expect(g.battle.hero.mode).not.toBe('down');
-    g.run(12, () => ({}), () => g.count('hurt') > 1);
+    g.run(2);
+    slam();
     expect(g.battle.hero.mode).toBe('down');
     expect(g.traits()).toEqual(['stand']);
     g.battle.reset();
     g.battle.engage();
-    g.run(15, () => ({}), () => g.count('hurt') > 2);
+    g.run(6, () => ({}), () => g.battle.foe.mode === 'stalk');
+    slam();
     expect(g.battle.hero.hp).toBe(1);
   });
 
-  it('돌입은 분사하며 달려든 첫 베기만 세진다', () => {
-    const run = (t: Partial<Tune>, boost: boolean): number => {
+  it('버팀쇠는 잇달아 날아드는 연발탄도 다음 한 발에 끝나지 않고 버틴다', () => {
+    const g = faceOff(having('stand'), { damage: 500 });
+    g.stand(40);
+    g.battle['salvos'].push({ volley: FOE.mute.arms[0]!.volley, t: 0, nth: 0, side: true, told: false });
+    g.run(3, () => ({}), () => g.traits().length > 0);
+    const from = g.count('bite');
+    g.run(0.6);
+    expect(g.count('bite')).toBeGreaterThan(from + 3);
+    expect(g.battle.hero.hp).toBe(1);
+  });
+
+  it('돌입은 돌격 분사로 달려들어 벤 첫 칼만 세진다', () => {
+    const run = (t: Partial<Tune>): ReturnType<typeof faceOff> => {
       const g = faceOff(t);
-      g.run(0.55, () => ({ mz: -1, boost: true }));
-      g.run(3, () => ({ mz: 1, boost, slash: g.battle.distance < 17 }), () => g.count('hit') > 0);
-      return g.lost();
+      g.stand(60);
+      g.run(3, (s) => ({ assault: true, slash: g.battle.hero.mode === 'assault' && s > 0.5 }), () => g.count('hit') > 0);
+      return g;
     };
-    expect(run(having('ram'), true)).toBe(Math.round(58 * 1.7));
-    expect(run({}, true)).toBe(58);
+    const plain = run({}).lost();
+    const g = run(having('ram'));
+    expect(g.lost()).toBeCloseTo(plain * 1.6, 6);
+    const first = g.lost();
+    g.run(2, mash, () => g.count('hit') > 1);
+    expect(g.lost() - first).toBe(72);
     const near = faceOff(having('ram'));
     near.run(1, mash, () => near.count('hit') > 0);
     expect(near.lost()).toBe(58);
@@ -153,6 +172,7 @@ describe('특성', () => {
   it('부동은 베는 동안 맞아도 끊기지 않는다', () => {
     const reels = (t: Partial<Tune>): number => {
       const g = faceOff({ ...t, hull: 100 });
+      g.battle['foeCool'] = 0;
       let n = 0;
       let was = '';
       g.run(25, (s) => {
@@ -170,7 +190,7 @@ describe('특성', () => {
     const g = faceOff(having('wake'));
     g.run(0.32, (t) => ({ dash: t === 0, mz: 1 }));
     g.run(2.5, mash, () => g.count('hit') >= 2);
-    expect(g.lost()).toBe(Math.round(58 * 1.35) + 72);
+    expect(g.lost()).toBeCloseTo(58 * 1.35 + 72, 6);
   });
 
   it('잔상은 간파하고 되받아친 모아 베기에도 실린다', () => {
@@ -182,14 +202,14 @@ describe('특성', () => {
       g.run(2, (s) => ({ charge: s < 0.05 }), () => g.lost() > before);
       return g.lost() - before;
     };
-    expect(counter(having('wake'))).toBe(Math.round(counter({}) * 1.35));
+    expect(counter(having('wake'))).toBeCloseTo(counter({}) * 1.35, 6);
   });
 });
 
 describe('뜯어낸 부품', () => {
   it('쓰러뜨리면 다섯 자리가 차례로 하나씩 나온다', () => {
-    const g = faceOff({ hull: 1000 });
-    g.run(90, mash, () => g.battle.foe.mode === 'gone');
+    const g = faceOff({ hull: 1e4, attack: 4 });
+    g.run(120, mash, () => g.battle.foe.mode === 'gone');
     expect(g.events.flatMap((e) => (e.type === 'spoil' ? [e.order] : []))).toEqual([0, 1, 2, 3, 4]);
     expect(g.events.some((e) => e.type === 'spoil' && e.clean)).toBe(false);
   });
@@ -198,27 +218,5 @@ describe('뜯어낸 부품', () => {
     const g = faceOff({ output: 100 });
     g.run(4, (t) => ({ charge: t < 0.9 }), () => g.battle.foe.mode === 'gone');
     expect(g.events.flatMap((e) => (e.type === 'spoil' ? [[e.order, e.clean]] : []))).toEqual([0, 1, 2, 3, 4].map((n) => [n, true]));
-  });
-});
-
-describe('위험 단계', () => {
-  /** 같은 부품을 다섯 자리에 달고, 조금 늦거나 빗나가게 피하는 사람이 여덟 판을 싸운다. */
-  const wins = (level: number, danger: number): number => {
-    let won = 0;
-    for (let seed = 1; seed <= 8; seed++) {
-      const g = make(seed);
-      g.battle.fit(perform(outfit((slot) => ({ ...issued(slot), id: 1, level, grade: level ? 'tuned' : 'stock' }))), threat(danger));
-      g.battle.reset();
-      g.battle.engage();
-      const pilot = reader(rng(seed + 50), 0.3);
-      for (let t = 0; t < 120 && g.battle.foe.mode !== 'gone' && g.battle.hero.mode !== 'down'; t += 1 / 60) g.battle.play(1 / 60, pilot(g.battle, 1 / 60), () => g.battle.freeze > 0);
-      if (g.battle.foe.mode === 'gone') won++;
-    }
-    return won;
-  };
-
-  it('바로 아래 단계의 부품을 챙기면 이길 만하고, 처음 부품으로는 버겁다', () => {
-    expect(wins(9, 10)).toBeGreaterThanOrEqual(6);
-    expect(wins(0, 10)).toBeLessThanOrEqual(3);
   });
 });

@@ -10,7 +10,7 @@ export const GRADES = ['stock', 'tuned', 'custom', 'proto'] as const;
 export type Grade = (typeof GRADES)[number];
 
 /** 부품이 올리는 수치. 앞의 다섯은 자리마다 하나씩 맡는 주 능력치다. */
-export type Stat = Exclude<keyof Tune, 'traits'>;
+export type Stat = Exclude<keyof Tune, 'traits' | 'kit'>;
 export type Main = 'attack' | 'crush' | 'armor' | 'hull' | 'output';
 
 export const SLOT: Record<Slot, { name: string; main: Main; trait: Trait }> = {
@@ -104,8 +104,8 @@ export const LIMIT: Partial<Record<Stat, number>> = { charge: 0.6, cool: 0.72, b
 export const TRAIT: Record<Trait, { name: string; what: string }> = {
   echo: { name: '겹날', what: '내리찍기가 한 박자 뒤 같은 자리를 한 번 더 벤다' },
   quake: { name: '여진', what: '내리찍기의 울림이 적의 균형을 더 깎는다' },
-  stand: { name: '버팀쇠', what: '한 판에 한 번, 쓰러질 공격을 버티고 선다' },
-  ram: { name: '돌입', what: '분사하며 달려든 첫 베기의 피해가 크게 오른다' },
+  stand: { name: '버팀쇠', what: '한 판에 한 번, 쓰러질 공격을 맞고도 잠시 더 버틴다' },
+  ram: { name: '돌입', what: '돌격 분사로 달려들어 벤 첫 칼의 피해가 크게 오른다' },
   twice: { name: '연속 점화', what: '회피를 곧바로 한 번 더 쓴다' },
   mend: { name: '재기동', what: '간파하면 내구가 돌아온다' },
   steady: { name: '부동', what: '베는 동안에는 맞아도 동작이 끊기지 않는다' },

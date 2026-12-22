@@ -1,15 +1,16 @@
 import { MeshBasicMaterial } from 'three';
 import { rng } from '../src/core/math';
-import { Battle, type BattleEvent, type Intent } from '../src/game/battle';
+import { Battle, IDLE, type BattleEvent, type Intent } from '../src/game/battle';
 import { Actor } from '../src/mech/actor';
 import type { FoeKind } from '../src/game/tune';
+import type { FoeMove } from '../src/mech/foeMotions';
 import { AFTER_BODY, AFTER_RIG } from '../src/mech/after';
 import { FOE_BODY, FOE_RIG } from '../src/mech/foe';
 import { HERO_BODY, HERO_RIG } from '../src/mech/hero';
 import { Rig } from '../src/mech/pose';
 import { Body } from '../src/mech/skeleton';
 
-export const IDLE: Intent = { mx: 0, mz: 0, dash: false, boost: false, slash: false, charge: false };
+export { IDLE };
 
 /** 화면 없이 두 기체와 규칙만 세운다. */
 export function make(seed = 1, random: () => number = rng(seed), kind: FoeKind = 'mute') {
@@ -30,5 +31,38 @@ export function make(seed = 1, random: () => number = rng(seed), kind: FoeKind =
     return t;
   };
   const count = (type: BattleEvent['type']): number => events.filter((e) => e.type === type).length;
-  return { battle, events, run, count, hero, foe };
+  /** 적이 스스로 덤비거나 쏘지 않게 붙잡아 둔다. */
+  const hush = (): void => {
+    battle['foeCool'] = 1e6;
+    battle['sideCool'].fill(1e6);
+    battle['salvos'].length = 0;
+    battle.rounds.clear();
+  };
+  /** 여명 앞 gap만큼 떨어진 곳에 적을 세운다. */
+  const stand = (gap: number): void => {
+    const away = foe.position.clone().sub(hero.position).setY(0).normalize();
+    foe.position.copy(hero.position).addScaledVector(away, gap).setY(foe.position.y);
+  };
+  /** 정한 자리에서 정한 공격 하나만 시킨다. */
+  const send = (move: FoeMove, gap: number): void => {
+    hush();
+    stand(gap);
+    battle['assail'](move);
+  };
+  /** 제자리에 서 있다가 타격마다 닿기 직전에 옆으로 한 번 튀는 손. */
+  const sidestep = (): (() => Partial<Intent>) => {
+    let nth = -1;
+    return () => {
+      const blow = battle.incoming;
+      if (!blow) nth = -1;
+      if (!blow || blow.nth === nth || blow.left > 0.11) return {};
+      nth = blow.nth;
+      const x = foe.position.x - hero.position.x;
+      const z = foe.position.z - hero.position.z;
+      const d = Math.hypot(x, z) || 1;
+      return { dash: true, mx: z / d, mz: -x / d };
+    };
+  };
+  return { battle, events, run, count, hero, foe, hush, stand, send, sidestep };
 }
+export type Ring = ReturnType<typeof make>;

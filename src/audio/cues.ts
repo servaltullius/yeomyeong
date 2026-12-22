@@ -5,7 +5,9 @@ export type ShotId =
   | 'swing' | 'hit' | 'ready' | 'flash' | 'tear'
   | 'step' | 'dash' | 'skid' | 'evade' | 'hurt'
   | 'tell' | 'slam' | 'collapse' | 'explode'
-  | 'drop' | 'mount';
+  | 'drop' | 'mount'
+  | 'gun' | 'missile' | 'cannon' | 'ping' | 'blast' | 'load' | 'empty'
+  | 'rush' | 'leap' | 'land' | 'alert' | 'repair';
 
 /** 고를 수 있는 안 하나. 첫 번째 안이 고르기 전의 소리다. */
 export interface Take {
@@ -57,6 +59,18 @@ const COLLAPSE: Reel = { of: 'collapse', heavy: 0, swell: 0 };
 const EXPLODE: Reel = { of: 'explode', heavy: 0, swell: 0 };
 const DROP: Reel = { of: 'drop', big: 1.5, heavy: 0, swell: 0 };
 const MOUNT: Reel = { of: 'mount', heavy: 0, swell: 0 };
+const GUN: Reel = { of: 'gun', heavy: 0, swell: 0.8 };
+const MISSILE: Reel = { of: 'missile', heavy: 0, swell: 0.8 };
+const CANNON: Reel = { of: 'cannon', heavy: 0, swell: 1 };
+const PING: Reel = { of: 'ping', heavy: 0, swell: 0.7 };
+const BLAST: Reel = { of: 'blast', heavy: 0, swell: 0.9 };
+const LOAD: Reel = { of: 'load', heavy: 0, swell: 0.6 };
+const EMPTY: Reel = { of: 'empty', heavy: 0, swell: 0 };
+const RUSH: Reel = { of: 'rush', heavy: 0, swell: 0 };
+const LEAP: Reel = { of: 'leap', heavy: 0, swell: 0.8 };
+const LAND: Reel = { of: 'land', heavy: 0, swell: 1 };
+const ALERT: Reel = { of: 'alert', heavy: 0, swell: 0 };
+const REPAIR: Reel = { of: 'repair', heavy: 0, swell: 0 };
 
 /** 실제 녹음을 겹쳐 만든 안. 겹치는 법은 sound/build.py에 있다. */
 function tape(id: string, name: string, note: string, trim: number, { of, big, heavy, swell }: Reel): Take {
@@ -81,6 +95,17 @@ function original(id: string, name: string, note: string, trim: number, { of, sw
     tapes: [file],
     play(v, power) {
       v.tape(0, [file], { rate: 1, steady: true, peak: 1 - swell + swell * Math.min(power, 2.6), wet: 0 });
+    },
+  };
+}
+
+/** 다른 자리의 겹친 녹음을 빌려 트는 안. 완성된 소리는 git에 올리지 않아, 그것이 없는 컴퓨터에서는 이것이 난다. */
+function borrow(file: string, name: string, note: string, trim: number, rate: number, { swell }: Reel): Take {
+  return {
+    id: 'spare', name, note, trim,
+    tapes: [file],
+    play(v, power) {
+      v.tape(0, [file], { rate, peak: 1 - swell + swell * Math.min(power, 2.6), wet: 0.2 });
     },
   };
 }
@@ -212,7 +237,7 @@ const step: Shot = {
 };
 
 const dash: Shot = {
-  kind: 'shot', id: 'dash', name: '회피 분사', when: 'Space로 한순간 튀어 나갈 때', loud: -20, power: 1,
+  kind: 'shot', id: 'dash', name: '회피 분사', when: 'Shift로 한순간 튀어 나갈 때', loud: -20, power: 1,
   takes: [
     original('boom', '제트 폭음', '전투 비행체가 음속을 넘는 소리. 가장 길다', 0.26, DASH),
     original('blast', '공기 대포', '진짜 공기 대포를 쏜 녹음. 가장 짧고, 쏠 때마다 다르다', 0.66, DASH),
@@ -395,4 +420,124 @@ const mount: Shot = {
   ],
 };
 
-export const SHOTS = { swing, hit, ready, flash, tear, step, dash, skid, evade, hurt, tell, slam, collapse, explode, drop, mount } as const satisfies Record<ShotId, Shot>;
+const gun: Shot = {
+  kind: 'shot', id: 'gun', name: '포 쏘기', when: '팔에 단 포를 쏠 때. 누르고 있으면 잇달아 난다', loud: -26, power: 1,
+  takes: [
+    original('heavy', '중화기', '굵은 포를 짧게 끊은 것. 저음이 앞선다', 0.19, GUN),
+    original('mech', '거대 기계의 포', '낮고 둔하게 쿵 쏜다. 셋 가운데 가장 묵직하다', 0.15, GUN),
+    original('alien', '낯선 병기', '전기가 섞인 날카로운 발사음', 0.19, GUN),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 빠르게 튼 것. 비교하려고 남겼다', 0.44, 1.7, GUN),
+  ],
+};
+
+const missile: Shot = {
+  kind: 'shot', id: 'missile', name: '유도탄 발사', when: '어깨에서 유도탄이 하나씩 솟을 때. 여덟 번 잇달아 난다', loud: -26, power: 1,
+  takes: [
+    original('launcher', '유탄 발사기', '퉁 하고 튀어 나간다. 가장 짧다', 0.15, MISSILE),
+    original('firework', '폭죽 발사', '진짜 폭죽이 쉬익 솟는 녹음', 0.18, MISSILE),
+    original('whistle', '휘파람 폭죽', '솟으면서 높게 휘파람을 분다', 0.12, MISSILE),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 빠르게 튼 것. 비교하려고 남겼다', 0.4, 1.35, MISSILE),
+  ],
+};
+
+const cannon: Shot = {
+  kind: 'shot', id: 'cannon', name: '어깨 포', when: '버티고 서서 큰 포를 한 발 쏠 때', loud: -15, power: 1,
+  takes: [
+    original('broadside', '함포', '군함의 대포. 크고 넓게 퍼진다', 0.77, CANNON),
+    original('mortar', '박격포', '짧고 낮게 쾅 터진다', 0.42, CANNON),
+    original('beam', '로봇 에너지포', '로봇이 쏘는 에너지 무기. 낮게 터지고 길게 끌린다', 0.55, CANNON),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 느리게 튼 것. 비교하려고 남겼다', 1.2, 0.62, CANNON),
+  ],
+};
+
+const ping: Shot = {
+  kind: 'shot', id: 'ping', name: '포탄이 맞을 때', when: '쏜 것이 장갑에 맞을 때. 베기보다 작게 자주 난다', loud: -27.5, power: 1,
+  takes: [
+    original('robot', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음을 짧게 끊은 것', 0.14, PING),
+    original('debris', '튀는 파편', '낮고 짧게 툭 박힌다', 0.16, PING),
+    original('steel', '날 선 쇠', '쇠가 날카롭게 부딪는다. 가장 높다', 0.23, PING),
+    borrow('drop_chain', '겹친 녹음', '쇠사슬을 빠르게 튼 것. 비교하려고 남겼다', 0.38, 2.1, PING),
+  ],
+};
+
+const blast: Shot = {
+  kind: 'shot', id: 'blast', name: '폭발', when: '유도탄과 포탄이 터질 때. 클수록 크게 난다', loud: -19.5, power: 1,
+  takes: [
+    original('drone', '전투 드론', '낮고 묵직하게 터진다', 0.35, BLAST),
+    original('mortar', '박격포탄', '짧고 단단하게 터진다', 0.25, BLAST),
+    original('urban', '시가지 폭발', '한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.28, BLAST),
+    borrow('drop_crash', '겹친 녹음', '떨어지는 장갑을 느리게 튼 것. 비교하려고 남겼다', 0.8, 0.7, BLAST),
+  ],
+};
+
+const load: Shot = {
+  kind: 'shot', id: 'load', name: '장전', when: '무기를 다시 쓸 수 있게 될 때와, 어깨 포를 내려 겨눌 때', loud: -29, power: 0.6,
+  takes: [
+    original('gadget', '돌아가는 장전기', '철컥 돌아가 물린다', 0.47, LOAD),
+    original('gears', '톱니 사슬', '사슬이 감기며 철컥 선다', 0.22, LOAD),
+    original('bolt', '노리쇠', '쇠가 두 번 짧게 걸린다. 가장 짧다', 0.24, LOAD),
+    borrow('mount_latch', '겹친 녹음', '걸리는 잠금쇠를 빠르게 튼 것. 비교하려고 남겼다', 0.38, 1.5, LOAD),
+  ],
+};
+
+const empty: Shot = {
+  kind: 'shot', id: 'empty', name: '쓸 수 없음', when: '장전하는 중에 누르거나 추진 에너지가 바닥났을 때', loud: -31, power: 1,
+  takes: [
+    original('glitch', '끊기는 신호', '전자음이 지직 끊긴다', 0.14, EMPTY),
+    original('casing', '빈 탄피', '빈 쇠붙이가 딸깍 부딪는다', 0.15, EMPTY),
+    original('panel', '낮은 경고', '조작판이 짧게 되튕긴다', 0.22, EMPTY),
+    borrow('mount_latch', '겹친 녹음', '걸리는 잠금쇠를 아주 빠르게 튼 것. 비교하려고 남겼다', 0.27, 2.3, EMPTY),
+  ],
+};
+
+const rush: Shot = {
+  kind: 'shot', id: 'rush', name: '돌격 분사', when: 'Shift를 누르고 있어 적에게 날아들 때', loud: -17, power: 1,
+  takes: [
+    original('boom', '제트 폭음', '전투 비행체가 음속을 넘는 소리. 회피 분사보다 길게 남는다', 0.36, RUSH),
+    original('flyby', '스쳐 가는 함선', '거대한 것이 낮게 울리며 지나간다. 가장 낮다', 0.69, RUSH),
+    original('surge', '몰아치는 충격', '바람이 몰렸다가 쿵 터진다', 0.5, RUSH),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 느리게 튼 것. 비교하려고 남겼다', 0.98, 0.75, RUSH),
+  ],
+};
+
+const leap: Shot = {
+  kind: 'shot', id: 'leap', name: '떠오르기', when: '땅을 박차고 오를 때', loud: -23.5, power: 1,
+  takes: [
+    original('steam', '압축 공기', '데몰리셔의 공기 소리. 치익 뿜고 잦아든다', 0.15, LEAP),
+    original('burst', '터지는 물기둥', '물이 낮게 터져 오른다', 0.24, LEAP),
+    original('cannon', '공기 대포', '진짜 공기 대포를 쏜 녹음. 짧게 퉁 친다', 1.04, LEAP),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 조금 빠르게 튼 것. 비교하려고 남겼다', 0.52, 1.2, LEAP),
+  ],
+};
+
+const land: Shot = {
+  kind: 'shot', id: 'land', name: '내려앉기', when: '공중에서 땅으로 떨어져 설 때. 빠르게 떨어질수록 크다', loud: -20, power: 1,
+  takes: [
+    original('cannonball', '떨어지는 포탄', '무거운 쇳덩이가 땅에 박힌다. 가장 낮다', 0.61, LAND),
+    original('robot', '거대 로봇', '바닥이 낮게 울리는 발소리', 0.29, LAND),
+    original('debris', '묵직한 충돌', '낮고 짧게 쿵 부딪고 조각이 떨어진다', 0.38, LAND),
+    borrow('step_plate', '겹친 녹음', '발소리를 느리게 튼 것. 비교하려고 남겼다', 0.7, 0.8, LAND),
+  ],
+};
+
+const alert: Shot = {
+  kind: 'shot', id: 'alert', name: '유도탄 경고', when: '적의 유도탄이 여명을 물었을 때', loud: -27, power: 1,
+  takes: [
+    original('beeps', '짧은 경보', '삑삑삑 세 번 운다', 0.37, ALERT),
+    original('panel', '조작판 신호', '조작판이 세 번 짧게 튄다. 가장 조용하다', 0.27, ALERT),
+    original('ratchet', '쇠 경보', '쇠 톱니가 드르르 떤다. 전자음이 아니다', 0.28, ALERT),
+    borrow('mount_wrench', '겹친 녹음', '임팩트 렌치를 빠르게 튼 것. 비교하려고 남겼다', 0.32, 1.8, ALERT),
+  ],
+};
+
+const repair: Shot = {
+  kind: 'shot', id: 'repair', name: '수리', when: 'R로 내구를 되돌릴 때', loud: -23, power: 1,
+  takes: [
+    original('gadget', '맞물리는 장치', '장치가 끼워지고 힘이 도는 소리', 0.29, REPAIR),
+    original('confirm', '승인 신호', '맑은 전자음이 차례로 켜진다', 0.5, REPAIR),
+    original('beacon', '낮은 신호기', '낮게 한 번 울리고 사그라든다', 0.24, REPAIR),
+    borrow('mount_press', '겹친 녹음', '공기 압착음을 빠르게 튼 것. 비교하려고 남겼다', 0.62, 1.25, REPAIR),
+  ],
+};
+
+export const SHOTS = { swing, hit, ready, flash, tear, step, dash, skid, evade, hurt, tell, slam, collapse, explode, drop, mount, gun, missile, cannon, ping, blast, load, empty, rush, leap, land, alert, repair } as const satisfies Record<ShotId, Shot>;

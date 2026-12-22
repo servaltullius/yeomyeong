@@ -1,5 +1,6 @@
 // 잔광의 동작. 줄 끊긴 인형처럼 늘어져 떠다니다가, 벨 때만 줄이 당겨진 듯 튄다.
 import { type AfterMove, type FoeAttack } from './foeMotions';
+import type { RoundSpec } from '../game/rounds';
 import { Clip, STAND, type KeyFrame, type Pose } from './pose';
 
 /** 떠 있는 모습. 고개가 꺾였고 칼끝이 땅에 닿을 듯 늘어진다. */
@@ -64,7 +65,29 @@ const slump: Partial<Pose> = {
   lx: 1.8, lz: 2.8, lw: 8, rx: -1.8, rz: -2.6, rw: -12, ...PLANT, rp: 34, wo: 0, bo: 0,
 };
 
+/** 칼이 날려 보낸 초승달. 누운 것은 뛰어넘고, 선 것은 옆으로 비킨다. */
+const FLAT: RoundSpec = { kind: 'crescent', speed: 118, life: 1.5, damage: 15, impact: 34, girth: 6.5, tall: 1.1 };
+const UPRIGHT: RoundSpec = { kind: 'crescent', speed: 138, life: 1.4, damage: 19, impact: 44, girth: 1.0, tall: 8 };
+const EDGE = [{ bone: 'chest', at: [0, 1.2, 5.5] }] as const;
+
 export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
+  /** 멀리서 칼을 휘둘러 초승달을 잇달아 날린다. */
+  crescent: {
+    clip: new Clip('after-crescent', [
+      ...slashAt(0.7, 'R', 0.9),
+      ...slashAt(1.22, 'L', 0.5),
+      ...slashAt(1.95, 'R', 0.7),
+      home(3.0),
+    ], 0.04, GLIDE),
+    blows: [],
+    aim: [0, 1.95],
+    tell: 0.34,
+    volleys: [
+      { at: 0.72, round: FLAT, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.35 },
+      { at: 1.24, round: FLAT, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.7 },
+      { at: 1.97, round: UPRIGHT, count: 1, gap: 0, from: EDGE, spread: 0, lead: 1 },
+    ],
+  },
   /** 이연참. 갔다가 되돌아온다. */
   twin: {
     clip: new Clip('after-twin', [

@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Main, type Slot, type Stat } from '../parts/catalog';
 import { choices, met, shelved, type Stock } from '../parts/hangar';
 import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
+import { gear } from './arms';
 import { FOES, type FoeKind, type Tune } from './tune';
 
 export interface BayHost {
@@ -248,7 +249,7 @@ export class Bay {
       const on = p === worn;
       const notes = p.bonuses.map((b) => `${BONUS[b.stat].name} ${signed(b.value)}%`);
       const kind = p.level === 0 ? '처음부터 단 부품' : `${LINE[p.line].name} ${GRADE[p.grade].name} · 위험 ${p.level}`;
-      const row = this.row(`${title(p)}<span class="n">${whole(power(p))}${on ? '' : delta(power(worn), power(p))}</span><small>${on ? '<strong>장착 중</strong> · ' : ''}${kind}</small>${p.grade === 'proto' ? `<small class="g-proto">${TRAIT[SLOT[slot].trait].name}: ${TRAIT[SLOT[slot].trait].what}</small>` : ''}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, () => this.put(p));
+      const row = this.row(`${title(p)}<span class="n">${whole(power(p))}${on ? '' : delta(power(worn), power(p))}</span><small>${on ? '<strong>장착 중</strong> · ' : ''}${kind}</small><small class="gear">${gear(slot, p.line)}</small>${p.grade === 'proto' ? `<small class="g-proto">${TRAIT[SLOT[slot].trait].name}: ${TRAIT[SLOT[slot].trait].what}</small>` : ''}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, () => this.put(p));
       row.classList.toggle('on', on);
       row.setAttribute('aria-current', String(on));
       row.addEventListener('focus', () => this.try(p));

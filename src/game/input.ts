@@ -1,13 +1,16 @@
 import type { Intent } from './battle';
 
+type Tap = 'dash' | 'rise' | 'blade' | 'fire' | 'pod' | 'cannon' | 'mend';
+const KEYS: Readonly<Record<string, Tap>> = { Space: 'rise', ShiftLeft: 'dash', ShiftRight: 'dash', KeyJ: 'fire', KeyK: 'blade', KeyQ: 'pod', KeyE: 'cannon', KeyR: 'mend' };
+const BUTTONS: Readonly<Record<number, Tap>> = { 0: 'fire', 2: 'blade' };
+
 /** 자판과 마우스. 마우스는 화면을 누르면 게임이 붙잡는다. */
 export class Input {
   private readonly keys = new Set<string>();
-  private slash = false;
-  private dash = false;
-  private charge = false;
-  /** 한 프레임 안에 눌렀다 뗀 모아 베기도 한 번은 전한다. */
-  private chargeTap = false;
+  /** 눌린 순간의 입력. 읽으면 지워진다. 한 프레임 안에 눌렀다 떼도 한 번은 전한다. */
+  private readonly taps = new Set<Tap>();
+  /** 누르고 있는 마우스 단추. */
+  private readonly buttons = new Set<number>();
   /** 이번 프레임에 움직인 거리(라디안). */
   lookX = 0;
   lookY = 0;
@@ -25,13 +28,10 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      if (e.code === 'Space') {
-        this.dash = true;
-        // 단추에 초점이 있으면 스페이스로 누를 수 있어야 한다
-        if (!(e.target instanceof HTMLButtonElement)) e.preventDefault();
-      }
-      if (e.code === 'KeyJ') this.slash = true;
-      if (e.code === 'KeyK') this.chargeTap = true;
+      const tap = KEYS[e.code];
+      if (tap) this.taps.add(tap);
+      // 단추에 초점이 있으면 스페이스로 누를 수 있어야 한다
+      if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
       if (e.code === 'KeyR') this.restart = true;
       // 붙잡은 동안의 Esc는 브라우저가 가져가고 pointerlockchange로 온다
       if (e.code === 'Escape') this.letGo();
@@ -43,12 +43,11 @@ export class Input {
       if (!playing()) return;
       // 방금 Esc로 풀었으면 브라우저가 잠시 붙잡기를 거절하므로, 싸우다 누를 때 다시 청한다
       if (!this.captured) void this.capture();
-      if (e.button === 0) this.slash = true;
-      if (e.button === 2) this.charge = this.chargeTap = true;
+      this.buttons.add(e.button);
+      const tap = BUTTONS[e.button];
+      if (tap) this.taps.add(tap);
     });
-    window.addEventListener('mouseup', (e) => {
-      if (e.button === 2) this.charge = false;
-    });
+    window.addEventListener('mouseup', (e) => this.buttons.delete(e.button));
     window.addEventListener('mousemove', (e) => {
       if (!this.captured && e.buttons === 0) return;
       this.lookX += e.movementX * 0.0024;
@@ -81,13 +80,11 @@ export class Input {
     this.drop();
   }
 
-  /** 베기, 모으기, 회피만 내려놓는다. 누르고 있는 이동은 그대로 둔다. */
+  /** 싸우는 손만 내려놓는다. 누르고 있는 이동은 그대로 둔다. */
   drop(): void {
-    this.keys.delete('KeyK');
-    this.charge = false;
-    this.chargeTap = false;
-    this.slash = false;
-    this.dash = false;
+    for (const code of Object.keys(KEYS)) this.keys.delete(code);
+    this.buttons.clear();
+    this.taps.clear();
   }
 
   /** yaw는 카메라가 보는 방향. 눌린 순간의 입력은 읽으면 지워진다. */
@@ -101,14 +98,17 @@ export class Input {
     const out: Intent = {
       mx: (s * z - c * x) / n,
       mz: (c * z + s * x) / n,
-      dash: this.dash,
-      boost: k.has('ShiftLeft') || k.has('ShiftRight'),
-      slash: this.slash,
-      charge: this.charge || this.chargeTap || k.has('KeyK'),
+      dash: this.taps.has('dash'),
+      assault: k.has('ShiftLeft') || k.has('ShiftRight'),
+      rise: this.taps.has('rise') || k.has('Space'),
+      slash: this.taps.has('blade'),
+      charge: this.taps.has('blade') || this.buttons.has(2) || k.has('KeyK'),
+      fire: this.taps.has('fire') || this.buttons.has(0) || k.has('KeyJ'),
+      pod: this.taps.has('pod'),
+      cannon: this.taps.has('cannon'),
+      mend: this.taps.has('mend'),
     };
-    this.chargeTap = false;
-    this.dash = false;
-    this.slash = false;
+    this.taps.clear();
     return out;
   }
 

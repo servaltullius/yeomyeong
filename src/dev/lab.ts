@@ -1,8 +1,6 @@
-import type { Intent } from '../game/battle';
+import { IDLE, type Intent } from '../game/battle';
 import type { Game } from '../game/game';
 import { reader } from '../game/pilots';
-
-const IDLE: Intent = { mx: 0, mz: 0, dash: false, boost: false, slash: false, charge: false };
 
 /** 확인용 도구. 시간을 손으로 흘리고, 연속 장면을 한 장으로 모은다. 게임에는 실리지 않는다. */
 export class Lab {

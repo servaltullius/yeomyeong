@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp, DEG, follow, lerp, smooth, wrapAngle } from '../core/math';
 import { blendPose, copyPose, STAND, type Clip, type Pose, type Rig } from './pose';
-import { SIDES, type Body, type Side } from './skeleton';
+import type { Vec3 } from '../geo/solid';
+import { SIDES, type Body, type BoneName, type Side } from './skeleton';
 
 interface Foot {
   x: number; y: number; z: number; yaw: number; pitch: number;
@@ -19,12 +20,19 @@ export interface FootEvent {
 }
 
 const UP = new Vector3(0, 1, 0);
+const ACROSS = new Vector3(1, 0, 0);
+/** 몸을 기울이는 축의 높이. */
+const WAIST = 9;
 
 /** 세계 안에 선 기체 하나. 자세를 고르고, 발을 땅에 심고, 뼈대에 입힌다. */
 export class Actor {
   readonly position = new Vector3();
   readonly velocity = new Vector3();
   yaw = 0;
+  /** 고개를 숙인 각도(라디안). 떠서 위나 아래의 상대에게 몸을 겨눌 때만 쓴다. */
+  pitch = 0;
+  /** 땅에서 떨어져 있나. 그동안에는 발을 땅에 심지 않는다. */
+  flying = false;
   readonly pose: Pose = { ...STAND };
   readonly target: Pose = { ...STAND };
   /** 동작이 없을 때 목표 자세를 따라가는 빠르기. */
@@ -41,7 +49,11 @@ export class Actor {
   private readonly feet: Record<Side, Foot>;
   private lastSide: Side = 'R';
   private bob = 0;
+  /** 땅에서 떨어진 정도와, 땅을 딛던 다리가 늘어진 정도(0~1). */
+  private lift = 0;
+  private dangle = 0;
   private readonly turn = new Quaternion();
+  private readonly back = new Quaternion();
 
   constructor(readonly body: Body, readonly rig: Rig) {
     const foot = (): Foot => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stepping: false, t: 0, duration: 0.3, height: 1, fx: 0, fz: 0, fyaw: 0 });
@@ -50,8 +62,11 @@ export class Actor {
 
   place(x: number, z: number, yaw: number): void {
     this.position.set(x, 0, z);
+    this.pitch = this.lift = this.dangle = this.bob = 0;
+    this.flying = false;
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
+    this.aim();
     for (const side of SIDES) this.plant(side);
   }
 
@@ -68,13 +83,42 @@ export class Actor {
   /** 무기 길이 방향으로 y만큼 떨어진 점의 세계 좌표. */
   weaponPoint(y: number, out: Vector3): Vector3 {
     const w = this.rig.weapon;
-    return out.set(0, y, 0).applyQuaternion(w.quaternion).add(w.position).applyQuaternion(this.turn.setFromAxisAngle(UP, this.yaw)).add(this.position);
+    return this.place3(out.set(0, y, 0).applyQuaternion(w.quaternion).add(w.position));
   }
 
   /** 가슴 한가운데의 세계 좌표. */
   heart(out: Vector3): Vector3 {
     const chest = this.rig.joint('chest');
-    return out.set(0, 1.4, 0).applyQuaternion(chest.q).add(chest.p).applyQuaternion(this.turn.setFromAxisAngle(UP, this.yaw)).add(this.position);
+    return this.place3(out.set(0, 1.4, 0).applyQuaternion(chest.q).add(chest.p));
+  }
+
+  /** 뼈에 붙은 점의 세계 좌표. */
+  spot(bone: BoneName, at: Vec3, out: Vector3): Vector3 {
+    const f = this.rig.joint(bone);
+    return this.place3(out.set(...at).applyQuaternion(f.q).add(f.p));
+  }
+
+  /** 세계의 방향을 기체 기준으로. */
+  inward(dir: Vector3): Vector3 {
+    return dir.applyQuaternion(this.back.copy(this.turn).invert());
+  }
+
+  /** 기체 기준 방향을 세계로. */
+  outward(dir: Vector3): Vector3 {
+    return dir.applyQuaternion(this.turn);
+  }
+
+  /** 기체 기준 점을 세계 좌표로. */
+  private place3(p: Vector3): Vector3 {
+    p.y -= WAIST;
+    p.applyQuaternion(this.turn).add(this.position);
+    p.y += WAIST;
+    return p;
+  }
+
+  /** 지금 보는 쪽과 기운 각도로 몸을 돌린다. */
+  private aim(): void {
+    this.turn.setFromAxisAngle(UP, this.yaw).multiply(this.back.setFromAxisAngle(ACROSS, this.pitch * this.lift));
   }
 
   /** 기체 기준 자리를 세계 좌표로. */
@@ -111,9 +155,12 @@ export class Actor {
     } else {
       blendPose(this.pose, this.target, follow(this.settle, dt), this.pose);
     }
+    this.lift = lerp(this.lift, this.flying ? 1 : 0, follow(this.flying ? 11 : 16, dt));
+    this.dangle = lerp(this.dangle, this.flying && this.clip ? 1 : 0, follow(9, dt));
+    this.aim();
     this.walk(dt);
     const p = copyPose(this.pose, this.solved);
-    const air = this.pose.air;
+    const air = Math.max(this.pose.air, this.lift);
     for (const side of SIDES) {
       const f = this.feet[side];
       const [x, z] = this.toLocal(f.x, f.z);
@@ -124,13 +171,17 @@ export class Actor {
         p.rx = lerp(x, p.rx, air); p.rz = lerp(z, p.rz, air); p.ry = lerp(f.y, p.ry, air); p.rw = lerp(yaw, p.rw, air); p.rp = lerp(f.pitch, p.rp, air);
       }
     }
+    // 땅을 딛고 하는 동작을 떠서 하면, 다리가 뒤로 늘어진다
+    const hang = this.dangle;
+    p.lx *= 1 - 0.25 * hang; p.lz = lerp(p.lz, p.lz * 0.5 - 1.0, hang); p.ly = lerp(p.ly, Math.max(p.ly, 0) + 0.7, hang); p.lp = lerp(p.lp, 26, hang);
+    p.rx *= 1 - 0.25 * hang; p.rz = lerp(p.rz, p.rz * 0.5 - 2.6, hang); p.ry = lerp(p.ry, Math.max(p.ry, 0) + 1.7, hang); p.rp = lerp(p.rp, 38, hang);
     // 디딜 때 몸이 내려앉고, 두 발의 한가운데로 무게가 실린다
     this.bob = lerp(this.bob, 0, follow(9, dt));
     const spread = clamp(Math.hypot(p.lx - p.rx, p.lz - p.rz) - 4, 0, 6);
     p.py += (this.bob - spread * 0.16) * (1 - air);
     p.px += ((p.lx + p.rx) / 2) * 0.35 * (1 - air);
-    this.body.group.position.copy(this.position);
-    this.body.group.rotation.y = this.yaw;
+    this.body.group.quaternion.copy(this.turn);
+    this.place3(this.body.group.position.set(0, 0, 0));
     const c = Math.cos(this.yaw);
     const s = Math.sin(this.yaw);
     const v = this.velocity;
@@ -138,7 +189,7 @@ export class Actor {
   }
 
   private walk(dt: number): void {
-    if (this.pose.air > 0.5) {
+    if (this.flying || this.pose.air > 0.5) {
       for (const side of SIDES) this.plant(side);
       return;
     }

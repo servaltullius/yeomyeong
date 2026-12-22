@@ -1,12 +1,14 @@
+import { STOCK_KIT, type Kit } from './arms';
+
 /** 부품이 싸움에 더하는 특별한 규칙. */
 export type Trait =
   /** 내리찍기가 한 박자 뒤 한 번 더 벤다. */
   | 'echo'
   /** 내리찍기의 울림이 균형을 더 깎는다. */
   | 'quake'
-  /** 한 판에 한 번, 쓰러질 공격을 버틴다. */
+  /** 한 판에 한 번, 쓰러질 공격을 맞고도 잠시 버틴다. */
   | 'stand'
-  /** 분사하며 달려든 첫 베기가 세진다. */
+  /** 돌격 분사로 달려들어 벤 첫 칼이 세진다. */
   | 'ram'
   /** 회피를 곧바로 한 번 더 쓴다. */
   | 'twice'
@@ -40,6 +42,8 @@ export interface Tune {
   /** 균형이 무너진 적에게 주는 피해. */
   punish: number;
   traits: ReadonlySet<Trait>;
+  /** 자리마다 어느 계열의 무기를 실었나. */
+  kit: Kit;
 }
 
 /** 맞서는 상대. mute는 묵언, after는 잔광이다. */
@@ -55,5 +59,5 @@ export interface Threat {
   tempo: number;
 }
 
-export const PLAIN: Tune = { attack: 1, crush: 1, armor: 1, hull: 1, output: 1, charge: 1, cool: 1, boost: 1, haste: 1, punish: 1, traits: new Set() };
+export const PLAIN: Tune = { attack: 1, crush: 1, armor: 1, hull: 1, output: 1, charge: 1, cool: 1, boost: 1, haste: 1, punish: 1, traits: new Set(), kit: STOCK_KIT };
 export const FIRST: Threat = { hull: 1, damage: 1, guard: 1, tempo: 1 };

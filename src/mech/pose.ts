@@ -138,17 +138,30 @@ export class Rig {
   readonly weapon = new Object3D();
   private readonly frames = new Map<BoneName, Frame>();
   private readonly springs = {
-    wingX: new Spring(70, 7), wingZ: new Spring(70, 7), hitX: new Spring(120, 11), hitZ: new Spring(120, 11), hitY: new Spring(110, 11), drop: new Spring(150, 14), shoulder: new Spring(160, 12), swayX: new Spring(85, 9), swayZ: new Spring(85, 9),
+    wingX: new Spring(70, 7), wingZ: new Spring(70, 7), hitX: new Spring(120, 11), hitZ: new Spring(120, 11), hitY: new Spring(110, 11), drop: new Spring(150, 14), shoulder: new Spring(160, 12), recoil: new Spring(420, 26), swayX: new Spring(85, 9), swayZ: new Spring(85, 9),
   };
   private readonly lastHips = new Vector3();
   private readonly lastVel = new Vector3();
   private readonly tmp = { m: new Matrix4(), q: new Quaternion(), a: new Vector3(), b: new Vector3(), c: new Vector3(), d: new Vector3() };
   private readonly q0 = new Quaternion();
+  private kick = 0;
   private warm = false;
+  /** 왼팔이 겨누는 곳(기체 기준 방향)과 겨눈 정도(0~1). 쏠 때마다 팔이 한 번 튄다. */
+  readonly sight = { dir: new Vector3(0, 0, 1), on: 0 };
+  /** 고개를 드는 각도(도). 위나 아래의 상대를 본다. */
+  gaze = 0;
 
   constructor(readonly body: Body, private readonly spec: RigSpec) {
     body.group.add(this.weapon);
     for (const name of Object.keys(body.bones) as BoneName[]) this.frames.set(name, { p: new Vector3(), q: new Quaternion() });
+  }
+
+  /** 흔들리던 것과 겨누던 것을 모두 가라앉힌다. */
+  reset(): void {
+    for (const spring of Object.values(this.springs)) spring.reset();
+    this.kick = this.gaze = this.sight.on = 0;
+    this.sight.dir.set(0, 0, 1);
+    this.warm = false;
   }
 
   /** 맞은 충격. 앞뒤, 좌우, 비틀림을 도 단위 속도로 준다. */
@@ -158,6 +171,38 @@ export class Rig {
     this.springs.hitZ.kick(z);
     this.springs.drop.kick(-drop);
     this.springs.shoulder.kick(Math.abs(x) + Math.abs(z));
+  }
+
+  /** 팔에 단 포의 반동. */
+  recoil(power: number): void {
+    this.springs.recoil.kick(power);
+    this.springs.hitY.kick(power * 0.35);
+    this.springs.hitX.kick(-power * 0.18);
+  }
+
+  /** 왼팔을 겨누는 쪽으로 뻗는다. 위팔은 조금 내리고 아래팔이 곧게 가리킨다. */
+  private point(chest: Frame, shoulder: Vector3, la: number, lb: number): void {
+    const { on } = this.sight;
+    const d = this.sight.dir.clone().normalize();
+    d.y += this.kick * DEG;
+    d.normalize();
+    const out = new Vector3(1, 0, 0).applyQuaternion(chest.q);
+    const across = (dir: Vector3): Quaternion => {
+      const y = dir.clone().negate();
+      const x = out.clone().addScaledVector(y, -out.dot(y)).normalize();
+      this.tmp.m.makeBasis(x, y, new Vector3().crossVectors(x, y));
+      return new Quaternion().setFromRotationMatrix(this.tmp.m);
+    };
+    const upper = d.clone().multiplyScalar(0.62).add(new Vector3(0, -0.72, 0).applyQuaternion(chest.q)).addScaledVector(out, 0.3).normalize();
+    const arm = this.frame('armL');
+    const fore = this.frame('foreL');
+    const hand = this.frame('handL');
+    arm.q.slerp(across(upper), on);
+    arm.p.copy(shoulder);
+    fore.p.copy(new Vector3(0, -la, 0).applyQuaternion(arm.q)).add(shoulder);
+    fore.q.slerp(across(d), on);
+    hand.p.copy(new Vector3(0, -lb, 0).applyQuaternion(fore.q)).add(fore.p);
+    hand.q.slerp(fore.q, on);
   }
 
   /** 마지막으로 잡은 뼈의 자리(기체 기준). */
@@ -215,6 +260,7 @@ export class Rig {
   /** 관성으로 흔들리는 부위까지 포함해 자세를 기체에 입힌다. */
   apply(pose: Pose, dt: number, worldVelocity: Vector3): void {
     const { body, springs, q0 } = this;
+    this.kick = springs.recoil.step(0, dt);
     const dims = body.proportions;
     const ql = new Quaternion();
     const hit = {
@@ -224,6 +270,8 @@ export class Rig {
     const hipsOffset = new Vector3(pose.px, pose.py + hit.d, pose.pz);
     const hips = this.fk('hips', 'root', eulerQ(pose.hx + hit.x * 0.25, pose.hy + hit.y * 0.3, pose.hz + hit.z * 0.25, ql), hipsOffset);
     // 속도 변화가 상체와 등과 날개에 남긴 관성. 다리가 먼저 가고 상체는 한 박자 늦게 따라온다
+    // 첫 걸음에는 견줄 앞자리가 없다
+    if (!this.warm) this.lastHips.copy(hips.p);
     const vel = worldVelocity.clone().addScaledVector(hips.p.clone().sub(this.lastHips), dt > 0 ? 1 / dt : 0);
     const acc = this.warm && dt > 0 ? vel.clone().sub(this.lastVel).divideScalar(dt) : new Vector3();
     this.lastHips.copy(hips.p);
@@ -235,7 +283,7 @@ export class Rig {
     const sz = clamp(springs.swayZ.step(0, dt), -13, 13);
     this.fk('waist', 'hips', eulerQ(pose.wx + hit.x * 0.35 + sx * 0.5, pose.wy + hit.y * 0.35, pose.wz + hit.z * 0.35 + sz * 0.5, ql));
     const chest = this.fk('chest', 'waist', eulerQ(pose.cx + hit.x * 0.4 + sx * 0.5, pose.cy + hit.y * 0.4, pose.cz + hit.z * 0.4 + sz * 0.5, ql));
-    this.fk('head', 'chest', eulerQ(pose.nx - hit.x * 0.5 - sx * 0.7, pose.ny - hit.y * 0.3, pose.nz - hit.z * 0.4 - sz * 0.7, ql));
+    this.fk('head', 'chest', eulerQ(pose.nx - this.gaze - hit.x * 0.5 - sx * 0.7, pose.ny - hit.y * 0.3, pose.nz - hit.z * 0.4 - sz * 0.7, ql));
     this.fk('pack', 'chest', ql.identity());
     springs.wingX.kick(clamp(acc.z * 0.12 + acc.y * 0.1, -14, 14));
     springs.wingZ.kick(clamp(acc.x * 0.1, -10, 10));
@@ -259,6 +307,7 @@ export class Rig {
     this.weapon.quaternion.setFromRotationMatrix(this.tmp.m);
 
     for (const side of SIDES) this.solveArm(side, pose, chest, grip, dir);
+    if (this.sight.on > 0.01) this.point(chest, body.rest.armL.clone().applyQuaternion(chest.q).add(chest.p), dims.upperArm, dims.foreArm);
     for (const side of SIDES) this.solveLeg(side, pose, hips, dims.thigh, dims.shin);
 
     const lift = springs.shoulder.step(0, dt) * 0.12;

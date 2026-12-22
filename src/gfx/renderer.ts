@@ -6,6 +6,9 @@ import { Sky } from './sky';
 import { buildStage } from './stage';
 import { installFog, SUN_COLOR, SUN_DIR } from './world';
 
+/** 그림자가 덮는 폭의 절반. 두 기체가 멀어지면 칸을 띄워 넓힌다. */
+const SHADOW = { least: 42, step: 16, most: 90 };
+
 /** 무대, 빛, 카메라, 후처리를 한데 묶는다. */
 export class View {
   readonly renderer: WebGLRenderer;
@@ -18,6 +21,7 @@ export class View {
   readonly sun = new DirectionalLight(SUN_COLOR, 11);
   private readonly sky: Sky;
   private readonly stage: ArmorUniforms;
+  private span = 0;
   private width = 0;
   private height = 0;
 
@@ -33,7 +37,7 @@ export class View {
     this.sky = new Sky(this.renderer);
     this.scene.environment = this.sky.environment;
     this.scene.environmentIntensity = 1.15;
-    this.scene.fog = new FogExp2(0x334455, 0.0037);
+    this.scene.fog = new FogExp2(0x334455, 0.0029);
     this.scene.add(this.sky.mesh);
     this.ground = new Ground();
     this.scene.add(this.ground.mesh);
@@ -44,13 +48,8 @@ export class View {
     const { sun } = this;
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
-    const cam = sun.shadow.camera;
-    cam.left = -42;
-    cam.right = 42;
-    cam.top = 34;
-    cam.bottom = -34;
-    cam.near = 1;
-    cam.far = 220;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 330;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.05;
     sun.shadow.radius = 2.2;
@@ -61,13 +60,22 @@ export class View {
     this.focus(0, 0);
   }
 
-  /** 그림자가 또렷할 자리를 옮긴다. */
-  focus(x: number, z: number): void {
-    const snap = 84 / 4096;
+  /** 그림자가 또렷할 자리를 옮긴다. span은 담아야 할 폭의 절반. 칸을 띄워 바꿔서 그림자 가장자리가 끓지 않게 한다. */
+  focus(x: number, z: number, span = SHADOW.least): void {
+    if (span > this.span || span < this.span - SHADOW.step * 1.4) {
+      this.span = Math.min(SHADOW.least + Math.ceil(Math.max(span - SHADOW.least, 0) / SHADOW.step) * SHADOW.step, SHADOW.most);
+      const cam = this.sun.shadow.camera;
+      cam.left = -this.span;
+      cam.right = this.span;
+      cam.top = this.span * 0.81;
+      cam.bottom = -this.span * 0.81;
+      cam.updateProjectionMatrix();
+    }
+    const snap = (this.span * 2) / 4096;
     const fx = Math.round(x / snap) * snap;
     const fz = Math.round(z / snap) * snap;
     this.sun.target.position.set(fx, 8, fz);
-    this.sun.position.copy(SUN_DIR).multiplyScalar(110).add(this.sun.target.position);
+    this.sun.position.copy(SUN_DIR).multiplyScalar(170).add(this.sun.target.position);
   }
 
   resize(): void {

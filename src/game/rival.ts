@@ -7,6 +7,7 @@ import { Trail } from '../fx/trail';
 import type { Paint } from '../geo/solid';
 import { armorMaterial, type ArmorOptions } from '../gfx/armor';
 import { Actor } from '../mech/actor';
+import { Armory } from '../mech/armory';
 import { AFTER_BODY, AFTER_RIG, afterParts, afterSword } from '../mech/after';
 import { FOE_BODY, FOE_RIG, foeMaul, foeParts, MAUL } from '../mech/foe';
 import { BLADE } from '../mech/hero';
@@ -34,6 +35,8 @@ interface Look {
   flame: Rgb;
   /** 분사가 몸과 바닥을 물들이는 빛. idle은 분사하지 않을 때의 세기다. */
   light: { color: number; idle: number; full: number };
+  /** 쏜 것과 파동의 빛. */
+  shot: Rgb;
   /** 때리기 전에 번쩍이는 눈빛. */
   eye: Rgb;
   /** 연기가 새는 곳과 짙기. */
@@ -66,6 +69,7 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
     trail: { color: [4.6, 0.95, 0.16], from: 5.5, to: MAUL.tip, life: 0.3 },
     flame: [1.9, 0.5, 0.1],
     light: { color: 0xff7a30, idle: 0, full: 520 },
+    shot: [21, 7.6, 1.9],
     eye: [15, 1.6, 0.5],
     vents: { at: [['wingL', 0.35, 4.6, -0.5], ['wingR', -0.35, 4.6, -0.5]], alpha: 0.3 },
     embers: null,
@@ -87,6 +91,7 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
     trail: { color: [5.4, 0.8, 2.3], from: BLADE.base + 1.2, to: BLADE.tip, life: 0.36 },
     flame: [1.7, 0.28, 0.75],
     light: { color: 0xff4c92, idle: 70, full: 430 },
+    shot: [19, 3.2, 9.6],
     eye: [15, 2.2, 6.5],
     vents: { at: [['wingL', 0.6, 4.9, -0.1], ['chest', 0.95, 2.2, 0.9]], alpha: 0.16 },
     embers: [7, 1.1, 3.2],
@@ -103,6 +108,8 @@ export class Rival {
   readonly actor: Actor;
   readonly armor: ReturnType<typeof armorMaterial>;
   readonly struts: Struts;
+  /** 팔과 어깨에 실은 무기. */
+  readonly arms: Armory;
   readonly jets: Flames<Jet>;
   readonly trail: Trail;
   readonly debris: Debris;
@@ -120,6 +127,7 @@ export class Rival {
     weapon.castShadow = true;
     weapon.receiveShadow = true;
     rig.weapon.add(weapon);
+    this.arms = new Armory(this.body, material, kind);
     this.actor = new Actor(this.body, rig);
     this.struts = new Struts(rig, mirrored(look.struts.list), material, ...look.struts.paints);
     this.body.group.add(this.struts.group);
@@ -127,7 +135,7 @@ export class Rival {
     look.jets(this.jets, this.body, rig);
     this.trail = new Trail(shared, new Color(...look.trail.color), look.trail.life);
     this.debris = new Debris(scene, material, look.chips);
-    this.ghosts = look.ghost ? new Ghosts(shared, [...this.body.meshes, weapon], new Color(...look.ghost)) : null;
+    this.ghosts = look.ghost ? new Ghosts(shared, [...this.body.meshes, weapon, ...this.arms.meshes], new Color(...look.ghost)) : null;
     scene.add(this.body.group);
     fx.add(this.trail.mesh, ...this.jets.meshes);
     if (this.ghosts) fx.add(this.ghosts.group);
@@ -154,5 +162,6 @@ export class Rival {
     this.burst = 0;
     for (const bone of Object.values(this.body.bones)) bone.visible = true;
     for (const mesh of this.body.meshes) mesh.visible = true;
+    this.arms.reset();
   }
 }

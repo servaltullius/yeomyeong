@@ -20,6 +20,70 @@ export const BOOST: Pose = {
   wo: 1, bo: 1, air: 1,
 };
 
+/** 떠서 달린다. 두 다리가 뒤로 흘러 몸이 한 줄로 눕는다. */
+export const AIR: Pose = {
+  ...BOOST,
+  py: -0.2, hx: 30, nx: -28, gy: -3.5, el: -30,
+  lx: 1.35, ly: 1.5, lz: -1.7, lp: 46, rx: -1.4, ry: 2.8, rz: -3.5, rp: 60,
+};
+
+/** 곧게 솟는다. 다리를 늘어뜨리고 날개를 편다. */
+export const RISE: Pose = {
+  ...STAND,
+  py: 0.1, hx: -5, wx: -3, cx: -3, nx: 8, gx: -4.0, gy: -3.6, gz: -0.4, az: -150, el: -40,
+  af: -10, ao: 32, at: 0, ae: 28,
+  lx: 1.3, ly: 0.4, lz: -0.5, lw: 6, lp: 42, rx: -1.35, ry: 1.4, rz: -1.7, rw: -12, rp: 54,
+  wo: 0.85, bo: 1, air: 1,
+};
+
+/** 떠 있다가 가라앉는다. 한 다리를 당겨 디딜 채비를 한다. */
+export const SINK: Pose = {
+  ...STAND,
+  py: -0.2, hx: 7, wx: 3, cx: 3, nx: -8, gx: -4.2, gy: -3.2, gz: 0.2, az: -138, el: -28,
+  af: 8, ao: 44, at: 0, ae: 40,
+  lx: 1.6, ly: 1.5, lz: 1.3, lw: 8, lp: 16, rx: -1.7, ry: 2.8, rz: -1.6, rw: -16, rp: 40,
+  wo: 1, bo: 0.4, air: 1,
+};
+
+/** 돌격 분사를 모은다. 웅크려 날개를 뒤로 모은다. */
+export const SPOOL: Pose = {
+  ...SINK,
+  py: -1.4, pz: -0.6, hx: 34, wx: 10, cx: 8, nx: -42, gx: -3.8, gy: -3.4, gz: -1.4, az: -164, el: -42,
+  lx: 1.6, ly: 1.4, lz: 0.6, lp: 30, rx: -1.7, ry: 2.6, rz: -2.2, rp: 50, wo: 0.3, bo: 0.5,
+};
+
+/** 돌격 분사. 엎드리듯 눕고 칼은 몸을 따라 뒤로 흐른다. */
+export const ASSAULT: Pose = {
+  ...SINK,
+  py: -0.4, pz: 0.6, hx: 56, wx: 5, cx: 5, nx: -50, gx: -3.8, gy: -3.6, gz: -1.6, az: -172, el: -62,
+  af: -34, ao: 28, at: 0, ae: 18,
+  lx: 1.2, ly: 4.6, lz: -5.4, lw: 4, lp: 76, rx: -1.25, ry: 5.4, rz: -5.9, rw: -6, rp: 84, wo: 1, bo: 1,
+};
+
+/** 어깨 포를 겨누며 버틴다. 두 다리를 벌려 되미는 힘을 받아 낸다. */
+export const BRACE: Pose = {
+  ...STAND,
+  py: -2.5, pz: 0.2, hx: 12, hy: 6, wx: 5, cx: 4, cy: 0, nx: -14, ny: 0, gx: -4.4, gy: -3.6, gz: 1.0, az: -112, el: -26,
+  af: 22, ao: 40, at: 0, ae: 58,
+  lx: 2.5, ly: 0, lz: 2.7, lw: 12, rx: -2.5, ry: 0, rz: -3.1, rw: -40, wo: 0.5, bo: 0.2,
+};
+
+/** 돌격하던 몸으로 오른발을 내지른다. */
+export const KICK = new Clip('kick', [
+  { t: 0.07, ease: 'out', pose: { ...SINK, py: -0.6, pz: -0.4, hx: -6, hy: 26, wx: -4, cx: -4, nx: 2, ry: 5.4, rz: 1.8, rp: 8, rx: -1.2, lz: -1.6, ly: 0.8, lp: 40, bo: 0.8 } },
+  { t: 0.15, ease: 'in', pose: { hx: -26, hy: -16, wx: -10, cx: -8, nx: 22, pz: 0.9, rx: -0.6, ry: 7.2, rz: 6.6, rp: -62, rw: 0, af: -30, ao: 62, gx: -4.6, gz: -0.8, bo: 1 } },
+  { t: 0.26, ease: 'out', pose: { hx: -30, ry: 7.4, rz: 6.9 } },
+  { t: 0.62, ease: 'inout', pose: { ...SINK } },
+], 0.02);
+
+/** 충격이 쌓여 온몸이 멎는다. 허리가 꺾이고 두 팔이 늘어진다. */
+export const SHAKEN = new Clip('shaken', [
+  { t: 0.1, ease: 'out', pose: { py: -1.4, pz: -1.2, hx: -18, hy: -14, wx: -12, wy: -8, cx: -14, cy: -10, nx: 20, ny: 12, gx: -4.8, gy: -2.4, gz: -0.6, az: -120, el: 8, two: 0, af: 34, ao: 72, ae: 24, lx: 2.1, lz: 2.4, rx: -2.1, rz: -3.0, wo: 0.9, bo: 0 } },
+  { t: 0.4, ease: 'out', pose: { py: -3.2, pz: -0.2, hx: 24, hy: -6, wx: 14, wy: 0, cx: 18, cy: 0, nx: 12, ny: 0, gx: -4.2, gy: -4.6, gz: 0.8, az: -104, el: -30, af: 8, ao: 18, ae: 14, wo: 0.1 } },
+  { t: 0.95, ease: 'inout', pose: { py: -3.4, hx: 27, cx: 21, nx: 16 } },
+  { t: 1.35, pose: { ...STAND } },
+], 0.02);
+
 /** 역분사하며 발로 땅을 긁는다. 몸을 눕히는 방향은 가던 쪽을 보고 정한다. */
 export const SKID: Pose = {
   ...STAND,

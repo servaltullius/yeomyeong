@@ -112,9 +112,9 @@ const all: [string, Cue, Take | BedTake][] = CUES.flatMap((cue) => cue.takes.map
 
 describe('소리 목록', () => {
   it('자리마다 서로 다른 서너 가지가 있다', () => {
-    expect(CUES).toHaveLength(19);
-    expect(new Set(CUES.map((c) => c.id)).size).toBe(19);
-    expect(GROUPS.flatMap((g) => g.cues)).toHaveLength(19);
+    expect(CUES).toHaveLength(31);
+    expect(new Set(CUES.map((c) => c.id)).size).toBe(31);
+    expect(GROUPS.flatMap((g) => g.cues)).toHaveLength(31);
     for (const cue of CUES) {
       const n = cue.takes.length;
       expect(n === 3 || n === 4, cue.id).toBe(true);
@@ -136,6 +136,7 @@ describe('소리 목록', () => {
     // 쏠 때마다 다르다고 적은 소리다
     expect(originals.filter((name) => name === 'dash_blast')).toHaveLength(4);
     expect(originals.filter((name) => name === 'evade_surge')).toHaveLength(8);
+    expect(originals.filter((name) => name === 'leap_cannon')).toHaveLength(5);
   });
 
   it('완성된 소리가 하나도 없어도 자리마다 낼 수 있는 안이 있다', () => {

@@ -382,44 +382,55 @@ export function buildStage(material: Material): Object3D {
 
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.35;
-    floodMast(near, Math.sin(a) * 86, Math.cos(a) * 86);
+    floodMast(near, Math.sin(a) * 146, Math.cos(a) * 146);
   }
-  gantry(near, 8, 104, -4, 128, 52);
+  gantry(near, 12, 172, -4, 150, 66);
   // 방폭벽: 해 뜨는 쪽과 뒤쪽 출입구만 트여 있다
-  for (const deg of [32, 58, 84, 110, 136, 200, 226, 252, 278, 304]) {
+  for (let deg = 32; deg <= 304; deg += 15.5) {
+    if (deg > 146 && deg < 192) continue;
     const a = deg * DEG;
-    blastWall(near, Math.sin(a) * 104, Math.cos(a) * 104, deg, 44, 11 + rnd() * 5, rnd);
+    blastWall(near, Math.sin(a) * 164, Math.cos(a) * 164, deg, 43, 13 + rnd() * 7, rnd);
+  }
+  // 바닥에 묻은 유도등. 넓은 바닥에서 빠르기를 읽게 해 주는 눈금이다
+  for (const r of [54, 104]) {
+    const n = Math.round(r * 0.36);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const site = new Site(near, Math.sin(a) * r, Math.cos(a) * r, a / DEG);
+      site.box([1.5, 0.22, 1.5], [0, 0.08, 0], C.steelDark, { top: [0.7, 0.7], bevel: 0.05 });
+      site.box([0.7, 0.14, 0.34], [0, 0.23, 0], r > 100 ? C.beacon : C.lamp, { bevel: 0.03 });
+    }
   }
   const paints = [C.red, C.blue, C.green, C.yellow, C.concreteDark];
   const pick = (): Paint => paints[Math.floor(rnd() * paints.length)]!;
-  for (const [x, z, yaw, n] of [[-80, 40, 12, 3], [-86, 16, 84, 2], [82, -32, -20, 3], [87, 9, 95, 2], [-63, -70, 130, 3], [-40, 86, 96, 1]] as const) {
+  for (const [x, z, yaw, n] of [[-134, 62, 12, 3], [-142, 30, 84, 2], [134, -52, -20, 4], [146, 12, 95, 2], [-106, -108, 130, 3], [-74, 136, 96, 1], [96, 116, 40, 3]] as const) {
     const [c, q] = [Math.cos(yaw * DEG), Math.sin(yaw * DEG)];
     for (let k = 0; k < n; k++) for (const side of [-1.4, 1.4]) if (k < n - 1 || side < 0) container(near, [x + c * side, k * 2.62, z - q * side], yaw + (rnd() - 0.5) * 3, pick());
   }
-  for (const [x, z, yaw] of [[-60, 66, 150], [68, 46, 210], [-80, -14, 80], [58, -68, 20]] as const) truck(near, x, z, yaw, pick());
+  for (const [x, z, yaw] of [[-100, 112, 150], [118, 84, 210], [-140, -22, 80], [96, -112, 20]] as const) truck(near, x, z, yaw, pick());
 
-  for (const [x, z, yaw, w, h, d] of [[-142, 62, 64, 52, 22, 26], [-146, -16, 92, 60, 30, 30], [148, 54, -70, 56, 26, 28], [150, -30, -98, 64, 34, 30], [-112, -112, 45, 58, 26, 28], [108, -118, -42, 60, 30, 28], [0, -156, 0, 84, 36, 32]] as const) {
+  for (const [x, z, yaw, w, h, d] of [[-206, 92, 64, 66, 30, 34], [-214, -14, 92, 76, 42, 38], [-196, -88, 72, 50, 26, 30], [214, 84, -70, 70, 36, 36], [220, -34, -98, 80, 46, 38], [-150, -158, 45, 72, 36, 36], [150, -164, -42, 76, 42, 36], [0, -222, 0, 104, 50, 40]] as const) {
     plant(far, x, z, yaw, w, h, d, rnd);
   }
-  pylon(far, -128, 158, 14, 176, 46, rnd);
-  pylon(far, 152, 168, -22, 148, 42, rnd);
-  pylon(far, 206, -60, 40, 168, 46, rnd);
-  pylon(far, -214, -88, 10, 190, 50, rnd);
-  pylon(far, 66, -214, 30, 160, 44, rnd);
-  dish(far, -236, 96, 54, 112, 50);
-  dish(far, 232, 84, 46, 250, 46);
-  dish(far, -70, -238, 48, 18, 52);
+  pylon(far, -176, 236, 14, 214, 56, rnd);
+  pylon(far, 208, 236, -22, 182, 50, rnd);
+  pylon(far, 284, -84, 40, 206, 54, rnd);
+  pylon(far, -296, -122, 10, 230, 58, rnd);
+  pylon(far, 92, -298, 30, 196, 52, rnd);
+  dish(far, -322, 132, 66, 112, 50);
+  dish(far, 318, 116, 58, 250, 46);
+  dish(far, -98, -326, 60, 18, 52);
   brokenRing(far, -210, 760, 195, 250, 96);
   // 탑과 탑, 탑과 기중기를 잇는 굵은 전선
   for (let i = 0; i < 4; i++) {
     const o = i * 3 - 4.5;
-    cable(far, [-122 + o, 104, 150], [152 + o, 88, 162], 26);
-    cable(far, [-122, 88 + o, 150], [-54 + o, 60, 104], 6);
-    cable(far, [148, 74 + o, 162], [66 + o, 60, 100], 6);
-    cable(far, [152 + o, 88, 162], [204, 100 + o, -56], 24);
-    cable(far, [-130 + o, 104, 156], [-212, 112 + o, -84], 26);
-    cable(far, [204 + o, 100, -62], [68, 96 + o, -210], 22);
-    cable(far, [-212 + o, 112, -90], [62, 96 + o, -212], 30);
+    cable(far, [-170 + o, 128, 228], [208 + o, 108, 230], 34);
+    cable(far, [-170, 108 + o, 228], [-62 + o, 76, 174], 8);
+    cable(far, [204, 90 + o, 230], [86 + o, 76, 168], 8);
+    cable(far, [208 + o, 108, 230], [282, 124 + o, -80], 32);
+    cable(far, [-178 + o, 128, 234], [-294, 136 + o, -118], 34);
+    cable(far, [282 + o, 124, -88], [94, 118 + o, -294], 28);
+    cable(far, [-294 + o, 136, -124], [88, 118 + o, -296], 38);
   }
 
   for (const [sink, shadow] of [[near, true], [far, false]] as const) {

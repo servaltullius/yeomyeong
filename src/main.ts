@@ -14,7 +14,9 @@ window.addEventListener('pagehide', () => void store.flush());
 
 function run(stock: Stock): void {
   const game = new Game(document.querySelector<HTMLCanvasElement>('#view')!, hud, ui, stock, store);
-  game.show.warm(() => game.tick(1 / 60));
+  // 한 걸음 나아가 카메라와 몸이 자리를 잡은 다음, 싸울 때 쓸 것을 미리 그린다
+  game.tick(1 / 60);
+  game.show.warm(() => game.view.render(0, 0));
   boot.classList.add('off');
   let last = performance.now();
   let manual = false;

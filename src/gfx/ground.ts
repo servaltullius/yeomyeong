@@ -60,12 +60,16 @@ float voroEdge(vec2 p){ vec2 n = floor(p), f = fract(p); vec2 mr; float md = 8.;
   float mark = max(lineAt(r - 27., .28), lineAt(r - 25.6, .09));
   float ang = atan(p.y, p.x);
   mark = max(mark, lineAt(r - 24., .8) * step(.5, fract(ang * 36. / 6.28318)) );
+  // 멀리서도 빠르기와 거리를 읽게 하는 큰 고리와 살
+  mark = max(mark, lineAt(r - 56., .22));
+  mark = max(mark, lineAt(r - 72., .5) * step(.5, fract(ang * 72. / 6.28318)));
+  mark = max(mark, lineAt((fract(ang * 12. / 6.28318) - .5) * r * .5236, .16) * step(58., r) * step(r, 98.) * step(.4, fract(r / 8.)));
   float lane = lineAt(abs(p.x) - 7.5, .16) * step(27., abs(p.y));
   float dash = lineAt(p.x, .22) * step(.5, fract(p.y / 9.)) * step(29., abs(p.y));
   c = mix(c, vec3(.62, .6, .55), max(lane, dash) * worn * .8);
   c = mix(c, vec3(.66, .4, .06), mark * worn * .82);
   float hz = max(abs(p.x), abs(p.y)); float stripe = step(.5, fract((p.x + p.y) / 3.2)) ;
-  float band = lineAt(hz - 46., .9);
+  float band = max(lineAt(hz - 46., .9) * step(min(abs(p.x), abs(p.y)), 14.), lineAt(r - 106., 1.3));
   c = mix(c, mix(vec3(.03), vec3(.62, .4, .06), stripe), band * worn * .85);
   float tire = smoothstep(.62, .8, fbm(vec2(p.x * .9, p.y * .05) + 20.)) * .4;
   c *= 1. - tire * detail;

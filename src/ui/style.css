@@ -21,7 +21,52 @@ html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden
 .bar { position: relative; height: .5625rem; background: rgb(6 9 14 / .62); transform: skewX(-28deg); overflow: hidden; }
 .bar > div { position: absolute; inset: 0; transform-origin: left; }
 .bar .lag { background: #fff6; }
-.me { position: absolute; left: clamp(1.25rem, 3vw, 3.25rem); bottom: clamp(1.25rem, 4vh, 2.75rem); width: clamp(13.125rem, 24vw, 23.75rem); display: grid; gap: .5625rem; font-size: 1.1875rem; }
+.me { position: absolute; left: clamp(1.25rem, 3vw, 3.25rem); bottom: clamp(1.25rem, 4vh, 2.75rem); width: clamp(12rem, 22vw, 21rem); display: grid; gap: .5rem; font-size: 1.1875rem; }
+.me p { margin: 0; display: flex; justify-content: space-between; align-items: baseline; }
+.me p span { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kits { display: flex; align-items: center; gap: .3125rem; font-size: .875rem; color: #cbd5da; }
+.kits kbd { margin-right: .125rem; }
+.kits i { width: .5625rem; height: 1rem; background: var(--signal); transform: skewX(-18deg); }
+.kits kbd + i { margin-left: .25rem; }
+.kits i.spent { background: #ffffff26; }
+.kits.urge { color: #ffd9b8; }
+.kits.urge kbd { border-color: var(--ember); animation: open .4s linear infinite alternate; }
+
+/* 가운데 아래: 추진 에너지와, 쌓이는 충격. 여명의 발밑을 가리지 않게 가늘다 */
+.core { position: absolute; left: 50%; bottom: clamp(1.25rem, 4vh, 2.75rem); width: clamp(13rem, 25vw, 24rem); transform: translateX(-50%); display: grid; gap: .3125rem; }
+.core > .bar { transform: none; clip-path: polygon(.5rem 0, calc(100% - .5rem) 0, 100% 100%, 0 100%); }
+.core > .bar > div { transform-origin: center; }
+.core .energy { height: .5rem; }
+.core .energy .fill { background: linear-gradient(90deg, var(--signal), #e6fbff 50%, var(--signal)); }
+.core .strain { height: .3125rem; clip-path: polygon(0 0, 100% 0, calc(100% - .5rem) 100%, .5rem 100%); }
+.core .strain .fill { background: #ffe2b0; }
+.core.dry .energy .fill { background: var(--ember); }
+.core.dry .energy { box-shadow: inset 0 0 0 .0625rem var(--ember); }
+.core.tense .strain .fill { background: var(--ember); }
+.core.shaken .strain .fill { background: #ff4a2a; animation: open .12s linear infinite alternate; }
+.core.no .energy { animation: no .28s linear; }
+.inbound { display: grid; justify-items: center; gap: .25rem; margin-bottom: .5rem; font-size: .9375rem; color: #ffd9b8; opacity: 0; transition: opacity .12s; }
+.inbound.on { opacity: 1; }
+.inbound .bar { width: 55%; height: .1875rem; transform: none; }
+.inbound .bar > div { transform-origin: center; background: var(--ember); }
+.inbound.close { color: #fff; }
+.inbound.close b { font-size: 1.25rem; text-shadow: 0 0 .875rem #ff3a1a; }
+.inbound.close .bar > div { background: #ff3a1a; }
+
+/* 오른쪽 아래: 무기 넷 */
+.arms { position: absolute; right: clamp(1.25rem, 3vw, 3.25rem); bottom: clamp(1.25rem, 4vh, 2.75rem); width: clamp(12rem, 17vw, 15.5rem); display: grid; gap: .5rem; }
+.arm { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr) auto; align-items: baseline; row-gap: .25rem; font-size: 1rem; transition: opacity .15s; }
+.arm kbd { justify-self: start; font-size: .75rem; margin: 0; }
+.arm span { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.arm .bar { grid-column: 2 / -1; height: .25rem; }
+.arm .fill { background: var(--ink); }
+.arm.wait { color: #a9b6bd; }
+.arm.wait span { font-size: .8125rem; font-weight: 600; }
+.arm.wait .fill { background: var(--ember); }
+.arm.fresh .bar { animation: fresh .5s ease-out; }
+.arm.no { animation: no .28s linear; }
+@keyframes fresh { from { box-shadow: 0 0 1rem .25rem var(--signal); } }
+@keyframes no { 25% { translate: -.3125rem 0; } 75% { translate: .3125rem 0; } }
 .me .fill { background: linear-gradient(90deg, #dff8ff, var(--signal)); }
 .me .fill.low { background: linear-gradient(90deg, #ffd9b8, var(--ember)); }
 .foe { position: absolute; top: clamp(1.125rem, 4vh, 2.5rem); left: 50%; width: clamp(18.75rem, 46vw, 45rem); transform: translateX(-50%); display: grid; grid-template-columns: auto 1fr; column-gap: .75rem; row-gap: .4375rem; align-items: baseline; font-size: 1.25rem; opacity: 0; transition: opacity .5s; }
@@ -29,6 +74,8 @@ html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden
 .foe i { font-style: normal; font-size: .9375rem; font-weight: 600; color: #cbd5da; }
 .foe .bar { grid-column: 1 / -1; }
 .foe .fill { background: linear-gradient(90deg, #ffb27c, #f0401c); }
+.foe .guard { height: .25rem; margin-top: -.1875rem; }
+.foe .guard .fill { background: #ffe2b0; }
 
 .lock { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .3s; }
 .lock.on { opacity: .85; }
@@ -37,6 +84,11 @@ html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden
 .lock .rail { stroke: rgb(6 9 14 / .55); stroke-width: 4; }
 .lock .poise { stroke: #ffe2b0; stroke-width: 3; transition: stroke-dasharray .15s; }
 .lock.weak .poise { stroke: var(--ember); }
+.lock span { position: absolute; left: 3.625rem; top: -.625rem; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lock .mark { stroke: #fff; stroke-width: 2.6; opacity: 0; }
+.lock.hit .mark { animation: mark .16s ease-out; }
+.lock.hit.deep .mark { stroke: var(--ember); stroke-width: 4; animation-duration: .4s; }
+@keyframes mark { from { opacity: 1; } to { opacity: 0; } }
 /* 칼이 읽힌 동안에는 균형이 깎이지 않는다. 얇게 비워 잠긴 것처럼 보인다 */
 .lock.read .poise { stroke: #ff6fae; stroke-width: 1.2; }
 .lock.broken .rail { stroke: var(--ember); animation: open .3s linear infinite alternate; }
@@ -55,14 +107,16 @@ html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden
 .call.cool { color: #d9f8ff; text-shadow: 0 0 1.375rem var(--signal); }
 .call.hot { color: #ffe9d6; text-shadow: 0 0 1.375rem var(--ember); }
 @keyframes call { 0% { opacity: 0; transform: translateX(-50%) scale(1.35); } 12% { opacity: 1; transform: translateX(-50%); } 70% { opacity: 1; } 100% { opacity: 0; } }
-.keys { position: absolute; right: clamp(1.25rem, 3vw, 3.25rem); bottom: clamp(1.25rem, 4vh, 2.75rem); display: grid; gap: .4375rem; font-size: .875rem; justify-items: end; transition: opacity 1.2s; }
+.keys { position: absolute; right: clamp(1.25rem, 3vw, 3.25rem); bottom: calc(clamp(1.25rem, 4vh, 2.75rem) + 10.5rem); display: grid; gap: .4375rem; font-size: .875rem; justify-items: end; transition: opacity 1.2s; }
 .keys.dim { opacity: 0; }
 kbd { font: inherit; font-weight: 700; color: var(--ink); padding: .0625rem .4375rem; border: 1px solid #ffffff55; border-radius: .1875rem; margin-right: .3125rem; background: rgb(6 9 14 / .45); }
-.note { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); font-size: .9375rem; color: var(--dim); opacity: 0; white-space: nowrap; }
+.note { position: absolute; left: 50%; bottom: 17%; transform: translateX(-50%); font-size: .9375rem; color: var(--dim); opacity: 0; white-space: nowrap; }
 .note.on { animation: note 5s ease-out; }
 @keyframes note { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .red { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 8.125rem 0 rgb(214 38 12 / .5); }
 .red.on { animation: red .7s ease-out; }
+.red.sting { animation: sting .3s ease-out; }
+@keyframes sting { from { opacity: .42; } to { opacity: 0; } }
 @keyframes red { from { opacity: 1; } to { opacity: 0; } }
 
 .cover { position: absolute; inset: 0; display: none; }
@@ -138,9 +192,11 @@ kbd { font: inherit; font-weight: 700; color: var(--ink); padding: .0625rem .437
 @media (prefers-reduced-motion: reduce) {
   .call.on { animation-name: call-still; }
   .lock.danger svg { animation-name: danger-still; }
-  .combo.pop b, .lock.broken .rail { animation: none; }
+  .combo.pop b, .lock.broken .rail, .kits.urge kbd, .core.shaken .strain .fill { animation: none; }
+  .arm.no, .core.no .energy { animation-name: no-still; }
 }
 @keyframes call-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes no-still { from { opacity: .4; } }
 @keyframes danger-still { 0%, 70% { stroke: #ff3a1a; stroke-width: 4; } }
 
 /* 부품의 등급 색. 빛기둥(show.ts의 GLOW)과 맞춘다 */
@@ -196,6 +252,7 @@ em { font-style: normal; }
 .bay .part i ~ small { grid-column: 2 / -1; }
 .bay .part small.g-proto { color: var(--grade); }
 .bay .part small:empty { display: none; }
+.bay .part .gear b { font-size: inherit; color: var(--ink); margin-right: .5rem; }
 .bay .part.on { box-shadow: inset .1875rem 0 0 var(--signal); }
 .bay .part strong { color: var(--signal); }
 .bay .hint, .bay .empty { font-size: .9375rem; line-height: 1.5; color: #c3ced3; }

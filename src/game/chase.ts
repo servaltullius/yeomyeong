@@ -20,7 +20,7 @@ export interface Shot {
 
 const UP = new Vector3(0, 1, 0);
 /** 카메라가 물러날 수 있는 끝. 이 밖에는 컨테이너와 창고가 있다. */
-const REACH = 76;
+const REACH = 134;
 const ASIDE = 0.62;
 
 /**
@@ -116,19 +116,21 @@ export class Chase {
       // 적이 앞뒤로 오가는 동안에는 화면에 보이는 대로 움직인다
       this.steer = this.crossing ? this.yaw : to;
       const dist = lerp(37 + clamp(d, 8, 40) * 0.26 + this.reach * 2.5, 54, this.cross);
-      at.set(hero.x - Math.sin(this.yaw) * dist, 4.4 + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
+      // 서로 높이가 다르면 반대쪽으로 비켜서 둘 다 담는다
+      const over = clamp(hero.y - foe.y, -40, 50);
+      at.set(hero.x - Math.sin(this.yaw) * dist, hero.y + 4.4 + over * (over > 0 ? 0.42 : 0.2) + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
       // 여명을 왼쪽 앞에, 적을 오른쪽 안쪽에 둔다
       const left = 5 * (1 - this.cross);
       at.x -= Math.cos(this.yaw) * left;
       at.z += Math.sin(this.yaw) * left;
       const mid = lerp(0.5, 0.3, this.cross);
-      look.set(lerp(hero.x, foe.x, mid), 10.6 + clamp(foe.y, 0, 20) * 0.36, lerp(hero.z, foe.z, mid));
+      look.set(lerp(hero.x, foe.x, mid), 10.6 + lerp(hero.y, foe.y, foe.y > 60 ? 0.2 : 0.44 - clamp(over / 40, 0, 1) * 0.12), lerp(hero.z, foe.z, mid));
     } else {
       this.freeYaw = wrapAngle(this.freeYaw - lookX);
       this.yaw = this.steer = this.freeYaw;
       const dist = 34;
-      at.set(hero.x - Math.sin(this.yaw) * dist, 6.5 + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
-      look.set(hero.x, 10.5, hero.z);
+      at.set(hero.x - Math.sin(this.yaw) * dist, hero.y + 6.5 + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
+      look.set(hero.x, hero.y + 10.5, hero.z);
     }
     at.y = Math.max(at.y, 1.6);
     const r = Math.hypot(at.x, at.z);

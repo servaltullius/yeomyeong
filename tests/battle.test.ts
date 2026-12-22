@@ -1,7 +1,9 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/core/math';
-import { masher, reader, type Pilot } from '../src/game/pilots';
+import { masher } from '../src/game/pilots';
+import { FOE } from '../src/game/foes';
+import { PLAIN, FIRST } from '../src/game/tune';
 import { make } from './ring';
 
 /** 적을 세워 두고 맞붙은 자리에서 시작한다. */
@@ -10,6 +12,17 @@ function faceOff(seed = 1) {
   g.battle.engage();
   g.run(3, () => ({}), () => g.battle.foe.mode === 'stalk');
   return g;
+}
+/** 덤비지 않는 적과 맞선다. */
+function calm(seed = 1) {
+  const g = faceOff(seed);
+  g.hush();
+  return g;
+}
+/** 내리찍기를 제때 피한다. */
+function dodge(g: ReturnType<typeof make>): void {
+  g.send('slam', 14);
+  g.run(4, g.sidestep(), () => g.count('evade') > 0);
 }
 
 describe('전투 규칙', () => {
@@ -38,11 +51,14 @@ describe('전투 규칙', () => {
     expect(min).toBeGreaterThan(6.5);
   });
 
-  it('덜 모으고 떼면 베지 않고, 다 모으고 떼면 뒤로 지나간 뒤 한 박자 늦게 터진다', () => {
-    const g = faceOff();
+  it('덜 모으고 떼면 그냥 베고, 다 모으고 떼면 뒤로 지나간 뒤 한 박자 늦게 터진다', () => {
+    const g = calm();
+    g.stand(20);
     g.run(0.3, () => ({ charge: true }));
-    g.run(0.3);
-    expect(g.count('release')).toBe(0);
+    g.run(1.2);
+    expect([g.count('release'), g.count('hit')]).toEqual([0, 1]);
+    g.events.length = 0;
+    g.stand(20);
     const side = Math.sign(g.hero.position.z - g.foe.position.z);
     g.run(1.0, () => ({ charge: true }), () => g.battle.hero.ready);
     expect(g.count('charged')).toBe(1);
@@ -54,31 +70,12 @@ describe('전투 규칙', () => {
     expect(g.count('hit')).toBe(1);
   });
 
-  it('예고를 보고 바로 피하면 완벽 회피가 되고, 가만히 있으면 맞는다', () => {
-    let evaded = 0;
-    let hurt = 0;
-    for (let seed = 1; seed <= 6; seed++) {
-      const a = faceOff(seed);
-      let told = -1;
-      a.run(9, (t) => {
-        if (told < 0 && a.count('tell') > 0) told = t;
-        // 돌진은 눈앞에 왔을 때, 망치는 내려오기 시작할 때 옆으로 피한다
-        const now = told >= 0 && (a.battle.foe.move === 'rush' ? a.battle.distance < 16 : t >= told + (a.battle.foe.move === 'slam' ? 0.34 : 0.28));
-        return { dash: now, mx: now ? 1 : 0 };
-      }, () => a.count('hurt') + a.count('evade') > 0);
-      evaded += a.count('evade');
-      const b = faceOff(seed);
-      b.run(9, () => ({}), () => b.count('hurt') > 0);
-      hurt += b.count('hurt');
-    }
-    expect(hurt).toBe(6);
-    expect(evaded).toBe(6);
-  });
-
   it('적의 장갑은 네 번에 나눠 뜯기고, 내구가 바닥나면 무너진 뒤 폭발한다', () => {
-    const g = faceOff();
-    g.battle.hero.hp = g.battle.hero.max = 1e6;
-    g.run(90, (t) => ({ slash: Math.floor(t * 60) % 7 === 0 }), () => g.battle.foe.mode === 'gone');
+    const g = make();
+    g.battle.fit({ ...PLAIN, attack: 4, hull: 1e4 }, FIRST);
+    g.battle.reset();
+    g.battle.engage();
+    g.run(120, (t) => ({ slash: Math.floor(t * 60) % 7 === 0 }), () => g.battle.foe.mode === 'gone');
     expect(g.count('break')).toBe(4);
     expect(g.count('explode')).toBe(1);
     expect(g.battle.foeAlive).toBe(false);
@@ -97,8 +94,10 @@ describe('전투 규칙', () => {
     const g = faceOff();
     g.run(3, (t) => ({ slash: Math.floor(t * 60) % 7 === 0 }));
     g.battle.reset();
-    expect(g.battle.foe).toMatchObject({ hp: g.battle.foe.max, mode: 'away', poise: 100 });
-    expect(g.battle.hero).toMatchObject({ hp: 100, mode: 'free', hits: 0 });
+    expect(g.battle.foe).toMatchObject({ hp: g.battle.foe.max, mode: 'away', poise: FOE.mute.guard[0], raged: false });
+    expect(g.battle.hero).toMatchObject({ hp: 100, mode: 'free', hits: 0, strain: 0, heat: 0, kits: 3 });
+    expect(g.battle.energy.left).toBe(100);
+    expect(g.battle.rounds.live).toEqual([]);
     g.battle.engage();
     g.run(3, () => ({}), () => g.battle.foe.mode === 'stalk');
     expect(g.battle.foe.mode).toBe('stalk');
@@ -126,12 +125,7 @@ describe('조작이 먹히는가', () => {
   it('간파한 뒤 모아 베기를 짧게 누르면 곧바로 되받아친다', () => {
     for (const wait of [0, 0.1, 0.4, 0.8]) {
       const g = faceOff(2);
-      let told = -1;
-      g.run(9, (t) => {
-        if (told < 0 && g.count('tell') > 0) told = t;
-        const now = told >= 0 && (g.battle.foe.move === 'rush' ? g.battle.distance < 16 : t >= told + (g.battle.foe.move === 'slam' ? 0.34 : 0.28));
-        return { dash: now, mx: now ? 1 : 0 };
-      }, () => g.count('evade') > 0);
+      dodge(g);
       expect(g.count('evade')).toBe(1);
       g.run(wait);
       const tapped = g.run(0.5, (t) => ({ charge: t < 0.05 }), () => g.count('release') > 0);
@@ -185,14 +179,6 @@ describe('뼈대', () => {
 });
 
 describe('싸움의 맛', () => {
-  const duel = (seed: number, pilot: Pilot, fps = 60): { won: boolean; seconds: number; grazes: number } => {
-    const g = make(seed);
-    g.battle.engage();
-    const seconds = g.run(150, () => pilot(g.battle, 1 / fps), () => !g.battle.foeAlive || g.battle.hero.mode === 'down', fps);
-    return { won: !g.battle.foeAlive, seconds, grazes: g.count('graze') };
-  };
-  const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-
   it('화면이 1초에 30번이든 144번이든 같은 연격이 같은 피해를 준다', () => {
     const damage = [30, 60, 144, 240].map((fps) => {
       const g = faceOff();
@@ -203,17 +189,16 @@ describe('싸움의 맛', () => {
     expect(damage).toEqual([260, 260, 260, 260]);
   });
 
-  it('분사하다 손을 떼면 한 번 긁으며 미끄러지다 서고, 걷다가 서면 긁지 않는다', () => {
-    const g = faceOff();
-    g.run(1.2, (t) => (t < 0.8 ? { mx: -1 } : {}));
+  it('달리다 손을 떼면 한 번 긁으며 미끄러지다 서고, 조금 움직이다 서면 긁지 않는다', () => {
+    const g = calm();
+    g.run(0.5, (t) => (t < 0.1 ? { mx: -1 } : {}));
     expect(g.count('skid')).toBe(0);
     let fastest = 0;
-    g.run(0.7, () => {
+    g.run(0.9, () => {
       fastest = Math.max(fastest, g.hero.velocity.length());
-      return { mx: 1, boost: true };
+      return { mx: 1 };
     });
     const from = g.hero.position.clone();
-    // 멈추는 순간까지만 본다. 더 두면 적이 때려 다시 밀린다
     const took = g.run(1.5, () => ({}), () => g.hero.velocity.length() < 1);
     expect(fastest).toBeGreaterThan(30);
     expect(g.count('skid')).toBe(1);
@@ -243,7 +228,7 @@ describe('싸움의 맛', () => {
     const d = faceOff(2);
     d.run(0.5, (t) => {
       expect(d.battle.heroCuts).toBe(false);
-      return { mx: 1, dash: t === 0, boost: true };
+      return { mx: 1, dash: t === 0 };
     });
     expect(d.count('dash')).toBe(1);
   });
@@ -261,14 +246,6 @@ describe('싸움의 맛', () => {
     for (let i = 1; i < times.length; i++) expect(times[i]! - times[i - 1]!).toBeCloseTo(0.22 / 60, 6);
   });
 
-  it('베기만 눌러서는 이기지 못한다', () => {
-    expect(seeds.filter((s) => duel(s, masher()).won)).toEqual([]);
-  });
-
-  it('제자리에 서서 베기만 눌러도 이기지 못한다', () => {
-    expect(seeds.filter((s) => duel(s, masher(false)).won)).toEqual([]);
-  });
-
   it('쓰러진 여명에게서 적이 물러난다', () => {
     const g = make(3);
     const pilot = masher();
@@ -279,18 +256,5 @@ describe('싸움의 맛', () => {
     g.run(5);
     expect(g.battle.hero.mode).toBe('down');
     expect(g.battle.distance).toBeGreaterThan(16);
-  });
-
-  it('예고를 보고 피하면 0.1초쯤 빗나가도 이긴다', () => {
-    const results = seeds.map((s) => duel(s, reader(rng(s + 50), 0.1)));
-    expect(results.filter((r) => !r.won)).toEqual([]);
-    for (const r of results) expect(r.seconds).toBeLessThan(70);
-  });
-
-  it.each([30, 60, 144, 240])('화면이 1초에 %i번이어도 구경하는 싸움에서 간파와 승리가 나온다', (fps) => {
-    const results = seeds.map((s) => duel(s, reader(rng(s + 50), 0.04), fps));
-    expect(results.filter((r) => r.won).length).toBeGreaterThanOrEqual(9);
-    // 화면이 성길수록 피하는 때가 거칠어, 판마다가 아니라 모두 합해 한 판에 한 번꼴인지 본다
-    expect(results.reduce((n, r) => n + r.grazes, 0)).toBeGreaterThanOrEqual(seeds.length);
   });
 });

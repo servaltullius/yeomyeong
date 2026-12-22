@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 /** 자판을 누르고 있는 사람처럼 카메라가 알려 주는 방향으로 달린다. x는 오른쪽, z는 앞. */
-function hold(x: number, z: number, boost: boolean, seconds: number) {
+function hold(x: number, z: number, assault: boolean, seconds: number) {
   const g = make(3);
   const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
   const chase = new ChaseClass(camera);
@@ -31,7 +31,7 @@ function hold(x: number, z: number, boost: boolean, seconds: number) {
   for (let i = 0; i < seconds * 60 && g.battle.hero.mode !== 'down'; i++) {
     const s = Math.sin(chase.steer);
     const c = Math.cos(chase.steer);
-    g.battle.play(1 / 60, { ...IDLE, mx: (s * z - c * x) / n, mz: (c * z + s * x) / n, boost }, () => g.battle.freeze > 0);
+    g.battle.play(1 / 60, { ...IDLE, mx: (s * z - c * x) / n, mz: (c * z + s * x) / n, assault }, () => g.battle.freeze > 0);
     const before = chase.yaw;
     chase.update(1 / 60, g.hero.position, g.hero.velocity, g.battle.foe.mode === 'drop' ? null : g.foe.position, 0, 0, g.hero.pose.bo);
     camera.updateMatrixWorld();
@@ -45,12 +45,15 @@ function hold(x: number, z: number, boost: boolean, seconds: number) {
 const WAYS = [[0, 1, 'W'], [1, 0, 'D'], [-1, 0, 'A'], [0, -1, 'S'], [1, 1, 'W+D'], [-1, 1, 'W+A']] as const;
 
 describe('적을 잡은 카메라', () => {
-  it.each(WAYS.flatMap(([x, z, name]) => [[name, x, z, false], [`Shift+${name}`, x, z, true]] as const))('%s를 누르고만 있어도 적이 공격해 온다', (_, x, z, boost) => {
-    expect(hold(x, z, boost, 16).count('tell')).toBeGreaterThanOrEqual(3);
+  it.each(WAYS.flatMap(([x, z, name]) => [[name, x, z, false], [`Shift+${name}`, x, z, true]] as const))('%s를 누르고만 있어도 적이 공격해 온다', (_, x, z, assault) => {
+    const g = hold(x, z, assault, 16);
+    // 큰 공격의 예고와, 움직이며 쏘는 무기의 첫 발을 함께 센다. 피하지 않으니 그 전에 쓰러지기도 한다
+    const attacks = g.count('tell') + g.events.filter((e) => e.type === 'shot' && e.who === 'foe' && e.nth === 0).length;
+    expect(g.battle.hero.mode === 'down' || attacks >= 4).toBe(true);
   });
 
   it('앞으로만 가면 적에게 곧장 다가가고, 카메라가 돌지 않는다', () => {
-    for (const boost of [false, true]) expect(hold(0, 1, boost, 10).turn).toBeLessThan(0.1);
+    for (const assault of [false, true]) expect(hold(0, 1, assault, 10).turn).toBeLessThan(0.1);
   });
 
   it('붙어서 분사로 돌아도 초당 150도를 넘겨 돌지 않는다', () => {

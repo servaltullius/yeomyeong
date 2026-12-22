@@ -79,7 +79,8 @@ export function tune(worn: Outfit): Tune {
     const value = out[stat] * (1 + extra[stat]);
     out[stat] = limit === undefined ? value : limit < 1 ? Math.max(value, limit) : Math.min(value, limit);
   }
-  return { ...out, traits };
+  const fit = (slot: Slot): { line: Line; power: number } => ({ line: worn[slot].line, power: power(worn[slot]) });
+  return { ...out, traits, kit: { gun: fit('arms'), pod: fit('shoulders'), cannon: fit('back'), legs: worn.legs.line, edge: worn.blade.line } };
 }
 
 /** 위험 단계의 상대. 1단계는 그대로다. */

@@ -8,7 +8,7 @@ import { advance, equip, stow, type Haul, type Stock } from '../parts/hangar';
 import { roll, threat, tune, worth } from '../parts/part';
 import type { Store } from '../parts/store';
 import { Bay } from './bay';
-import { Battle, type BattleEvent, type Intent } from './battle';
+import { Battle, IDLE, type BattleEvent } from './battle';
 import { Chase } from './chase';
 import type { Act, Hud, Result } from './hud';
 import { Input } from './input';
@@ -19,7 +19,6 @@ import { FIRST, PLAIN, type FoeKind } from './tune';
 
 type Phase = 'title' | 'play' | 'pause' | 'result' | 'room' | 'bay' | 'broken';
 
-const IDLE: Intent = { mx: 0, mz: 0, dash: false, boost: false, slash: false, charge: false };
 const MAX_FRAME = 1 / 15;
 /** 소리 고르는 방의 판이 가리는 폭. style.css의 .room과 같다. */
 const ROOM_SHARE = 0.5;
@@ -311,6 +310,7 @@ export class Game {
 
   private finish(end: Result['end']): void {
     this.phase = 'result';
+    this.battle.settle();
     this.backdrop = end === 'quit' ? 'frozen' : 'stand';
     this.hud.show(false);
     if (document.pointerLockElement) document.exitPointerLock();
@@ -368,7 +368,7 @@ export class Game {
     if ((intent.mx !== 0 || intent.mz !== 0) && battle.hero.mode !== 'attack') chase.yield();
     chase.crossing = battle.foePiercing;
     chase.lag = battle.flashing && battle.heroAttackTime < 0.9 ? 0.3 : battle.foePiercing ? 0.6 : battle.hero.mode === 'dash' ? 0.55 : 1;
-    chase.update(dt, heroAt, show.hero.velocity, battle.foeAlive && battle.foe.mode !== 'drop' ? show.foe.position.clone().setY(show.foe.position.y + show.foe.pose.py) : null, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 40, 1));
+    chase.update(dt, heroAt, show.hero.velocity, battle.foeAlive && battle.foe.mode !== 'drop' ? show.foe.position.clone().setY(battle.foeLift) : null, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 52, 1.35));
     // 연출이 이번 프레임의 카메라로 자리를 잡게, 먼저 행렬을 맞춘다
     view.camera.updateMatrixWorld();
     show.frame(dt, stepped, battle);
@@ -415,8 +415,8 @@ export class Game {
     if (e.type === 'graze') {
       // 여명이 멈출 자리의 왼쪽 앞에서 기다린다. 뒤에 남은 적은 한 박자 늦게 터진다
       const side = new Vector3(e.dir.z, 0, -e.dir.x);
-      const at = e.end.clone().addScaledVector(e.dir, 22).addScaledVector(side, 24).setY(2.6);
-      const look = (): Vector3 => e.end.clone().lerp(foe.position, 0.28).setY(9.5);
+      const at = e.end.clone().addScaledVector(e.dir, 22).addScaledVector(side, 24).setY(e.end.y + 2.6);
+      const look = (): Vector3 => e.end.clone().lerp(foe.position, 0.28).setY(e.end.y + 9.5);
       this.chase.play({ at, look, fov: 46, in: 0, hold: 1.4, out: 0.6, drift: e.dir.clone().multiplyScalar(-1.4), yields: true });
     } else if (e.type === 'fall' && e.who === 'foe') {
       const d = foe.position.clone().sub(hero.position).setY(0).normalize();
@@ -424,7 +424,7 @@ export class Game {
       // 멀리서 쓰러뜨렸거나 맞고 밀려나도, 터지는 적이 화면 밖으로 나가지 않게 따라간다
       const lead = Math.min(foe.position.distanceTo(hero.position) * 0.4, 6.5);
       const mid = () => foe.position.clone().addScaledVector(d, -lead);
-      this.chase.play({ at: () => mid().addScaledVector(side, 27).addScaledVector(d, -9).setY(3), look: () => mid().setY(8.5), fov: 44, in: 0.35, hold: 3.6, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
+      this.chase.play({ at: () => mid().addScaledVector(side, 27).addScaledVector(d, -9).setY(foe.position.y + 3), look: () => mid().setY(foe.position.y + 8.5), fov: 44, in: 0.35, hold: 3.6, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
     }
   }
 
@@ -434,6 +434,8 @@ export class Game {
     if (!verdict || (verdict === 'win' && this.battle.foe.mode !== 'gone')) return;
     this.ending = Math.max(this.ending, 0) + dt;
     if (this.ending <= (verdict === 'win' ? 3.4 : 2.8)) return;
+    // 쓰러지기 전에 쏜 것이 아직 날아가고 있으면 끝까지 본다. 그것이 적을 쓰러뜨리면 이긴 것이다
+    if (verdict === 'lose' && this.battle.unsettled) return;
     if (this.phase === 'room') this.spar();
     else this.finish(verdict);
   }

@@ -20,7 +20,7 @@ export class Clouds {
   private readonly ring: SpriteRing;
   private readonly uNow = { value: 0 };
 
-  constructor(shared: DepthUniforms, capacity = 900) {
+  constructor(shared: DepthUniforms, capacity = 1800) {
     const material = fxMaterial(
       /* glsl */ `
 attribute vec4 aA, aB, aC, aD; uniform float uNow;
