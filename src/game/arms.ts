@@ -1,11 +1,10 @@
 // 여명이 싣는 무기. 자리마다 계열이 다르면 다른 무기가 된다.
-import type { Line, Slot } from '../parts/catalog';
+import { LORE } from '../lore';
+import type { Line } from '../parts/catalog';
 import type { Mount } from './events';
 import type { RoundSpec } from './rounds';
 
 interface WeaponInfo {
-  name: string;
-  what: string;
   round: RoundSpec;
 }
 
@@ -41,17 +40,14 @@ const missile = { wait: 0.22, turn: 5.2, accel: 190, top: 150 } as const;
 /** 팔 계열이 정한다. */
 export const GUNS: Readonly<Record<Line, GunSpec>> = {
   dawn: {
-    name: '연사포', what: '멀리서도 고르게 맞고 균형을 꾸준히 깎는다',
     round: { kind: 'slug', speed: 330, life: 0.62, damage: 7, impact: 1.5, girth: 0.5 },
     every: 0.1, pellets: 1, spread: 0.009, mag: 36, reload: 1.7,
   },
   mute: {
-    name: '산탄포', what: '가까울수록 균형을 크게 깎는다',
     round: { kind: 'pellet', speed: 250, life: 0.3, damage: 7.5, impact: 2.2, girth: 0.4 },
     every: 0.68, pellets: 10, spread: 0.085, mag: 7, reload: 2.3,
   },
   after: {
-    name: '광선포', what: '빠르고 아프지만 균형은 덜 깎는다',
     round: { kind: 'bolt', speed: 520, life: 0.45, damage: 17, impact: 2, girth: 0.6 },
     every: 0.21, pellets: 1, spread: 0.002, mag: 14, reload: 1.5,
   },
@@ -60,17 +56,14 @@ export const GUNS: Readonly<Record<Line, GunSpec>> = {
 /** 어깨 계열이 정한다. */
 export const PODS: Readonly<Record<Line, PodSpec>> = {
   dawn: {
-    name: '추적 유도탄', what: '여덟 발이 솟았다가 적에게 꽂힌다',
     round: { kind: 'missile', speed: 46, life: 3.2, damage: 15, impact: 4.6, girth: 0.9, blast: 3, home: missile },
     count: 8, gap: 0.055, cool: 6,
   },
   mute: {
-    name: '대형 유도탄', what: '느린 두 발. 맞으면 균형이 크게 깎인다',
     round: { kind: 'torpedo', speed: 30, life: 4.4, damage: 74, impact: 26, girth: 1.4, blast: 7, home: { wait: 0.35, turn: 3, accel: 105, top: 112 } },
     count: 2, gap: 0.24, cool: 8,
   },
   after: {
-    name: '분산 유도탄', what: '열여섯 발이 사방에서 한꺼번에 모인다',
     round: { kind: 'missile', speed: 62, life: 2.6, damage: 7.5, impact: 2.3, girth: 0.8, blast: 2.4, home: { wait: 0.14, turn: 6.4, accel: 240, top: 175 } },
     count: 16, gap: 0.03, cool: 5.6,
   },
@@ -79,17 +72,14 @@ export const PODS: Readonly<Record<Line, PodSpec>> = {
 /** 등 계열이 정한다. */
 export const CANNONS: Readonly<Record<Line, CannonSpec>> = {
   dawn: {
-    name: '유탄포', what: '멈춰 서서 한 발. 땅에 맞아도 터진다',
     round: { kind: 'shell', speed: 215, life: 1.4, damage: 165, impact: 44, girth: 1, blast: 8 },
     aim: 0.26, brace: 0.62, cool: 7, kick: 30,
   },
   mute: {
-    name: '파성포', what: '오래 버티고 쏘는 가장 무거운 한 발',
     round: { kind: 'shell', speed: 175, life: 1.8, damage: 270, impact: 78, girth: 1.4, blast: 11 },
     aim: 0.46, brace: 0.95, cool: 10.5, kick: 46,
   },
   after: {
-    name: '관통포', what: '거의 멈추지 않고 쏘는 빛의 창',
     round: { kind: 'rail', speed: 900, life: 0.32, damage: 180, impact: 30, girth: 0.9 },
     aim: 0.16, brace: 0.36, cool: 6.4, kick: 20,
   },
@@ -112,24 +102,19 @@ export const LEGS: Readonly<Record<Line, LegSpec>> = {
 
 /** 칼 계열이 정하는 버릇. */
 export interface EdgeSpec {
-  what: string;
   /** 다 쓴 칼이 식는 시간과, 한 번 벨 때 균형을 깎는 힘. */
   rest: number;
   crush: number;
 }
 export const EDGES: Readonly<Record<Line, EdgeSpec>> = {
-  dawn: { what: '베는 힘과 식는 시간이 고르다', rest: 1, crush: 1 },
-  mute: { what: '균형을 크게 깎고 천천히 식는다', rest: 1.25, crush: 1.3 },
-  after: { what: '빨리 식어 자주 벤다', rest: 0.72, crush: 0.88 },
+  dawn: { rest: 1, crush: 1 },
+  mute: { rest: 1.25, crush: 1.3 },
+  after: { rest: 0.72, crush: 0.88 },
 };
 
-const WEAPONS: Partial<Record<Slot, Readonly<Record<Line, WeaponInfo>>>> = { arms: GUNS, shoulders: PODS, back: CANNONS };
-
-/** 자리와 계열이 정하는 무기나 버릇을 한 줄로 적는다. */
-export function gear(slot: Slot, line: Line): string {
-  const weapon = WEAPONS[slot]?.[line];
-  if (weapon) return `<b>${weapon.name}</b>${weapon.what}`;
-  return (slot === 'legs' ? LEGS : EDGES)[line].what;
+/** 다리와 칼의 계열이 정하는 버릇을 한 줄로 적는다. 무기의 이름과 설명은 lore.ts에 있다. */
+export function gear(slot: 'legs' | 'blade', line: Line): string {
+  return slot === 'legs' ? LEGS[line].what : LORE.edges[line];
 }
 
 /** 무기 하나를 무엇으로 싣고, 얼마나 센가. */

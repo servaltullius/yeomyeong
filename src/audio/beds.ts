@@ -139,7 +139,7 @@ const wind: Bed = {
       },
     },
     {
-      id: 'wires', name: '우는 전선', note: '머리 위 전선이 바람에 가늘게 운다. 가장 쓸쓸하다', trim: 0.68,
+      id: 'wires', name: '우는 쇠줄', note: '높이 걸린 쇠줄이 바람에 가늘게 운다. 가장 쓸쓸하다', trim: 0.68,
       build(v) {
         const bed = v.knob();
         for (const [f, speed, depth, k] of [[311, 0.11, 26, 1], [466, 0.07, 34, 0.7], [698, 0.13, 40, 0.35]] as const) {

@@ -138,6 +138,135 @@ describe('건물 사이의 카메라', () => {
     }
   });
 
+  it('카메라가 건물 안으로 들어가면 그 건물을 통째로 걷고, 나오면 되돌린다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const house = { x: 0, z: -30, w: 40, d: 40, yaw: 0, low: 0, top: 44 };
+    const chase = new ChaseClass(new PerspectiveCamera(46, 16 / 9, 0.3, 2000));
+    chase.terrain = new Terrain({ blocks: [house], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 200 }] });
+    const settle = (at: Vector3): void => {
+      chase.snap(0, at);
+      for (let i = 0; i < 60; i++) chase.update(1 / 60, at, new Vector3(), null, 0, 0, 0);
+    };
+    // 여유 있게 떨어진 자리와, 벽에 등을 댄 자리
+    for (const z of [-4, -7.7]) {
+      settle(new Vector3(0, 0, z));
+      expect(chase.shells.map((s) => s.block)).toEqual([house]);
+    }
+    expect(chase.veil).toBeGreaterThan(0.9);
+    expect(chase.shells[0]!.k).toBeGreaterThan(0.9);
+    settle(new Vector3(0, 0, 60));
+    expect(chase.shells).toEqual([]);
+    // 지붕을 딛고 있으면 발밑이 사라지지 않게 둔다
+    settle(new Vector3(0, 44, -30));
+    expect(chase.shells).toEqual([]);
+  });
+
+  it('건물은 한 장면 만에 사라지거나 나타나지 않는다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const house = { x: 0, z: -30, w: 40, d: 40, yaw: 0, low: 0, top: 44 };
+    const chase = new ChaseClass(new PerspectiveCamera(46, 16 / 9, 0.3, 2000));
+    chase.terrain = new Terrain({ blocks: [house], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 200 }] });
+    const at = new Vector3(0, 0, 60);
+    chase.snap(0, at);
+    let [last, most] = [0, 0];
+    // 벽 앞까지 물러났다가 되돌아온다
+    for (let i = 0; i < 480; i++) {
+      at.z += i < 240 ? (at.z > -7.7 ? -0.5 : 0) : 0.5;
+      chase.update(1 / 60, at, new Vector3(0, 0, i < 240 ? -30 : 30), null, 0, 0, 0);
+      const k = chase.shells[0]?.k ?? 0;
+      most = Math.max(most, k);
+      expect(Math.abs(k - last)).toBeLessThan(0.3);
+      last = k;
+    }
+    expect(most).toBeGreaterThan(0.9);
+    expect(last).toBe(0);
+  });
+
+  it('카메라가 맞붙은 건물을 차례로 지나가도 건물마다 서서히 사라지고 돌아온다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const row = [-60, 0, 60].map((z) => ({ x: -40, z, w: 40, d: 60, yaw: 0, low: 0, top: 44 }));
+    const chase = new ChaseClass(new PerspectiveCamera(46, 16 / 9, 0.3, 2000));
+    chase.terrain = new Terrain({ blocks: row, gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 200 }] });
+    // 벽을 등지고 벽을 따라 달린다
+    const at = new Vector3(-12, 0, -80);
+    chase.snap(Math.PI / 2, at);
+    const gone = new Set<unknown>();
+    let was = new Map<unknown, number>();
+    for (let i = 0; i < 320; i++) {
+      at.z += 0.5;
+      chase.update(1 / 60, at, new Vector3(0, 0, 30), null, 0, 0, 0);
+      const now = new Map<unknown, number>(chase.shells.map((s) => [s.block, s.k]));
+      for (const b of row) expect(Math.abs((now.get(b) ?? 0) - (was.get(b) ?? 0))).toBeLessThan(0.3);
+      for (const [b, k] of now) if (k > 0.9) gone.add(b);
+      was = now;
+    }
+    expect(gone.size).toBe(3);
+  });
+
+  it('판정보다 높이 솟은 지붕 속에 카메라가 들어가도 그 건물을 걷고, 지붕에 가려도 앞을 튼다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const { FIELD, PLOTS } = await import('../src/game/field');
+    const { Town } = await import('../src/gfx/town');
+    const terrain = new Terrain(FIELD);
+    terrain.roofs = new Town(new MeshBasicMaterial()).roofs;
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    chase.terrain = terrain;
+    // 서쪽 공방의 판정은 30m에서 끝나지만 둥근 지붕은 45m까지 솟았다
+    const hall = PLOTS.find((p) => p.skin === 'hall' && p.top === 30)!;
+    const at = new Vector3(-42, 32, hall.z);
+    chase.snap(Math.PI / 2, at);
+    for (let i = 0; i < 60; i++) chase.update(1 / 60, at, new Vector3(), null, 0, 0, 0);
+    expect(camera.position.y).toBeGreaterThan(hall.top + 1.4);
+    expect(chase.shells.map((s) => s.block)).toEqual([hall]);
+    expect(chase.veil).toBeGreaterThan(0.9);
+    // 규칙은 지붕을 모른다
+    expect(terrain.clear(chase.sight, camera.position)).toBe(true);
+    // 지붕보다 높이 떠 있으면 걷지 않는다
+    at.y = 56;
+    for (let i = 0; i < 120; i++) chase.update(1 / 60, at, new Vector3(), null, 0, 0, 0);
+    expect(chase.shells).toEqual([]);
+    expect(chase.veil).toBe(0);
+  });
+
+  it('지붕 가장자리에 발을 걸치고 서도 딛고 선 건물은 걷지 않고, 윗면 높이가 같은 다른 건물은 걷는다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const { FIELD, PLOTS } = await import('../src/game/field');
+    const { HERO_RADIUS } = await import('../src/game/battle');
+    const { Town } = await import('../src/gfx/town');
+    const terrain = new Terrain(FIELD);
+    terrain.roofs = new Town(new MeshBasicMaterial()).roofs;
+    /** 그 자리에 선 여명을 뒤에서 볼 때 카메라가 든 건물들과, 걷은 건물들. */
+    const stand = (at: Vector3, yaw: number): { around: unknown[]; gone: unknown[]; perch: unknown } => {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      chase.terrain = terrain;
+      chase.snap(yaw, at);
+      for (let i = 0; i < 60; i++) chase.update(1 / 60, at, new Vector3(), null, 0, 0, 0);
+      return { around: terrain.around(camera.position, 1.4), gone: chase.shells.map((s) => s.block), perch: chase.perch };
+    };
+    let over = 0;
+    for (const b of PLOTS.filter((p) => p.skin === 'hall' || p.skin === 'tower')) {
+      // 길 쪽으로 난 벽을 1m 넘어선 자리. 규칙은 아직 딛고 선 것으로 친다
+      const side = b.x > 22 ? -1 : 1;
+      const at = new Vector3(b.x + side * (b.w / 2 + 1), b.top, b.z);
+      if (terrain.floor(at.x, at.z, at.y, HERO_RADIUS) !== b.top) continue;
+      const { around, gone, perch } = stand(at, (side * Math.PI) / 2);
+      // 시야를 튼 만큼 걷을 때도 바닥은 남겨야 해서, 무엇을 딛고 있는지 그림에 알린다
+      expect(perch).toBe(b);
+      if (around.includes(b)) over++;
+      expect(gone, `${b.skin} ${b.x} ${b.z}`).not.toContain(b);
+    }
+    expect(over).toBeGreaterThan(3);
+    // 기중기의 다리와 그 뒤의 공방은 윗면이 둘 다 40m다
+    const twin = PLOTS.find((p) => p.skin === 'hall' && p.top === 40 && p.x < 22)!;
+    const leg = PLOTS.find((p) => p.skin === 'leg' && p.x < 22 && p.z === -650)!;
+    expect(leg.top).toBe(twin.top);
+    const { around, gone } = stand(new Vector3(leg.x, leg.top, leg.z), Math.atan2(leg.x - twin.x, leg.z - twin.z));
+    expect(around).toContain(twin);
+    expect(gone).toContain(twin);
+  });
+
   it('출격하자마자 달려도 첫 장부터 여명이 화면 안에 있다', async () => {
     const { raid } = await import('./raid');
     const r = raid({ seed: 1 });
@@ -211,6 +340,35 @@ describe('잡졸의 다리', () => {
   });
 });
 
+describe('균형을 잃은 문지기', () => {
+  it.each(['walker', 'bastion'] as const)('%s가 주저앉아도 몸이 땅속으로 들어가지 않는다', async (kind) => {
+    const { raid } = await import('./raid');
+    const { Squad } = await import('../src/game/squad');
+    const r = raid({ seed: 4 });
+    r.mission.step = () => {};
+    r.battle.troops.clear();
+    const t = r.battle.troops.deploy(kind, 22, -620, Math.PI);
+    const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+    const meshes = squad['meshes'] as unknown as Record<string, InstancedMesh>;
+    const body = kind === 'walker' ? 'walkerBody' : 'bastionHull';
+    const lowest = (): number => {
+      const m = new Matrix4();
+      meshes[body]!.getMatrixAt(0, m);
+      const at = meshes[body]!.geometry.getAttribute('position');
+      let low = Infinity;
+      for (let i = 0; i < at.count; i++) low = Math.min(low, new Vector3().fromBufferAttribute(at, i).applyMatrix4(m).y);
+      return low;
+    };
+    t.go('roam');
+    for (let i = 0; i < 120; i++) squad.update(1 / 60, [t]);
+    const before = lowest();
+    t.go('stun');
+    for (let i = 0; i < 120; i++) squad.update(1 / 60, [t]);
+    expect(lowest()).toBeLessThan(before - 0.3);
+    expect(lowest()).toBeGreaterThan(0);
+  });
+});
+
 describe('잡졸의 등장과 잔해', () => {
   it('한 발만 쏘는 큰 포도 쏘는 순간 포신이 되밀린다', async () => {
     const { raid } = await import('./raid');
@@ -238,6 +396,35 @@ describe('잡졸의 등장과 잔해', () => {
       }
       expect([kind, arm, shots]).toEqual([kind, arm, fire.count]);
     });
+  });
+
+  it('곧게 솟는 유도탄은 포를 어디로 들든 등의 관 입에서 나온다', async () => {
+    const { raid } = await import('./raid');
+    const { TROOP } = await import('../src/game/troops');
+    const arm = TROOP.bastion.fires.findIndex((f) => f.out);
+    const fire = TROOP.bastion.fires[arm]!;
+    const r = raid({ seed: 1 });
+    r.mission.step = () => {};
+    r.hero.position.set(34, 0, -700);
+    r.battle.hero.hp = r.battle.hero.max = 1e6;
+    r.battle.troops.clear();
+    const t = r.battle.troops.deploy('bastion', 34, -662, Math.PI);
+    t.cools.fill(1e6);
+    // 높이 떠 있는 것을 겨누는 만큼 포를 들고 있게 한다
+    const step = (): void => { t.pitch = 0.6; r.battle.play(1 / 60, IDLE, () => r.battle.freeze > 0); };
+    for (let i = 0; i < 90; i++) step();
+    t.cools[arm] = 0;
+    const seen: number[] = [];
+    const launch = r.battle.rounds.launch.bind(r.battle.rounds);
+    r.battle.rounds.launch = (...args) => {
+      const [, spec, , at] = args;
+      if (spec === fire.round) seen.push(Math.min(...fire.from.map(([x, y, z]) => at.distanceTo(new Vector3(x, y, z).applyAxisAngle(new Vector3(0, 1, 0), t.yaw).add(t.at)))));
+      return launch(...args);
+    };
+    for (let i = 0; i < 60 * 6 && seen.length < fire.count; i++) step();
+    expect(t.pitch).toBeGreaterThan(0.5);
+    expect(seen.length).toBe(fire.count);
+    expect(Math.max(...seen)).toBeLessThan(0.05);
   });
 
   it.each([24, 33, 45, 60, 144])('초당 %d장이어도 내려서는 순간을 한 번씩 빠짐없이 알린다', async (fps) => {
@@ -285,6 +472,50 @@ describe('잡졸의 등장과 잔해', () => {
 });
 
 describe('도시의 그림', () => {
+  it('그린 점마다 제 건물의 번호가 적혀 있어, 맞붙은 이웃을 두고 한 채만 걷을 수 있다', async () => {
+    const { DOORS, PLOTS } = await import('../src/game/field');
+    const { inside } = await import('../src/game/terrain');
+    const { Town } = await import('../src/gfx/town');
+    const town = new Town(new MeshBasicMaterial());
+    const all = [...PLOTS, ...DOORS];
+    const drawn = new Set<number>();
+    let far = 0;
+    for (const mesh of town.group.children as Mesh[]) {
+      const [at, seed] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('aSeed')];
+      for (let i = 0; i < at.count; i++) {
+        const home = Math.floor(seed.getX(i));
+        if (home === 0) continue;
+        drawn.add(home);
+        const b = all[home - 1]!;
+        const [x, z] = inside(b, at.getX(i) + mesh.position.x, at.getZ(i) + mesh.position.z);
+        if (b.skin !== 'gate') far = Math.max(far, Math.abs(x) - b.w / 2, Math.abs(z) - (b.round ? b.w : b.d) / 2);
+      }
+    }
+    expect(drawn.size).toBe(all.length);
+    expect(all.every((p, i) => town.homes.get(p) === i + 1)).toBe(true);
+    // 기중기의 두 다리를 잇는 가새가 제 자리에서 가장 멀리 나온다
+    expect(far).toBeLessThan(9);
+  });
+
+  it('올라설 수 있는 것 위로는 낮은 장식만 솟는다. 총알은 판정의 윗면 위를 그대로 지나간다', async () => {
+    const { RoofChart } = await import('../src/gfx/roofs');
+    const { Town } = await import('../src/gfx/town');
+    const { FIELD, PLOTS } = await import('../src/game/field');
+    const { FLIGHT } = await import('../src/game/thrust');
+    const peaks = new Map<unknown, number>();
+    const read = vi.spyOn(RoofChart.prototype, 'read').mockImplementation((b, lists) => void peaks.set(b, lists.reduce((high, list) => list.reduce((y, v, i) => (i % 3 === 1 ? Math.max(y, v) : y), high), 0)));
+    new Town(new MeshBasicMaterial());
+    read.mockRestore();
+    const open = (x: number, z: number): boolean => FIELD.rooms.some((r) => (r.how === 'rect' ? x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1 : Math.hypot(x - r.x, z - r.z) < r.r));
+    const stood = PLOTS.filter((p) => p.skin !== 'gate' && p.top < FLIGHT.ceiling && [-1, 0, 1].some((u) => [-1, 0, 1].some((v) => {
+      // 앞 가장자리만 구역에 걸친 문탑은 뺀다. 가운데의 등불까지는 갈 수 없다
+      const [x, z, c, s] = [u * Math.max(p.w / 2 - 3.5, 0), v * Math.max(p.d / 2 - 3.5, 0), Math.cos(p.yaw), Math.sin(p.yaw)];
+      return open(p.x + x * c + z * s, p.z - x * s + z * c);
+    })));
+    expect(stood.length).toBeGreaterThan(20);
+    expect(stood.map((p) => [p.skin, p.x, p.z, Math.max(Math.round((peaks.get(p)! - p.top) * 10) / 10, 3)])).toEqual(stood.map((p) => [p.skin, p.x, p.z, 3]));
+  });
+
   it('속이 꽉 찬 덩어리는 어느 면에서도 뚫려 보이지 않는다', async () => {
     const { Town } = await import('../src/gfx/town');
     const { PLOTS } = await import('../src/game/field');

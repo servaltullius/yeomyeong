@@ -1,8 +1,10 @@
 import type { Vector3 } from 'three';
-import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Main, type Slot, type Stat } from '../parts/catalog';
+import { LORE } from '../lore';
+import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Line, type Main, type Slot, type Stat } from '../parts/catalog';
 import { choices, met, shelved, SORTIES, type Sortie, type Stock } from '../parts/hangar';
 import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
 import { gear } from './arms';
+import type { Mount } from './events';
 import { FOES, type FoeKind, type Tune } from './tune';
 
 export interface BayHost {
@@ -23,12 +25,6 @@ export interface BayHost {
   leave(): void;
 }
 
-/** 출격하는 방식의 이름. */
-const SORTIE: Record<Sortie, { name: string; what: string }> = {
-  raid: { name: '임무', what: '부대를 뚫고 간다' },
-  duel: { name: '결투', what: '곧바로 맞붙는다' },
-};
-
 const MAINS = Object.keys(MAIN) as Main[];
 /** 오각형에 없는 나머지 수치. */
 const REST = STATS.filter((s) => !(MAINS as Stat[]).includes(s));
@@ -41,13 +37,31 @@ const delta = (now: number, next: number, good = next > now): string => {
   const by = Math.round(next * 100) - Math.round(now * 100);
   return by === 0 ? '' : `<em class="${good ? 'up' : 'down'}">${signed(by)}</em>`;
 };
+/** 무기가 실리는 자리. 나머지 자리는 움직임의 버릇만 바뀐다. */
+const MOUNT: Readonly<Record<Exclude<Slot, 'legs' | 'blade'>, Mount>> = { arms: 'gun', shoulders: 'pod', back: 'cannon' };
+/** 자리와 계열이 정하는 무기나 버릇 한 줄. */
+const habit = (slot: Slot, line: Line): string => {
+  if (slot === 'legs' || slot === 'blade') return gear(slot, line);
+  const { name, what } = LORE.weapons[MOUNT[slot]][line];
+  return `<b>${name}</b>${what}`;
+};
 export const title = (p: Part): string => `<b class="g-${p.grade}">${name(p)}</b>`;
+
+/** 부품이 어디서 온 것인가. 신의 도구는 계열과 유래가 다르다. */
+const origin = (p: Part): string => (p.grade === 'proto' && LORE.relics?.[p.line]?.[p.slot]) || LINE[p.line].from;
 
 /** 뜯어낼 수 있는 때. */
 const source = (slot: Slot, rival: string): string => {
   const order = SPOILS.indexOf(slot);
-  return order === SPOILS.length - 1 ? `${rival}을 쓰러뜨리면 나옵니다.` : `${rival}의 장갑을 ${['첫', '두', '세', '네'][order]} 번째로 뜯어내면 나옵니다.`;
+  return order === SPOILS.length - 1 ? `${rival}을 쓰러뜨리면 나옵니다.` : `${rival}의 장갑판을 ${['첫', '두', '세', '네'][order]} 번째로 뜯어내면 나옵니다.`;
 };
+
+/** 오각형을 두르는 눈금 고리. */
+const DIAL = Array.from({ length: 60 }, (_, i) => {
+  const a = (i * 6 * Math.PI) / 180;
+  const [c, s, from] = [Math.cos(a), Math.sin(a), i % 12 === 9 ? 62 : i % 3 ? 65 : 63.5];
+  return `M${(c * from).toFixed(1)} ${(s * from).toFixed(1)}L${(c * 67).toFixed(1)} ${(s * 67).toFixed(1)}`;
+}).join('');
 
 /** 주 능력치 다섯을 오각형으로. next가 있으면 바꿔 달았을 때를 겹쳐 그린다. */
 function star(now: Tune, next: Tune): string {
@@ -59,17 +73,17 @@ function star(now: Tune, next: Tune): string {
     return [Math.cos(a) * r, Math.sin(a) * r];
   };
   const ring = (r: (i: number) => number): string => MAINS.map((_, i) => at(i, r(i)).map((v) => v.toFixed(1)).join()).join(' ');
-  const shape = (t: Tune): string => ring((i) => (62 * (t[MAINS[i]!] - low)) / (high - low));
+  const shape = (t: Tune): string => ring((i) => (60 * (t[MAINS[i]!] - low)) / (high - low));
   const labels = MAINS.map((m, i) => {
-    const [x, y] = at(i, 80);
+    const [x, y] = at(i, 85);
     const by = Math.round(next[m] * 100) - Math.round(now[m] * 100);
     return `<text x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}">${MAIN[m].name}</text><text class="n ${by > 0 ? 'up' : by < 0 ? 'down' : ''}" x="${x.toFixed(1)}" y="${(y + 12).toFixed(1)}">${whole(next[m])}</text>`;
   }).join('');
-  const spokes = MAINS.map((_, i) => `M0 0L${at(i, 62).map((v) => v.toFixed(1)).join(' ')}`).join('');
-  return `<svg class="star" viewBox="-108 -98 216 188" role="img" aria-label="${MAINS.map((m) => `${MAIN[m].name} ${whole(next[m])}`).join(', ')}"><polygon class="web" points="${ring(() => 62)}"/><polygon class="web" points="${ring(() => 31)}"/><path class="web" d="${spokes}"/><polygon class="now" points="${shape(now)}"/>${next === now ? '' : `<polygon class="next" points="${shape(next)}"/>`}${labels}</svg>`;
+  const spokes = MAINS.map((_, i) => `M0 0L${at(i, 60).map((v) => v.toFixed(1)).join(' ')}`).join('');
+  return `<svg class="star" viewBox="-112 -100 224 194" role="img" aria-label="${MAINS.map((m) => `${MAIN[m].name} ${whole(next[m])}`).join(', ')}"><circle class="rim" r="67"/><path class="rim" d="${DIAL}"/><polygon class="web" points="${ring(() => 60)}"/><polygon class="web" points="${ring(() => 30)}"/><path class="web" d="${spokes}"/><polygon class="now" points="${shape(now)}"/>${next === now ? '' : `<polygon class="next" points="${shape(next)}"/>`}${labels}</svg>`;
 }
 
-/** 격납고. 뜯어 온 부품을 골라 여명에 단다. */
+/** 황동 공방. 뜯어 온 부품을 골라 여명에 단다. */
 export class Bay {
   private readonly root = document.createElement('div');
   private readonly rack = document.createElement('section');
@@ -86,7 +100,7 @@ export class Bay {
   constructor(parent: HTMLElement) {
     this.root.className = 'bay';
     this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-label', '격납고');
+    this.root.setAttribute('aria-label', LORE.bay);
     this.root.hidden = true;
     this.rack.className = 'rack';
     this.frame.className = 'frame';
@@ -210,7 +224,7 @@ export class Bay {
       const known = open.includes(f);
       return `<button type="button" class="rival" data-foe="${f}" aria-pressed="${f === rival}"${known ? '' : ' disabled'}><b>${known ? name : '???'}</b>${(known ? [what, `${LINE[line].name} 부품이 많음`] : ['아직 만나지 못함', `위험 ${meet - 1}을 이기면 나타남`]).map((t) => `<small>${t}</small>`).join('')}</button>`;
     }).join('');
-    const plans = SORTIES.map((s) => `<button type="button" class="plan" data-plan="${s}" aria-pressed="${s === sortie}"><b>${SORTIE[s].name}</b><small>${SORTIE[s].what}</small></button>`).join('');
+    const plans = SORTIES.map((s) => `<button type="button" class="plan" data-plan="${s}" aria-pressed="${s === sortie}"><b>${LORE.sorties[s].name}</b><small>${LORE.sorties[s].what}</small></button>`).join('');
     this.foot.innerHTML = `<div class="match"><div class="plans" role="group" aria-label="출격하는 방식">${plans}</div><kbd>T</kbd><div class="rivals" role="group" aria-label="상대">${foes}${open.length > 1 ? '<kbd>F</kbd>' : ''}</div><div class="danger"><button type="button" class="less" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" class="more" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div></div><div class="depart">${gate ? '<button type="button" class="anew">처음부터</button>' : ''}<button type="button" class="go">${gate ? `<small>${gate}번째 문에서</small>` : ''}출격 <kbd>R</kbd></button></div>`;
     const on = (at: string, run: () => void): void => this.foot.querySelector(at)!.addEventListener('click', run);
     for (const f of FOES) on(`[data-foe="${f}"]`, () => this.pit(f));
@@ -237,7 +251,7 @@ export class Bay {
   /** 온몸. 자리마다 지금 단 부품을 보여 준다. from은 방금 보고 나온 자리다. */
   private overview(from: Slot | null): void {
     const stock = this.host!.stock();
-    this.rack.innerHTML = `<header><button type="button" class="leave"><kbd>Esc</kbd>돌아가기</button><h2>격납고</h2></header>`;
+    this.rack.innerHTML = `<header><button type="button" class="leave"><kbd>Esc</kbd>돌아가기</button><h2>${LORE.bay}</h2></header>`;
     this.rack.querySelector('.leave')!.addEventListener('click', () => this.back());
     const list = document.createElement('div');
     list.className = 'parts';
@@ -253,7 +267,7 @@ export class Bay {
       tag.className = `tag g-${p.grade}${rises ? ' rises' : ''}`;
     }
     this.rack.append(list);
-    if (stock.shelf.length === 0 && SLOTS.every((s) => stock.worn[s].id === 0)) this.rack.insertAdjacentHTML('beforeend', '<p class="empty">아직 뜯어 온 부품이 없습니다. 적의 장갑을 부수면 떨어지고, 지더라도 떨어진 것은 가져옵니다. 모아 베기로 뜯으면 좋은 것이 더 자주 나옵니다.</p>');
+    if (stock.shelf.length === 0 && SLOTS.every((s) => stock.worn[s].id === 0)) this.rack.insertAdjacentHTML('beforeend', '<p class="empty">아직 뜯어 온 부품이 없습니다. 적의 장갑판을 부수면 떨어지고, 지더라도 떨어진 것은 가져옵니다. 모아치기로 뜯으면 좋은 것이 더 자주 나옵니다.</p>');
   }
 
   /** 한 자리에 달 수 있는 것을 늘어놓고, 번호가 focus인 줄에 초점을 둔다. */
@@ -272,7 +286,7 @@ export class Bay {
       const on = p === worn;
       const notes = p.bonuses.map((b) => `${BONUS[b.stat].name} ${signed(b.value)}%`);
       const kind = p.level === 0 ? '처음부터 단 부품' : `${LINE[p.line].name} ${GRADE[p.grade].name} · 위험 ${p.level}`;
-      const row = this.row(`${title(p)}<span class="n">${whole(power(p))}${on ? '' : delta(power(worn), power(p))}</span><small>${on ? '<strong>장착 중</strong> · ' : ''}${kind}</small><small class="gear">${gear(slot, p.line)}</small>${p.grade === 'proto' ? `<small class="g-proto">${TRAIT[SLOT[slot].trait].name}: ${TRAIT[SLOT[slot].trait].what}</small>` : ''}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, () => this.put(p));
+      const row = this.row(`${title(p)}<span class="n">${whole(power(p))}${on ? '' : delta(power(worn), power(p))}</span><small>${on ? '<strong>장착 중</strong> · ' : ''}${kind}</small><small class="gear">${habit(slot, p.line)}</small>${p.grade === 'proto' ? `<small class="g-proto">${TRAIT[SLOT[slot].trait].name}: ${TRAIT[SLOT[slot].trait].what}</small>` : ''}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, () => this.put(p));
       row.classList.toggle('on', on);
       row.setAttribute('aria-current', String(on));
       row.addEventListener('focus', () => this.try(p));
@@ -333,6 +347,6 @@ export class Bay {
     const sets = LINES.map((l) => [l, count(wear, l)] as const).filter(([, n]) => n > 0 && n < 3)
       .map(([l, n]) => `<li class="dim"><b>${LINE[l].name} ${n}/3</b>셋을 맞추면 ${TRAIT[LINE[l].set].name}: ${TRAIT[LINE[l].set].what}</li>`);
     const about = this.trying ?? (this.slot && worn[this.slot].level > 0 ? worn[this.slot] : null);
-    this.frame.innerHTML = `${star(now, next)}${rest.length ? `<ul class="rest">${rest.join('')}</ul>` : ''}${traits.length + sets.length ? `<ul class="traits">${traits.join('')}${sets.join('')}</ul>` : ''}${about ? `<p class="from">${LINE[about.line].from}</p>` : ''}`;
+    this.frame.innerHTML = `${star(now, next)}${rest.length ? `<ul class="rest">${rest.join('')}</ul>` : ''}${traits.length + sets.length ? `<ul class="traits">${traits.join('')}${sets.join('')}</ul>` : ''}${about ? `<p class="from">${origin(about)}</p>` : ''}`;
   }
 }

@@ -1,63 +1,80 @@
-import { BufferAttribute, BufferGeometry, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type IUniform, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type IUniform, type Material } from 'three';
 import type { Round, RoundKind, Rounds } from '../game/rounds';
 import { Sink, type Paint } from '../geo/solid';
 import { NOISE_GLSL } from '../gfx/world';
-import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
+import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 type Rgb = readonly [number, number, number];
 
-/** 줄기 하나가 어떻게 보이나. long은 꼬리(초), wide는 굵기, glow는 머리에 맺힌 빛의 크기. */
+/**
+ * 줄기 하나가 어떻게 보이나. long은 꼬리(초), wide는 굵기, glow는 머리에 맺힌 빛의 크기.
+ * body는 함께 날아가는 황동 몸이고 big은 그 크기다. 음조의 빛줄기로 나갈 때는 몸을 그리지 않는다.
+ */
 interface Look {
   long: number;
   wide: number;
   glow: number;
   heat: number;
+  body?: 'arrow' | 'orb';
+  big?: number;
 }
 const LOOKS: Readonly<Record<RoundKind, Look | null>> = {
-  slug: { long: 0.036, wide: 0.17, glow: 0.8, heat: 1 },
-  pellet: { long: 0.026, wide: 0.12, glow: 0.5, heat: 0.9 },
-  bolt: { long: 0.034, wide: 0.3, glow: 1.7, heat: 1.25 },
-  missile: { long: 0.02, wide: 0.24, glow: 1.5, heat: 1.1 },
-  torpedo: { long: 0.034, wide: 0.5, glow: 2.8, heat: 1.2 },
-  shell: { long: 0.034, wide: 0.46, glow: 2.6, heat: 1.3 },
-  rail: { long: 0.05, wide: 0.55, glow: 3.4, heat: 1.9 },
+  slug: { long: 0.026, wide: 0.11, glow: 0.62, heat: 0.8, body: 'arrow', big: 1 },
+  pellet: { long: 0.018, wide: 0.08, glow: 0.4, heat: 0.7, body: 'arrow', big: 0.62 },
+  bolt: { long: 0.026, wide: 0.17, glow: 1.0, heat: 1, body: 'arrow', big: 1.3 },
+  missile: { long: 0.012, wide: 0.2, glow: 1.0, heat: 0.8, body: 'orb', big: 0.85 },
+  torpedo: { long: 0.016, wide: 0.42, glow: 2.0, heat: 0.9, body: 'orb', big: 1.75 },
+  shell: { long: 0.034, wide: 0.4, glow: 2.2, heat: 1.1, body: 'orb', big: 1.2 },
+  rail: { long: 0.05, wide: 0.6, glow: 2.6, heat: 1.2 },
   crescent: null,
 };
+/** 음조로 쏜 것인가. 꿰뚫는 포와 여명의 어깨 포가 그렇다. 몸 대신 떨리는 빛줄기로 날아간다. */
+export const sung = (from: Round['from'], kind: RoundKind): boolean => kind === 'rail' || (kind === 'shell' && from === 'hero');
+/** 음조의 빛줄기 1미터에 든 떨림의 수. */
+const WAVES = 0.17;
 
 const BEAMS = 360;
-const BODIES = 56;
+const ARROWS = 120;
+const ORBS = 56;
 const ARCS = 8;
 const PLUMES = 56;
-/** 연기 줄 하나의 마디 수와, 마디 사이의 시간(초), 사라지기까지. */
+/** 자취 한 줄의 마디 수와, 마디 사이의 시간(초), 사라지기까지. */
 const KNOTS = 30;
 const KNOT = 0.034;
 const LINGER = 1.05;
 const RINGS = 3;
+/** 여명이 쏜 것과 남이 쏜 것의 몸에 덧입히는 색. 남의 것은 그을린 쇠로 보인다. */
+const COAT = { mine: new Color(1, 1, 1), theirs: new Color(0.44, 0.25, 0.21) } as const;
 
 interface Plume {
   of: Round | null;
   color: Rgb;
   wide: number;
+  /** 증기가 아니라 떨리는 현으로 남나. */
+  sung: boolean;
+  /** 남이 쏜 것인가. 증기 대신 붉게 타는 그을음을 끈다. */
+  hostile: boolean;
   points: { p: Vector3; t: number }[];
 }
 
-/** 날아가는 것들을 그린다. 줄기와 빛, 유도탄의 몸과 연기 줄, 초승달, 땅을 훑는 파동. */
+/** 날아가는 것들을 그린다. 달아오른 황동 화살과 증기를 끄는 황동 구, 음조의 빛줄기, 초승달, 땅을 훑는 파동. */
 export class Tracers {
   readonly meshes: Mesh[];
   /** 갑옷과 같은 재질로 그리는 몸체들. 그림자를 드리운다. */
-  readonly solid: InstancedMesh;
+  readonly solids: readonly [arrow: InstancedMesh, orb: InstancedMesh];
   private readonly beams: { mesh: Mesh; geometry: InstancedBufferGeometry; a: Float32Array; b: Float32Array; c: Float32Array };
   private readonly arcs: { mesh: Mesh; geometry: InstancedBufferGeometry; a: Float32Array; b: Float32Array; c: Float32Array };
   private readonly smoke: { mesh: Mesh; geometry: BufferGeometry; pos: Float32Array; side: Float32Array; info: Float32Array; tint: Float32Array };
   private readonly walls: { mesh: Mesh; at: IUniform<Vector3>; size: IUniform<Vector3>; color: IUniform<Vector3> }[] = [];
-  private readonly plumes: Plume[] = Array.from({ length: PLUMES }, () => ({ of: null, color: [1, 1, 1], wide: 1, points: [] }));
+  private readonly plumes: Plume[] = Array.from({ length: PLUMES }, () => ({ of: null, color: [1, 1, 1], wide: 1, sung: false, hostile: false, points: [] }));
   private readonly uNow = { value: 0 };
-  private readonly tmp = { m: new Matrix4(), q: new Quaternion(), d: new Vector3(), s: new Vector3(), p: new Vector3() };
+  private readonly tmp = { m: new Matrix4(), q: new Quaternion(), roll: new Quaternion(), d: new Vector3(), s: new Vector3(), p: new Vector3() };
 
-  constructor(shared: DepthUniforms, material: Material, body: Paint, nose: Paint, fin: Paint) {
+  /** plate는 황동 몸, trim은 닳은 테와 날개, hot은 달아오른 속의 물감이다. */
+  constructor(shared: DepthUniforms, material: Material, plate: Paint, trim: Paint, hot: Paint) {
     this.beams = this.quads(BEAMS, 7, fxMaterial(
       /* glsl */ `
-attribute vec4 aA, aB, aC; uniform vec2 uResolution; varying vec2 vP; varying vec3 vC; varying float vK, vZ;
+attribute vec4 aA, aB, aC; uniform vec2 uResolution; varying vec2 vP; varying vec3 vC; varying float vK, vZ, vLong;
 void main(){
   vec4 a = projectionMatrix * viewMatrix * vec4(aA.xyz, 1.); vec4 b = projectionMatrix * viewMatrix * vec4(aB.xyz, 1.);
   // 카메라 뒤로 넘어간 꼬리는 앞에서 자른다
@@ -66,14 +83,29 @@ void main(){
   float asp = uResolution.x / uResolution.y; vec2 d = (a.xy / a.w - b.xy / b.w) * vec2(asp, 1.); float len = length(d); d = len > 1e-5 ? d / len : vec2(0., 1.);
   float px = 1.5 / uResolution.y; vec4 c = position.y > 0. ? a : b; float w = aA.w * projectionMatrix[1][1] / c.w; float thin = min(w / px, 1.); w = max(w, px);
   c.xy += (vec2(-d.y, d.x) * position.x + d * position.y) * w / vec2(asp, 1.) * c.w;
-  vP = position.xy; vK = aB.w; vC = aC.rgb * thin; vZ = c.w; gl_Position = c;
+  vP = position.xy; vK = aB.w; vC = aC.rgb * thin; vLong = aC.w; vZ = c.w; gl_Position = c;
 }`,
       /* glsl */ `
-varying vec2 vP; varying vec3 vC; varying float vK, vZ; ${SOFT_GLSL}
+uniform float uTime; varying vec2 vP; varying vec3 vC; varying float vK, vZ, vLong; ${SOFT_GLSL}
 void main(){
-  vec3 c;
-  if (vK > .5) { float r = length(vP); if (r > 1.) discard; c = vC * (exp(-r * r * 26.) * 1.6 + exp(-r * 5.5) * .5) * smoothstep(1., .55, r) + vec3(2.6) * exp(-r * r * 90.); }
-  else { float x = abs(vP.x); float along = smoothstep(-1., .8, vP.y) * smoothstep(1., .9, vP.y); c = (vC * exp(-x * x * 5.) + vec3(6.) * exp(-x * x * 26.) * smoothstep(.1, .9, vP.y)) * along; }
+  vec3 c; float x = abs(vP.x), px = max(fwidth(vP.x), 1e-4);
+  if (vK > 1.5) {
+    // 음조의 빛줄기. 곧은 심을 두 가닥의 떨리는 현이 감고 간다
+    float t = vP.y * .5 + .5, m = t * vLong * ${(WAVES * Math.PI * 2).toFixed(4)}, swell = .62 * sin(t * 3.1416);
+    float wide = max(.045, px * .8), dim = min(.045 / wide, 1.);
+    float one = abs(vP.x - sin(m - uTime * 60.) * swell), two = abs(vP.x + sin(m - uTime * 60.) * swell);
+    float strings = (exp(-one * one / (wide * wide)) + exp(-two * two / (wide * wide))) * dim;
+    float along = smoothstep(0., .5, t) * (1. - smoothstep(.97, 1., t));
+    c = vC * (exp(-x * x * 90.) * 1.1 + strings * .55 + exp(-x * x * 7.) * .09) * along;
+  } else if (vK > .5) {
+    float r = length(vP); if (r > 1.) discard;
+    c = vC * (exp(-r * r * 26.) * 1.5 + exp(-r * 5.5) * .4) * (1. - smoothstep(.55, 1., r));
+  } else {
+    // 달아오른 쇠가 끄는 꼬리. 앞은 뜨겁고 뒤로 갈수록 식는다. 옅은 금빛은 끝까지 금빛으로 남아 붉은 것과 갈린다
+    vec3 cool = mix(vec3(1., .5, .28), vec3(1., .82, .6), smoothstep(.3, .7, vC.g / max(vC.r, 1e-3)));
+    float along = smoothstep(-1., .9, vP.y) * (1. - smoothstep(.92, 1., vP.y));
+    c = mix(vC * cool, vC, along) * (exp(-x * x * 5.) * .6 + exp(-x * x * 26.) * along) * along;
+  }
   gl_FragColor = vec4(c * softFade(vZ, .5) * smoothstep(1.2, 5., vZ), 0.);
 }`,
       { ...shared },
@@ -83,14 +115,17 @@ void main(){
     this.meshes = [this.smoke.mesh, this.beams.mesh, this.arcs.mesh];
     this.pulses(shared);
 
-    // 앞(+y)으로 뾰족한 유도탄. 굵은 것도 크기만 키워 쓴다
-    const s = new Sink();
-    s.lathe({ seg: 12, paint: body, paints: { 0: fin, 1: fin, 5: nose, 6: nose }, profile: [[0, -1], [0.17, -1], [0.2, -0.9], [0.2, 0.3], [0.23, 0.32], [0.23, 0.4], [0.2, 0.44], [0.12, 0.82], [0, 1]] });
-    for (let i = 0; i < 4; i++) s.box({ size: [0.04, 0.5, 0.36], at: [Math.sin((i * Math.PI) / 2) * 0.3, -0.72, Math.cos((i * Math.PI) / 2) * 0.3], rot: [0, i * 90, 0], top: [1, 0.4], shift: [0, -0.1], bevel: 0.01, paint: fin });
-    this.solid = new InstancedMesh(s.toGeometry(), material, BODIES);
-    this.solid.castShadow = true;
-    this.solid.frustumCulled = false;
-    this.solid.count = 0;
+    this.solids = [this.cast(arrow(plate, trim, hot), material, ARROWS), this.cast(orb(plate, trim, hot), material, ORBS)];
+  }
+
+  private cast(s: Sink, material: Material, capacity: number): InstancedMesh {
+    const mesh = new InstancedMesh(s.toGeometry(), material, capacity);
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    // 색을 처음부터 달아 두어야 첫 발에 재질을 다시 만들지 않는다
+    mesh.setColorAt(0, COAT.mine);
+    mesh.count = 0;
+    return mesh;
   }
 
   private quads(capacity: number, order: number, material: Material): Tracers['beams'] {
@@ -138,16 +173,19 @@ void main(){
       /* glsl */ `
 uniform float uTime; varying vec2 vP; varying vec4 vC; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL}
 void main(){
-  float v = clamp(vP.y, 0., 1.); float tip = smoothstep(1., .55, abs(vP.x));
-  float n = vnoise(vec2(vP.x * 22., v * 3. - uTime * 9.));
-  vec3 c = vC.rgb * (pow(v, 2.6) * (.6 + n * 1.1) + smoothstep(.72, .97, v) * 1.6) + vec3(5., 4.4, 4.8) * smoothstep(.88, .985, v) * smoothstep(1., .985, v);
-  gl_FragColor = vec4(c * tip * smoothstep(0., .1, vC.a) * softFade(vZ, .8), pow(v, 2.) * tip * .25);
+  float v = clamp(vP.y, 0., 1.), tip = (1. - smoothstep(.55, 1., abs(vP.x)));
+  // 앞선 날 뒤로 배음의 결이 겹겹이 따라온다
+  float g = (v + sin(vP.x * 26. - uTime * 44.) * .012 * (1. - v)) * 9., px = max(fwidth(g), 1e-4), wide = max(.09, px * .8);
+  float off = abs(fract(g) - .5), hair = exp(-off * off / (wide * wide)) * min(.09 / wide, 1.);
+  float edge = smoothstep(.86, .97, v) * (1. - smoothstep(.985, 1., v));
+  vec3 c = vC.rgb * (hair * pow(v, 1.6) * .75 + pow(v, 3.) * (.2 + vnoise(vec2(vP.x * 14., v * 3. - uTime * 9.)) * .3) + edge * 1.5);
+  gl_FragColor = vec4(c * tip * smoothstep(0., .1, vC.a) * softFade(vZ, .8), pow(v, 2.) * tip * .15);
 }`,
       { ...shared },
     ));
   }
 
-  /** 유도탄이 지나온 자리에 남는 연기 줄. */
+  /** 유도탄이 지나온 자리에 남는 증기 줄과, 음조로 쏜 것이 지나온 자리에서 떨리는 현. */
   private ribbons(shared: DepthUniforms): Tracers['smoke'] {
     const count = PLUMES * KNOTS * 2;
     const geometry = new BufferGeometry();
@@ -156,7 +194,7 @@ void main(){
       geometry.setAttribute(name, new BufferAttribute(data, size).setUsage(DynamicDrawUsage));
       return data;
     };
-    const [pos, side, info, tint] = [make('position', 3), make('aSide', 3), make('aInfo', 4), make('aTint', 3)];
+    const [pos, side, info, tint] = [make('position', 3), make('aSide', 3), make('aInfo', 4), make('aTint', 4)];
     const index: number[] = [];
     for (let k = 0; k < PLUMES; k++) for (let i = 0; i < KNOTS - 1; i++) {
       const o = (k * KNOTS + i) * 2;
@@ -164,24 +202,40 @@ void main(){
     }
     geometry.setIndex(index);
     geometry.setDrawRange(0, 0);
-    // aInfo: 태어난 때, 왼쪽(-1)이냐 오른쪽(1)이냐, 굵기, 줄을 따라 잰 거리
+    // aInfo: 태어난 때, 왼쪽(-1)이냐 오른쪽(1)이냐, 굵기, 줄을 따라 잰 거리. aTint: 색과, 현인지(1) 남이 쏜 것의 그을음인지(0.3)
     const mesh = new Mesh(geometry, fxMaterial(
       /* glsl */ `
-attribute vec3 aSide, aTint; attribute vec4 aInfo; uniform float uNow; varying vec3 vT; varying vec4 vI; varying float vZ;
+attribute vec3 aSide; attribute vec4 aInfo, aTint; uniform float uNow; varying vec4 vT, vI; varying float vZ;
 void main(){
   float age = clamp((uNow - aInfo.x) / ${LINGER.toFixed(2)}, 0., 1.); vec3 to = cameraPosition - position;
-  vec3 s = normalize(cross(aSide, to)); float w = aInfo.z * (.28 + 1.9 * sqrt(age));
-  vec3 p = position + s * aInfo.y * w + vec3(0., age * 1.3, 0.) + vec3(sin(aInfo.w * .21 + uNow), cos(aInfo.w * .17), sin(aInfo.w * .13)) * age * .8;
+  vec3 s = normalize(cross(aSide, to)); vec3 p = position;
+  if (aTint.w > .5) p += s * aInfo.y * aInfo.z;
+  else {
+    // 갓 나온 증기는 가늘고 곧다. 곧 부풀며 바람에 쓸린다
+    p += s * aInfo.y * aInfo.z * (.3 + 2.3 * sqrt(age)) + vec3(1.5, age * 1.2, -.8) * age;
+    p += vec3(sin(aInfo.w * .21 + uNow), cos(aInfo.w * .17), sin(aInfo.w * .13)) * age * .8;
+  }
   vT = aTint; vI = vec4(age, aInfo.y, aInfo.z, aInfo.w); vec4 v = viewMatrix * vec4(p, 1.); vZ = -v.z; gl_Position = projectionMatrix * v;
 }`,
       /* glsl */ `
-varying vec3 vT; varying vec4 vI; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL}
+uniform float uNow; varying vec4 vT, vI; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL} ${WHITE_GLSL}
 void main(){
-  float age = clamp(vI.x, 0., 1.); float x = clamp(abs(vI.y), 0., 1.);
-  float n = vnoise(vec2(vI.w * .55, vI.y * 1.6 + 3.)) * .6 + vnoise(vec2(vI.w * 1.7, vI.y * 3.)) * .4;
-  float body = smoothstep(1., .1, x + (n - .5) * .9) * (1. - age) * (1. - age); float a = body * .62 * softFade(vZ, 1.4) * smoothstep(3., 12., vZ);
-  vec3 smoke = vec3(.36, .37, .4) + vec3(.42, .24, .13) * (vI.y * .5 + .5);
-  gl_FragColor = vec4(smoke * a + vT * exp(-age * 16.) * exp(-x * x * 3.) * .8, a);
+  float age = clamp(vI.x, 0., 1.), y = clamp(vI.y, -1., 1.), x = abs(y), px = max(fwidth(vI.y), 1e-4);
+  if (vT.w > .5) {
+    // 지나간 자리의 공기가 현처럼 떨다 멎는다
+    float left = 1. - min(age * 2.6, 1.), wide = max(.035, px * .8), sum = 0.;
+    for (int i = 0; i < 3; i++) {
+      float k = float(i), at = sin(vI.w * (.16 + k * .11) - uNow * (46. + k * 23.)) * (.16 + k * .24) * left, off = y - at;
+      sum += exp(-off * off / (wide * wide)) * (1. - k * .28);
+    }
+    gl_FragColor = vec4(vT.rgb * sum * min(.035 / wide, 1.) * left * left * .5 * softFade(vZ, .6) * smoothstep(3., 12., vZ), 0.); return;
+  }
+  float n = vnoise(vec2(vI.w * .5, y * 1.5 + 3.)) * .5 + vnoise(vec2(vI.w * 1.3, y * 2.8 + 7.)) * .32 + vnoise(vec2(vI.w * 3.1, y * 6.)) * .18;
+  float body = (1. - smoothstep(.45, 1., x + (n - .5) * 1.2)) * smoothstep(age * .85 - .14, age * .85 + .12, n) * (1. - smoothstep(.5, 1., age));
+  float a = body * .78 * softFade(vZ, 1.4) * smoothstep(3., 12., vZ);
+  vec3 lit = whiteLit(clamp(.5 + y * .35 + (n - .5) * .7, 0., 1.));
+  vec3 c = vT.w > .1 ? lit * vec3(.26, .19, .17) + vT.rgb * exp(-age * 5.) * n * .2 : lit + vT.rgb * exp(-age * 26.) * .22;
+  gl_FragColor = vec4(c * a, a);
 }`,
       { ...shared, uNow: this.uNow },
     ));
@@ -190,7 +244,7 @@ void main(){
     return { mesh, geometry, pos, side, info, tint };
   }
 
-  /** 땅을 훑으며 퍼지는 빛의 담. 높이가 뛰어넘어야 할 높이다. */
+  /** 땅을 훑으며 퍼지는 울림의 담. 밑동에서는 눈이 밀려 솟고, 위로는 떨리는 결이 층층이 선다. 높이가 뛰어넘어야 할 높이다. */
   private pulses(shared: DepthUniforms): void {
     const wall = new CylinderGeometry(1, 1, 1, 160, 1, true).translate(0, 0.5, 0);
     for (let i = 0; i < RINGS; i++) {
@@ -202,14 +256,18 @@ void main(){
 uniform vec3 uAt, uSize; varying vec3 vP; varying float vZ;
 void main(){ vec3 p = uAt + vec3(position.x * (uSize.x - position.y * 1.6), position.y * uSize.y, position.z * (uSize.x - position.y * 1.6)); vP = vec3(position.xz * uSize.x, position.y); vec4 v = viewMatrix * vec4(p, 1.); vZ = -v.z; gl_Position = projectionMatrix * v; }`,
         /* glsl */ `
-uniform vec3 uColor, uSize; uniform float uTime; varying vec3 vP; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL}
+uniform vec3 uColor, uSize; uniform float uTime; varying vec3 vP; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL} ${WHITE_GLSL}
 void main(){
-  float y = clamp(vP.z, 0., 1.); float a = atan(vP.y, vP.x) * 24.;
-  float n = vnoise(vec2(a * 2., y * 3. - uTime * 7.)) * .6 + vnoise(vec2(a * 6., y * 8. - uTime * 15.)) * .4;
-  float flame = smoothstep(y * .95, y * .95 + .32, n * 1.05 + .14 * (1. - y)); float foot = exp(-y * 9.);
+  float y = clamp(vP.z, 0., 1.), a = atan(vP.y, vP.x), soft = softFade(vZ, .6);
+  float sway = sin(a * 48. - uTime * 31.) * sin(a * 7. + uTime * 5.);
+  float g = (y + sway * .02 * (.3 + y)) * 6., px = max(fwidth(g), 1e-4), wide = max(.07, px * .8), off = abs(fract(g) - .5);
+  float hair = exp(-off * off / (wide * wide)) * min(.07 / wide, 1.) * (1. - y * .55);
   // 높이를 알아볼 수 있게 윗선을 한 줄 긋는다
-  float lip = smoothstep(.9, .97, y) * smoothstep(1., .97, y) * .5;
-  gl_FragColor = vec4(uColor * (flame * (1. - y * .8) * .17 + foot * .34 + lip * .3) * uSize.z * softFade(vZ, .6), 0.);
+  float lip = smoothstep(.9, .97, y) * (1. - smoothstep(.97, 1., y)) * .4, foot = exp(-y * 7.);
+  float n = vnoise(vec2(a * 46., y * 3. - uTime * 5.)) * .6 + vnoise(vec2(a * 150., y * 8. - uTime * 9.)) * .4;
+  float snow = smoothstep(y * 1.5, y * 1.5 + .3, n) * .72 * uSize.z * soft;
+  // 주인공을 지나 카메라 앞까지 온 담은 걷어서 화면을 덮지 않게 한다
+  gl_FragColor = vec4(uColor * (hair * .08 + foot * .16 + lip) * uSize.z * soft + (whiteLit(.55) + uColor * foot * .05) * snow, snow) * smoothstep(8., 22., vZ);
 }`,
         { ...shared, uAt: at, uSize: size, uColor: color },
       ));
@@ -226,20 +284,22 @@ void main(){
       p.of = null;
       p.points.length = 0;
     }
-    this.solid.count = this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = 0;
+    for (const mesh of this.solids) mesh.count = 0;
+    this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = 0;
     this.smoke.geometry.setDrawRange(0, 0);
     for (const w of this.walls) w.mesh.visible = false;
   }
 
-  /** 규칙이 한 걸음 나아갈 때마다 연기의 자리를 이어 둔다. */
+  /** 규칙이 한 걸음 나아갈 때마다 자취를 이어 둔다. */
   trace(now: number, rounds: Rounds, color: (round: Round) => Rgb): void {
     for (const r of rounds.live) {
-      if (r.spec.kind !== 'missile' && r.spec.kind !== 'torpedo') continue;
+      const sings = sung(r.from, r.spec.kind);
+      if (!sings && r.spec.kind !== 'missile' && r.spec.kind !== 'torpedo') continue;
       let plume = this.plumes.find((p) => p.of === r);
       if (!plume) {
         plume = this.plumes.find((p) => !p.of && p.points.length === 0);
         if (!plume) continue;
-        Object.assign(plume, { of: r, color: color(r), wide: r.spec.kind === 'torpedo' ? 1.15 : 0.52 });
+        Object.assign(plume, { of: r, color: color(r), sung: sings, hostile: r.from !== 'hero', wide: sings ? 0.8 : r.spec.kind === 'torpedo' ? 1.05 : 0.46 });
         plume.points.push({ p: r.was.clone(), t: now });
       }
       const last = plume.points.at(-1)!;
@@ -272,20 +332,21 @@ void main(){
   }
 
   private shine(rounds: Rounds, color: (round: Round) => Rgb): void {
-    const { beams, arcs, solid, tmp: { m, q, d, s, p } } = this;
+    const { beams, arcs, solids: [arrows, orbs], tmp: { m, q, roll, d, s, p } } = this;
     let n = 0;
     let arc = 0;
-    let body = 0;
-    const beam = (tail: Vector3, head: Vector3, wide: number, glow: boolean, c: Rgb, k: number): void => {
+    arrows.count = orbs.count = 0;
+    const beam = (tail: Vector3, head: Vector3, wide: number, how: 'tail' | 'glow' | 'song', c: Rgb, k: number): void => {
       if (n >= BEAMS) return;
       beams.a.set([head.x, head.y, head.z, wide], n * 4);
-      beams.b.set([tail.x, tail.y, tail.z, glow ? 1 : 0], n * 4);
-      beams.c.set([c[0] * k, c[1] * k, c[2] * k, 0], n * 4);
+      beams.b.set([tail.x, tail.y, tail.z, how === 'song' ? 2 : how === 'glow' ? 1 : 0], n * 4);
+      beams.c.set([c[0] * k, c[1] * k, c[2] * k, head.distanceTo(tail)], n * 4);
       n++;
     };
     for (const r of rounds.live) {
       const c = color(r);
-      const look = LOOKS[r.spec.kind];
+      const sings = sung(r.from, r.spec.kind);
+      const look = sings ? LOOKS.rail : LOOKS[r.spec.kind];
       if (!look) {
         if (arc >= ARCS) continue;
         const { girth, tall = girth } = r.spec;
@@ -297,23 +358,27 @@ void main(){
       }
       const speed = r.v.length();
       d.copy(r.v).divideScalar(speed || 1);
-      const rides = r.spec.kind === 'missile' || r.spec.kind === 'torpedo';
-      const big = r.spec.kind === 'torpedo' ? 1.7 : r.spec.kind === 'shell' ? 1.1 : 0.72;
       p.copy(r.at);
-      if (rides || r.spec.kind === 'shell') {
-        if (body < BODIES) solid.setMatrixAt(body++, m.compose(r.at, q.setFromUnitVectors(s.set(0, 1, 0), d), s.set(big, big, big)));
-        // 유도탄의 빛은 꽁무니에 맺힌다
-        if (rides) p.addScaledVector(d, -big);
+      if (look.body) {
+        const mesh = look.body === 'arrow' ? arrows : orbs;
+        const big = look.big ?? 1;
+        // 날아가는 축으로 돌며 간다
+        q.setFromUnitVectors(s.set(0, 1, 0), d).multiply(roll.setFromAxisAngle(s, r.age * 15));
+        if (mesh.count < mesh.instanceMatrix.count) {
+          mesh.setColorAt(mesh.count, r.from === 'hero' ? COAT.mine : COAT.theirs);
+          mesh.setMatrixAt(mesh.count++, m.compose(r.at, q, s.set(big, big, big)));
+        }
+        // 화살은 촉이, 구는 꽁무니의 구멍이 달아 있다
+        p.addScaledVector(d, look.body === 'arrow' ? big : -big * 0.62);
       }
       // 막 나온 줄기의 꼬리가 총구 뒤로 삐져나오지 않게 한다
       const tail = s.copy(p).addScaledVector(d, -speed * Math.min(look.long, r.age + 0.004) - look.wide);
-      beam(tail, p, look.wide, false, c, look.heat);
-      beam(p, p, look.glow, true, c, look.heat * 0.6);
+      beam(tail, p, look.wide, sings ? 'song' : 'tail', c, look.heat);
+      beam(p, p, look.glow, 'glow', c, look.heat * 0.6);
     }
     beams.geometry.instanceCount = n;
     arcs.geometry.instanceCount = arc;
-    solid.count = body;
-    solid.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.solids) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     for (const g of [n > 0 ? beams.geometry : null, arc > 0 ? arcs.geometry : null]) if (g) for (const name of ['aA', 'aB', 'aC']) g.attributes[name]!.needsUpdate = true;
   }
 
@@ -341,7 +406,8 @@ void main(){
           info[o * 4 + 1] = edge * 2 - 1;
           info[o * 4 + 2] = plume.wide;
           info[o * 4 + 3] = run;
-          tint.set(plume.color, o * 3);
+          tint.set(plume.color, o * 4);
+          tint[o * 4 + 3] = plume.sung ? 1 : plume.hostile ? 0.3 : 0;
         }
       }
       used++;
@@ -352,10 +418,38 @@ void main(){
 
   /** 첫 발을 쏠 때 재질을 만드느라 멈칫하지 않게, 하나씩 켜 둔다. */
   warm(on: boolean): void {
-    this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = this.solid.count = on ? 1 : 0;
-    this.solid.setMatrixAt(0, new Matrix4().makeScale(0, 0, 0));
+    this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = on ? 1 : 0;
+    for (const mesh of this.solids) {
+      mesh.count = on ? 1 : 0;
+      mesh.setMatrixAt(0, new Matrix4().makeScale(0, 0, 0));
+    }
     this.smoke.geometry.setDrawRange(0, on ? 6 : 0);
     for (const w of this.walls) w.mesh.visible = on;
   }
 }
 
+/** 앞(+y)으로 나가는 황동 화살. 네모진 살대에 층진 촉과 짧은 깃이 달렸다. 촉의 이음매가 달아 있다. */
+function arrow(plate: Paint, trim: Paint, hot: Paint): Sink {
+  const s = new Sink();
+  s.lathe({ seg: 6, paint: plate, paints: { 0: hot, 5: trim, 6: trim }, profile: [[0, -1.35], [0.07, -1.35], [0.055, -1.2], [0.055, 0.42], [0.13, 0.46], [0.13, 0.56], [0.07, 0.6]] });
+  s.lathe({ seg: 4, paint: trim, paints: { 0: hot, 1: hot }, profile: [[0.07, 0.58], [0.1, 0.6], [0.1, 0.68], [0.2, 0.72], [0.15, 0.98], [0, 1.42]] });
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    s.box({ size: [0.03, 0.5, 0.17], at: [Math.sin(a) * 0.12, -1.02, Math.cos(a) * 0.12], rot: [0, i * 90, 0], top: [1, 0.3], shift: [0, -0.05], bevel: 0.008, paint: trim });
+  }
+  return s;
+}
+
+/** 황동 구. 허리에 톱니 띠를 둘렀고, 꽁무니(-y)의 구멍에서 증기를 뿜는다. */
+function orb(plate: Paint, trim: Paint, hot: Paint): Sink {
+  const s = new Sink();
+  s.lathe({
+    seg: 18, paint: plate, paints: { 0: hot, 1: trim, 2: trim, 3: trim, 7: trim, 8: hot, 9: trim, 10: trim, 11: trim, 12: hot, 13: trim, 17: trim, 18: trim, 19: trim },
+    profile: [[0, -0.5], [0.15, -0.52], [0.17, -0.7], [0.25, -0.7], [0.28, -0.56], [0.44, -0.43], [0.55, -0.27], [0.61, -0.12], [0.55, -0.1], [0.55, -0.08], [0.64, -0.06], [0.64, 0.06], [0.55, 0.08], [0.55, 0.1], [0.61, 0.12], [0.55, 0.27], [0.44, 0.43], [0.24, 0.58], [0.2, 0.68], [0.08, 0.7], [0, 0.78]],
+  });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    s.box({ size: [0.16, 0.13, 0.12], at: [Math.sin(a) * 0.66, 0, Math.cos(a) * 0.66], rot: [0, (a * 180) / Math.PI, 0], bevel: 0.02, paint: trim });
+  }
+  return s;
+}

@@ -42,7 +42,7 @@ function start(stock: Stock): void {
     console.error(error);
     boot.classList.add('off');
     const drawable = document.createElement('canvas').getContext('webgl2') !== null;
-    hud.fail('시작하지 못했습니다', drawable ? '기체를 조립하다가 오류가 났습니다. 다시 불러와도 같으면 개발자 도구의 콘솔에 원인이 남아 있습니다.' : '이 브라우저에서 3D 그래픽(WebGL2)을 켤 수 없습니다. 하드웨어 가속이 켜져 있는지 확인해 주세요.');
+    hud.fail('시작하지 못했습니다', drawable ? '조립하다가 오류가 났습니다. 다시 불러와도 같으면 개발자 도구의 콘솔에 원인이 남아 있습니다.' : '이 브라우저에서 3D 그래픽(WebGL2)을 켤 수 없습니다. 하드웨어 가속이 켜져 있는지 확인해 주세요.');
   }
 }
 

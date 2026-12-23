@@ -1,74 +1,69 @@
 import type { Paint } from '../geo/solid';
+import { AK, BR } from './brass';
 
-/** 여명의 도장. 오래 싸운 탁한 흰색. 노을을 받으면 누렇게 뜨지 않도록 차갑게 둔다. */
-export const HERO = {
-  white: { color: 0xbec5cb, metal: 0.05, rough: 0.42 },
-  bone: { color: 0x83878c, metal: 0.15, rough: 0.46 },
-  navy: { color: 0x202632, metal: 0.45, rough: 0.34 },
-  orange: { color: 0xff6a13, metal: 0.05, rough: 0.34 },
-  gold: { color: 0xe6bd6a, metal: 0.95, rough: 0.2 },
-  frame: { color: 0x3b3f46, metal: 0.88, rough: 0.36 },
-  dark: { color: 0x15171b, metal: 0.7, rough: 0.44 },
-  steel: { color: 0x9aa1ab, metal: 0.98, rough: 0.24 },
-  eye: { color: 0xa8f7ff, metal: 0, rough: 0.3, glow: 18 },
-  sensor: { color: 0x8ff0ff, metal: 0, rough: 0.3, glow: 8 },
-  core: { color: 0x7fe9ff, metal: 0, rough: 0.3, glow: 5 },
-  line: { color: 0x59dcff, metal: 0, rough: 0.3, glow: 3.2 },
-} as const satisfies Record<string, Paint>;
-
-/** 적 중장기. 그을린 철과 말라붙은 붉은색. */
+/** 화산 밑의 거신에게서 뜯어 온 무기와 부품에 남은 녹과 쇠. */
 export const FOE = {
-  shell: { color: 0x2b2c30, metal: 0.55, rough: 0.46 },
-  plate: { color: 0x3d3a3a, metal: 0.5, rough: 0.5 },
-  rust: { color: 0x7a1b14, metal: 0.25, rough: 0.48 },
-  frame: { color: 0x1c1d20, metal: 0.85, rough: 0.48 },
-  dark: { color: 0x0e0f11, metal: 0.6, rough: 0.6 },
-  steel: { color: 0x74777d, metal: 0.95, rough: 0.36 },
-  brass: { color: 0x8a6a35, metal: 0.9, rough: 0.4 },
-  eye: { color: 0xff2a12, metal: 0, rough: 0.3, glow: 16 },
-  heat: { color: 0xff5a1c, metal: 0, rough: 0.4, glow: 6 },
+  rust: { color: 0x7d3420, metal: 0.55, rough: 0.5 },
+  steel: { color: 0x97764a, metal: 0.95, rough: 0.36 },
 } as const satisfies Record<string, Paint>;
 
-/** 고속형 3호기. 해가 진 뒤의 남빛과 은색. */
+/** 도시를 지키는 자동인형. 밝은 금빛은 주인공만 쓰고, 이쪽은 그을린 청동에 붉은 불을 켠다. */
+export const GUARD = {
+  /** 겉판. 하늘만 비치는 그늘에서도 묵은 청동의 갈색이 남는다. */
+  shell: { color: 0x503d24, metal: 0.86, rough: 0.52 },
+  under: { color: 0x2c2720, metal: 0.8, rough: 0.6 },
+  rim: { color: 0x7d6440, metal: 0.93, rough: 0.4 },
+  /** 겨누는 눈. */
+  eye: { color: 0xff4a1c, metal: 0, rough: 0.3, glow: 14 },
+  /** 화구의 창살 사이로 새는 잔불. */
+  ember: { color: 0xff6a2a, metal: 0, rough: 0.4, glow: 3.5 },
+  /** 불을 뿜는 구멍의 달아오른 안벽. 등이 아니라 달군 쇠로 보일 만큼만 밝다. */
+  hot: { color: 0xff6a2a, metal: 0, rough: 0.4, glow: 1.6 },
+} as const satisfies Record<string, Paint>;
+
+/** 세 번째 거신. 바다 밑에서 건져 올려 녹청이 뒤덮인 구리와 흰 주석. */
 export const AFTER = {
-  indigo: { color: 0x34406e, metal: 0.35, rough: 0.3 },
-  deep: { color: 0x171b30, metal: 0.5, rough: 0.36 },
-  silver: { color: 0xa9b1c6, metal: 0.55, rough: 0.26 },
-  pale: { color: 0xd4dae8, metal: 0.7, rough: 0.2 },
-  lemon: { color: 0xf0d43c, metal: 0.05, rough: 0.34 },
+  indigo: { color: 0x5b7a69, metal: 0.56, rough: 0.6 },
+  deep: { color: 0x2b3a34, metal: 0.55, rough: 0.54 },
+  silver: { color: 0xb9b39c, metal: 0.86, rough: 0.32 },
+  pale: { color: 0xd8d1b8, metal: 0.86, rough: 0.24 },
+  lemon: { color: 0xe6c260, metal: 0.95, rough: 0.24 },
 } as const satisfies Record<string, Paint>;
 
-/** 적의 신호로 다시 일어선 3호기의 빛. 해가 넘어간 직후의 장밋빛이다. */
+/** 심장이 없는 세 번째 거신의 빛. 가둔 불이 보랏빛으로 탄다. */
 export const GHOST = {
-  eye: { color: 0xff5a9c, metal: 0, rough: 0.3, glow: 18 },
-  heart: { color: 0xff3f86, metal: 0, rough: 0.3, glow: 11 },
-  core: { color: 0xff6aa8, metal: 0, rough: 0.3, glow: 5 },
-  line: { color: 0xff4c90, metal: 0, rough: 0.3, glow: 3.4 },
+  eye: { color: 0xb59cff, metal: 0, rough: 0.3, glow: 18 },
+  heart: { color: 0x9a78ff, metal: 0, rough: 0.3, glow: 11 },
+  core: { color: 0xbda8ff, metal: 0, rough: 0.3, glow: 5 },
+  line: { color: 0xa68cff, metal: 0, rough: 0.3, glow: 3.4 },
 } as const satisfies Record<string, Paint>;
 
-/** 여명과 같은 틀에서 나온 자리를 3호기의 색으로 바꾼다. */
+/** 주인공과 같은 틀에서 나온 자리를 세 번째 거신의 색으로 바꾼다. */
 export const REVIVED: readonly (readonly [Paint, Paint])[] = [
-  [HERO.white, AFTER.indigo],
-  [HERO.bone, AFTER.deep],
-  [HERO.navy, AFTER.deep],
-  [HERO.orange, AFTER.lemon],
-  [HERO.gold, AFTER.lemon],
-  // 오래 버려져 은색의 광택이 죽었다
-  [AFTER.silver, { color: 0x8d95aa, metal: 0.45, rough: 0.46 }],
-  [AFTER.pale, { color: 0xb4bacb, metal: 0.45, rough: 0.4 }],
-  [HERO.eye, GHOST.eye],
-  [HERO.sensor, GHOST.core],
-  [HERO.core, GHOST.core],
-  [HERO.line, GHOST.line],
+  [BR.brass, AFTER.indigo],
+  [BR.bronze, AFTER.deep],
+  [BR.gold, { color: 0x9c8450, metal: 0.9, rough: 0.4 }],
+  // 오래 버려져 주석의 광택이 죽었다
+  [AFTER.silver, { color: 0x8f8d7c, metal: 0.7, rough: 0.48 }],
+  [AFTER.pale, { color: 0xb3ad97, metal: 0.7, rough: 0.42 }],
+  [BR.heart, GHOST.eye],
+  [BR.amber, GHOST.core],
+  [BR.vein, GHOST.line],
 ];
 
-/** 시제품의 도장. 계열의 큰 색은 두고, 눈에 띄는 색만 갈아 칠한다. */
+const EBONY: Paint = { color: 0x2b2327, metal: 0.8, rough: 0.26 };
+const OLD_GOLD: Paint = { color: 0xb5842f, metal: 0.92, rough: 0.24 };
+
+/** 유물의 도장. 어느 계열이든 흑단 판에 묵은 금 테를 두른다. */
 export const PROTO: readonly (readonly [Paint, Paint])[] = [
-  [HERO.navy, { color: 0x4a1526, metal: 0.55, rough: 0.28 }],
-  [HERO.orange, HERO.gold],
-  [HERO.bone, { color: 0xb08d4c, metal: 0.9, rough: 0.26 }],
-  [FOE.rust, { color: 0xb5842f, metal: 0.92, rough: 0.24 }],
-  [FOE.plate, { color: 0x57503f, metal: 0.75, rough: 0.34 }],
-  [AFTER.indigo, { color: 0x5b2d6e, metal: 0.5, rough: 0.24 }],
-  [AFTER.lemon, HERO.gold],
+  [BR.bronze, EBONY],
+  [BR.verdigris, OLD_GOLD],
+  [AK.shell, EBONY],
+  [AK.plate, { color: 0x4a3226, metal: 0.86, rough: 0.34 }],
+  [AK.bone, OLD_GOLD],
+  [AK.edge, { color: 0xd0a04a, metal: 0.95, rough: 0.2 }],
+  [FOE.rust, OLD_GOLD],
+  [AFTER.indigo, { color: 0x2c2230, metal: 0.75, rough: 0.24 }],
+  [AFTER.silver, OLD_GOLD],
+  [AFTER.pale, { color: 0xd0a04a, metal: 0.95, rough: 0.2 }],
 ];

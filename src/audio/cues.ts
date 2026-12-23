@@ -1,3 +1,4 @@
+import { LORE } from '../lore';
 import type { Voice } from './desk';
 
 /** 한 번 나고 사라지는 소리들. */
@@ -111,7 +112,7 @@ function borrow(file: string, name: string, note: string, trim: number, rate: nu
 }
 
 const swing: Shot = {
-  kind: 'shot', id: 'swing', name: '휘두르기', when: '여명이나 적이 무기를 휘두를 때', loud: -24, power: 1,
+  kind: 'shot', id: 'swing', name: '휘두르기', when: '나나 적이 무기를 휘두를 때', loud: -24, power: 1,
   takes: [
     original('blade', '큰 칼', '크고 무거운 칼이 휙 지나간다. 짧다', 0.52, SWING),
     original('gust', '몰아치는 바람', '바람이 확 몰렸다가 길게 빠진다', 0.33, SWING),
@@ -120,9 +121,9 @@ const swing: Shot = {
 };
 
 const hit: Shot = {
-  kind: 'shot', id: 'hit', name: '베기가 맞을 때', when: '여명의 칼이 적의 장갑에 박힐 때', loud: -15.6, power: 1.5,
+  kind: 'shot', id: 'hit', name: '무기가 맞을 때', when: '내 무기가 적의 장갑에 박힐 때', loud: -15.6, power: 1.5,
   takes: [
-    original('robot', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음. 낮은 울림보다 쇠 부딪는 소리가 앞선다', 0.39, HIT),
+    original('robot', '거인의 쇳덩이', '데몰리셔의 쇳덩이 타격음. 낮은 울림보다 쇠 부딪는 소리가 앞선다', 0.39, HIT),
     original('slash', '베고 박히는 칼', '큰 칼이 베고 들어가 박힌다. 짧고 날카롭다', 0.6, HIT),
     original('scifi', '육중한 한 방', '낮게 울리는 큰 충격. 가장 무겁고 길다', 0.47, HIT),
     tape('fist', '지난번 소리', '녹음을 겹쳐 만든 것. 비교하려고 남겼다', 1, HIT),
@@ -144,7 +145,7 @@ function metalHit(v: Voice, raw: number): void {
 }
 
 const ready: Shot = {
-  kind: 'shot', id: 'ready', name: '힘이 다 모였을 때', when: '모아 베기를 놓아도 된다는 신호', loud: -26, power: 1,
+  kind: 'shot', id: 'ready', name: '힘이 다 모였을 때', when: '모아치기를 놓아도 된다는 신호', loud: -26, power: 1,
   takes: [
     original('cock', '중화기 장전', '무거운 노리쇠가 철컥 물리고 한 번 더 걸린다', 0.3, READY),
     original('reload', '에너지 장전', '철컥 끼운 뒤 전기가 차오르며 끝난다', 0.23, READY),
@@ -161,10 +162,10 @@ const ready: Shot = {
 };
 
 const flash: Shot = {
-  kind: 'shot', id: 'flash', name: '모아 베기', when: '모은 힘으로 스쳐 지나가며 벨 때', loud: -25, power: 1,
+  kind: 'shot', id: 'flash', name: '모아치기', when: '모은 힘으로 스쳐 지나가며 칠 때', loud: -25, power: 1,
   takes: [
     original('slash', '베고 박히는 칼', '큰 칼이 베고 들어가 박힌다. 가장 짧다', 0.247, FLASH),
-    original('beam', '로봇 에너지포', '로봇이 쏘는 에너지 무기. 낮게 터지고 길게 끌린다', 0.174, FLASH),
+    original('beam', '거인의 에너지포', '거대한 기계가 쏘는 에너지 무기. 낮게 터지고 길게 끌린다', 0.174, FLASH),
     original('cannon', '중화기 발사', '굵은 포를 한 발 쏜다. 굵은 저음이 앞선다', 0.186, FLASH),
     {
       id: 'streak', name: '지난번 소리', note: '코드로 만든 것. 비교하려고 남겼다', trim: 0.315,
@@ -228,10 +229,10 @@ const tear: Shot = {
 };
 
 const step: Shot = {
-  kind: 'shot', id: 'step', name: '발소리', when: '두 기체가 걸을 때. 싸우는 내내 들린다', loud: -26, power: 1.4,
+  kind: 'shot', id: 'step', name: '발소리', when: '나와 적이 걸을 때. 싸우는 내내 들린다', loud: -26, power: 1.4,
   takes: [
-    original('rusty', '녹슨 로봇', '데몰리셔의 발소리. 쿵 디디고 관절이 삐걱댄다', 0.11, STEP),
-    original('giant', '거대 로봇', '바닥이 낮게 울리는 발소리. 더 낮고 조금 길다', 0.1, STEP),
+    original('rusty', '녹슨 거인', '데몰리셔의 발소리. 쿵 디디고 관절이 삐걱댄다', 0.11, STEP),
+    original('giant', '육중한 거인', '바닥이 낮게 울리는 발소리. 더 낮고 조금 길다', 0.1, STEP),
     tape('plate', '지난번 소리', '녹음을 겹쳐 만든 것. 비교하려고 남겼다', 0.26, STEP),
   ],
 };
@@ -249,7 +250,7 @@ const dash: Shot = {
 const skid: Shot = {
   kind: 'shot', id: 'skid', name: '긁으며 멈추기', when: '분사로 달리다 발로 땅을 긁으며 설 때', loud: -25, power: 1,
   takes: [
-    original('metal', '비틀리는 쇠', '로봇의 쇠가 긁히고 비틀린다. 가장 꽉 찬 소리', 0.14, SKID),
+    original('metal', '비틀리는 쇠', '기계의 쇠가 긁히고 비틀린다. 가장 꽉 찬 소리', 0.14, SKID),
     original('rubble', '파이는 땅', '데몰리셔의 잔해 소리. 돌 더미가 와르르 밀린다', 0.17, SKID),
     original('rocks', '튀는 돌덩이', '돌이 떨어져 구른다. 툭툭 끊어진다', 0.29, SKID),
     {
@@ -283,10 +284,10 @@ const evade: Shot = {
 };
 
 const hurt: Shot = {
-  kind: 'shot', id: 'hurt', name: '여명이 맞을 때', when: '적의 공격에 맞았을 때', loud: -16.5, power: 1,
+  kind: 'shot', id: 'hurt', name: '내가 맞을 때', when: '적의 공격에 맞았을 때', loud: -16.5, power: 1,
   takes: [
     original('crush', '묵직한 충돌', '낮고 짧게 쿵 부딪고 조각이 떨어진다', 0.58, HURT),
-    original('metal', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음. 쇠 부딪는 소리가 앞선다', 0.42, HURT),
+    original('metal', '거인의 쇳덩이', '데몰리셔의 쇳덩이 타격음. 쇠 부딪는 소리가 앞선다', 0.42, HURT),
     original('blast', '포탄 폭발', '박격포탄이 터진다. 가장 길게 남는다', 0.35, HURT),
     {
       id: 'crash', name: '지난번 소리', note: '코드로 만든 것. 비교하려고 남겼다', trim: 0.38,
@@ -315,7 +316,7 @@ const tell: Shot = {
 };
 
 const slam: Shot = {
-  kind: 'shot', id: 'slam', name: '내려찍기', when: '적의 무기가 땅을 때리거나, 묵언이 하늘에서 떨어질 때', loud: -14.5, power: 1,
+  kind: 'shot', id: 'slam', name: '내려찍기', when: '적의 무기가 땅을 때리거나, 적이 하늘에서 떨어질 때', loud: -14.5, power: 1,
   takes: [
     {
       id: 'blast', name: '땅의 폭발', note: '지금 쓰는 소리. 크게 터지고 자잘하게 부서진다', trim: 0.46,
@@ -339,7 +340,7 @@ const slam: Shot = {
       },
     },
     {
-      id: 'crack', name: '갈라지는 콘크리트', note: '쩍 갈라지고 돌덩이가 쏟아진다. 바닥의 균열과 어울린다', trim: 0.35,
+      id: 'crack', name: '갈라지는 돌바닥', note: '쩍 갈라지고 돌덩이가 쏟아진다. 바닥의 균열과 어울린다', trim: 0.35,
       play(v) {
         for (const [i, t] of [0, 0.022, 0.05, 0.095, 0.15].entries()) v.hiss(t, { pass: 'band', sweep: [2600 - i * 340, 700], q: 0.8, attack: 0.0008, decay: 0.05, peak: 0.95 - i * 0.12, dirt: true, wet: 0.5 });
         v.drop(0, 140, 27, 0.14, 0.9, 1.2, { dirt: true });
@@ -364,7 +365,7 @@ const slam: Shot = {
 };
 
 const collapse: Shot = {
-  kind: 'shot', id: 'collapse', name: '균형 붕괴', when: '적의 관절이 풀려 주저앉을 때', loud: -18, power: 1,
+  kind: 'shot', id: 'collapse', name: LORE.poise.broken, when: '적의 관절이 풀려 주저앉을 때', loud: -18, power: 1,
   takes: [
     original('mech', '주저앉는 기계', '거대 기계가 세 번 힘을 쓰다 뚝 멎는다. 가장 낮고 꽉 찬다', 0.37, COLLAPSE),
     original('steam', '터진 압축 공기', '데몰리셔의 공기 소리. 높게 뿜고 잦아든다', 0.29, COLLAPSE),
@@ -385,8 +386,8 @@ const collapse: Shot = {
 const explode: Shot = {
   kind: 'shot', id: 'explode', name: '적의 폭발', when: '이겼을 때. 한 판에 한 번 난다', loud: -10.5, power: 1,
   takes: [
-    original('drone', '전투 드론', '전투 드론이 터진다. 가장 낮고, 2초 가까이 묵직하게 이어진다', 0.99, EXPLODE),
-    original('urban', '시가지 폭발', '건물 사이에서 한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.8, EXPLODE),
+    original('drone', '떠도는 기계', '떠다니는 기계가 터진다. 가장 낮고, 2초 가까이 묵직하게 이어진다', 0.99, EXPLODE),
+    original('urban', '거리 폭발', '건물 사이에서 한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.8, EXPLODE),
     original('broadside', '함포 일제 사격', '군함의 대포가 한꺼번에 터진다. 가장 길게 퍼진다', 1.25, EXPLODE),
     {
       id: 'chain', name: '지난번 소리', note: '코드로 만든 것. 네 번 터지고 파편이 길게 떨어진다', trim: 0.54,
@@ -403,7 +404,7 @@ const explode: Shot = {
 };
 
 const drop: Shot = {
-  kind: 'shot', id: 'drop', name: '부품이 떨어질 때', when: '뜯어낸 부품이 땅에 떨어져 빛기둥이 설 때. 특제품과 시제품은 더 크게 울린다', loud: -23, power: 1,
+  kind: 'shot', id: 'drop', name: '부품이 떨어질 때', when: `뜯어낸 부품이 땅에 떨어져 빛기둥이 설 때. 좋은 등급(${LORE.grades.custom}, ${LORE.grades.proto})은 더 크게 울린다`, loud: -23, power: 1,
   takes: [
     tape('slab', '박히는 강판', '두꺼운 강판이 땅에 박히고 한 번 더 튄다', 0.52, DROP),
     tape('chain', '무너지는 쇠사슬', '쇠사슬 뭉치가 쏟아진다. 조각이 많다', 0.52, DROP),
@@ -412,7 +413,7 @@ const drop: Shot = {
 };
 
 const mount: Shot = {
-  kind: 'shot', id: 'mount', name: '부품을 달 때', when: '격납고에서 고른 부품이 여명에 붙을 때', loud: -20, power: 1,
+  kind: 'shot', id: 'mount', name: '부품을 달 때', when: '고른 부품이 몸에 붙을 때', loud: -20, power: 1,
   takes: [
     tape('wrench', '임팩트 렌치', '철컥 맞물리고 드르륵 볼트를 조인다', 0.76, MOUNT),
     tape('latch', '걸리는 잠금쇠', '철문이 닫히듯 물리고 잠금쇠가 세 번 걸린다', 0.73, MOUNT),
@@ -431,7 +432,7 @@ const gun: Shot = {
 };
 
 const missile: Shot = {
-  kind: 'shot', id: 'missile', name: '유도탄 발사', when: '어깨에서 유도탄이 하나씩 솟을 때. 여덟 번 잇달아 난다', loud: -26, power: 1,
+  kind: 'shot', id: 'missile', name: `${LORE.seeker} 발사`, when: `${LORE.seeker} 여럿이 잇달아 솟을 때`, loud: -26, power: 1,
   takes: [
     original('launcher', '유탄 발사기', '퉁 하고 튀어 나간다. 가장 짧다', 0.15, MISSILE),
     original('firework', '폭죽 발사', '진짜 폭죽이 쉬익 솟는 녹음', 0.18, MISSILE),
@@ -445,15 +446,15 @@ const cannon: Shot = {
   takes: [
     original('broadside', '함포', '군함의 대포. 크고 넓게 퍼진다', 0.77, CANNON),
     original('mortar', '박격포', '짧고 낮게 쾅 터진다', 0.42, CANNON),
-    original('beam', '로봇 에너지포', '로봇이 쏘는 에너지 무기. 낮게 터지고 길게 끌린다', 0.55, CANNON),
+    original('beam', '거인의 에너지포', '거대한 기계가 쏘는 에너지 무기. 낮게 터지고 길게 끌린다', 0.55, CANNON),
     borrow('dash_rocket', '겹친 녹음', '분사음을 느리게 튼 것. 비교하려고 남겼다', 1.2, 0.62, CANNON),
   ],
 };
 
 const ping: Shot = {
-  kind: 'shot', id: 'ping', name: '포탄이 맞을 때', when: '쏜 것이 장갑에 맞을 때. 베기보다 작게 자주 난다', loud: -27.5, power: 1,
+  kind: 'shot', id: 'ping', name: '포탄이 맞을 때', when: '쏜 것이 장갑에 맞을 때. 무기보다 작게 자주 난다', loud: -27.5, power: 1,
   takes: [
-    original('robot', '로봇 쇳덩이', '데몰리셔의 쇳덩이 타격음을 짧게 끊은 것', 0.14, PING),
+    original('robot', '거인의 쇳덩이', '데몰리셔의 쇳덩이 타격음을 짧게 끊은 것', 0.14, PING),
     original('debris', '튀는 파편', '낮고 짧게 툭 박힌다', 0.16, PING),
     original('steel', '날 선 쇠', '쇠가 날카롭게 부딪는다. 가장 높다', 0.23, PING),
     borrow('drop_chain', '겹친 녹음', '쇠사슬을 빠르게 튼 것. 비교하려고 남겼다', 0.38, 2.1, PING),
@@ -461,11 +462,11 @@ const ping: Shot = {
 };
 
 const blast: Shot = {
-  kind: 'shot', id: 'blast', name: '폭발', when: '유도탄과 포탄이 터질 때. 클수록 크게 난다', loud: -19.5, power: 1,
+  kind: 'shot', id: 'blast', name: '폭발', when: '쏜 것이 부딪혀 터질 때. 클수록 크게 난다', loud: -19.5, power: 1,
   takes: [
-    original('drone', '전투 드론', '낮고 묵직하게 터진다', 0.35, BLAST),
+    original('drone', '떠도는 기계', '낮고 묵직하게 터진다', 0.35, BLAST),
     original('mortar', '박격포탄', '짧고 단단하게 터진다', 0.25, BLAST),
-    original('urban', '시가지 폭발', '한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.28, BLAST),
+    original('urban', '거리 폭발', '한 번에 터지고 넓게 퍼진다. 가장 또렷하다', 0.28, BLAST),
     borrow('drop_crash', '겹친 녹음', '떨어지는 장갑을 느리게 튼 것. 비교하려고 남겼다', 0.8, 0.7, BLAST),
   ],
 };
@@ -514,14 +515,14 @@ const land: Shot = {
   kind: 'shot', id: 'land', name: '내려앉기', when: '공중에서 땅으로 떨어져 설 때. 빠르게 떨어질수록 크다', loud: -20, power: 1,
   takes: [
     original('cannonball', '떨어지는 포탄', '무거운 쇳덩이가 땅에 박힌다. 가장 낮다', 0.61, LAND),
-    original('robot', '거대 로봇', '바닥이 낮게 울리는 발소리', 0.29, LAND),
+    original('robot', '육중한 거인', '바닥이 낮게 울리는 발소리', 0.29, LAND),
     original('debris', '묵직한 충돌', '낮고 짧게 쿵 부딪고 조각이 떨어진다', 0.38, LAND),
     borrow('step_plate', '겹친 녹음', '발소리를 느리게 튼 것. 비교하려고 남겼다', 0.7, 0.8, LAND),
   ],
 };
 
 const alert: Shot = {
-  kind: 'shot', id: 'alert', name: '유도탄 경고', when: '적의 유도탄이 여명을 물었을 때', loud: -27, power: 1,
+  kind: 'shot', id: 'alert', name: `${LORE.seeker} 경고`, when: `적이 쏜 ${LORE.seeker} 하나가 나를 물었을 때`, loud: -27, power: 1,
   takes: [
     original('beeps', '짧은 경보', '삑삑삑 세 번 운다', 0.37, ALERT),
     original('panel', '조작판 신호', '조작판이 세 번 짧게 튄다. 가장 조용하다', 0.27, ALERT),

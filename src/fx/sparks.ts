@@ -1,5 +1,5 @@
 import { Vector3, type ShaderMaterial } from 'three';
-import { fxMaterial, SOFT_GLSL, SpriteRing, type DepthUniforms } from './shared';
+import { fxMaterial, SOFT_GLSL, SpriteRing, WHITE_GLSL, type DepthUniforms } from './shared';
 
 export interface SparkBurst {
   at: Vector3;
@@ -17,7 +17,18 @@ export interface SparkBurst {
   stretch?: number;
 }
 
-/** 쇳물 불꽃. 떨어진 뒤 바닥에서 한 번 튄다. */
+/** 스스로 빛나며 식는 쇳물. 바닥에서 한 번 튄다. */
+const EMBER_GLSL = /* glsl */ `
+  float heat = 1. - vAge; vec3 c = mix(vC.rgb * vec3(1., .42, .2), vC.rgb, heat * heat);
+  c = mix(c, vec3(max(c.r, max(c.g, c.b))) * vec3(1., .8, .52), smoothstep(.75, 1., heat) * .5);
+  gl_FragColor = vec4(c * side * side * along * heat * vC.a * softFade(vZ, .35), 0.);`;
+/** 볕을 받아 희게 보이는 눈 알갱이. 뒤를 가리고, 돌 때마다 한 번씩 반짝인다. 떨어진 자리에 그대로 묻힌다. */
+const SNOW_GLSL = /* glsl */ `
+  float a = smoothstep(0., .5, side) * along * (1. - smoothstep(.72, 1., vAge)) * vC.a * softFade(vZ, .2);
+  float glint = pow(.5 + .5 * sin(vAge * 21. + vC.r * 400.), 8.);
+  gl_FragColor = vec4(vC.rgb * (whiteLit(.62) + whiteLit(1.) * glint * .7) * a, a);`;
+
+/** 튀는 알갱이. 쇳물 불꽃이거나 눈이다. */
 export class Sparks {
   readonly mesh;
   /** 그 자리에서 떨어져 닿을 높이. */
@@ -25,7 +36,8 @@ export class Sparks {
   private readonly ring: SpriteRing;
   private readonly uNow = { value: 0 };
 
-  constructor(shared: DepthUniforms, capacity = 6000) {
+  constructor(shared: DepthUniforms, matter: 'ember' | 'snow' = 'ember', capacity = 6000) {
+    const snow = matter === 'snow';
     const material: ShaderMaterial = fxMaterial(
       /* glsl */ `
 attribute vec4 aA, aB, aC, aD; uniform float uNow; uniform vec2 uResolution;
@@ -36,7 +48,7 @@ vec3 fly(float t){
   vec3 v = aB.xyz; vec3 p = aA.xyz + v * (1. - e) / k; p.y -= g * (u / k - (1. - e) / (k * k));
   if (t > hit) {
     float s = t - hit; vec3 w = v * e; w.y -= g / k * (1. - e);
-    float up = -w.y * .34; p.xz += w.xz * .5 * (1. - exp(-2.5 * s)) / 2.5;
+    float up = -w.y * ${snow ? '.06' : '.34'}; p.xz += w.xz * ${snow ? '.12' : '.5'} * (1. - exp(-2.5 * s)) / 2.5;
     // 닿은 때의 높이가 곧 바닥이다
     p.y += max(up * s - g * .5 * s * s, 0.);
   }
@@ -56,12 +68,9 @@ void main(){
   vP = position.xy; vC.rgb = aC.rgb; vZ = c.w; gl_Position = c;
 }`,
       /* glsl */ `
-varying vec2 vP; varying vec4 vC; varying float vAge, vZ; ${SOFT_GLSL}
+varying vec2 vP; varying vec4 vC; varying float vAge, vZ; ${SOFT_GLSL} ${snow ? WHITE_GLSL : ''}
 void main(){
-  float side = 1. - abs(vP.x); float along = smoothstep(-1., .7, vP.y) * smoothstep(1., .85, vP.y);
-  float heat = 1. - vAge; vec3 c = mix(vC.rgb * vec3(1., .42, .2), vC.rgb, heat * heat);
-  c = mix(c, vec3(max(c.r, max(c.g, c.b))), smoothstep(.75, 1., heat) * .6);
-  gl_FragColor = vec4(c * side * side * along * heat * vC.a * softFade(vZ, .35), 0.);
+  float side = 1. - abs(vP.x), along = ${snow ? '(1. - smoothstep(.5, 1., abs(vP.y)))' : 'smoothstep(-1., .7, vP.y) * (1. - smoothstep(.85, 1., vP.y))'};${snow ? SNOW_GLSL : EMBER_GLSL}
 }`,
       { ...shared, uNow: this.uNow },
     );

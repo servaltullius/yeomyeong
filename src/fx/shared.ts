@@ -1,4 +1,5 @@
 import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type IUniform } from 'three';
+import { SUN_COLOR, SUN_DIR } from '../gfx/world';
 
 export type DepthUniforms = Record<'uDepth' | 'uResolution' | 'uNear' | 'uFar' | 'uTime' | 'uMirrored', IUniform>;
 
@@ -11,6 +12,13 @@ float softFade(float viewZ, float range){
   float scene = 2. * uNear * uFar / (uFar + uNear - z * (uFar - uNear));
   return clamp((scene - viewZ) / range, 0., 1.);
 }`;
+
+const vec3 = (x: number, y: number, z: number): string => `vec3(${x.toFixed(4)}, ${y.toFixed(4)}, ${z.toFixed(4)})`;
+
+/** 증기와 눈처럼 흰 것이 받는 빛. lit은 볕을 받는 정도(0~1)다. 볕은 해의 금빛이고 그늘은 하늘의 푸른빛이다. */
+export const WHITE_GLSL = /* glsl */ `
+const vec3 TO_SUN = ${vec3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z)};
+vec3 whiteLit(float lit){ return vec3(.27, .33, .43) + ${vec3(SUN_COLOR.r * 1.3, SUN_COLOR.g * 1.3, SUN_COLOR.b * 1.3)} * lit; }`;
 
 /** 색은 더하고 알파만큼 뒤를 가리는 재질. 알파 0이면 빛, 1이면 연기다. */
 export function fxMaterial(vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>): ShaderMaterial {

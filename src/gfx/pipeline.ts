@@ -99,7 +99,7 @@ void main(){
       vec3 q = viewPos(vUv + o) - p;
       float d = length(q);
       float c = max(dot(n, q / max(d, 1e-4)) - .1, 0.);
-      sum += c * smoothstep(radius * 1.5, radius * .3, d);
+      sum += c * (1. - smoothstep(radius * .3, radius * 1.5, d));
     }
     occ += sum / float(N) * (ring == 0 ? 1.15 : 1.35);
   }
@@ -174,7 +174,7 @@ void main(){
     float sky = step(.99999, texture2D(tDepth, vUv).x);
     vec3 c = min(texture2D(tColor, vUv).rgb, 6.) * sky;
     vec2 d = (vUv - uSun) * vec2(uAspect, 1.);
-    gl_FragColor = vec4(c * smoothstep(.75, .0, length(d)) * uOn, 1.); return;
+    gl_FragColor = vec4(c * (1. - smoothstep(.0, .75, length(d))) * uOn, 1.); return;
   }
   vec2 delta = (uSun - vUv) / 40. * .92; vec2 uv = vUv; vec3 s = vec3(0.); float w = 1.;
   uv += delta * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
@@ -205,7 +205,7 @@ void main(){
   for (int i = 0; i < ${MAX_WAVES}; i++) {
     vec4 w = uWaves[i]; if (w.w <= 0.) continue;
     vec2 d = (uv - w.xy) * vec2(uAspect, 1.); float r = length(d);
-    float k = exp(-pow((r - w.z) / (.022 + w.z * .12), 2.)) * w.w;
+    float away = (r - w.z) / (.022 + w.z * .12), k = exp(-away * away) * w.w;
     uv -= d / max(r, 1e-4) / vec2(uAspect, 1.) * k; ring += k;
   }
   vec2 fromC = uv - uRadialC;
@@ -215,14 +215,14 @@ void main(){
     for (int i = 0; i < 12; i++) { float t = (float(i) + j) / 12.; float k = 1. - t * .6; c += grab(uv - fromC * t * uRadial) * k; w += k; }
     c /= w;
   } else c = grab(uv);
-  // 흐린 화면 위에 또렷한 색 테두리가 얹히지 않게, 방사 흐림이 셀수록 색 어긋남은 물러난다
-  float sp = uSplit * (1. - smoothstep(.004, .03, uRadial) * .8) + ring * .35;
-  if (sp > .0002) { vec2 o = fromC * sp; c.r = mix(c.r, grab(uv + o).r, .85); c.b = mix(c.b, grab(uv - o).b, .85); }
+  // 색 어긋남은 테두리에 비칠 만큼만 둔다. 방사 흐림이 도는 동안에는 흐린 화면 위에 또렷한 색 테가 얹히므로 끈다
+  float sp = min(uSplit + ring * .05, .003), sharp = .85 * (1. - smoothstep(.0005, .006, uRadial));
+  if (sp * sharp > .0002) { vec2 o = fromC * sp; c.r = mix(c.r, grab(uv + o).r, sharp); c.b = mix(c.b, grab(uv - o).b, sharp); }
   c += texture2D(tBloom, uv).rgb * .105;
   c += texture2D(tRays, uv).rgb * .62;
   vec3 line = texture2D(tStreak, uv).rgb; c += mix(line, vec3(dot(line, vec3(.34))) * vec3(.5, .85, 1.3), .45) * .3;
   vec2 q = (vUv - .5) * vec2(mix(1., uAspect, .55), 1.);
-  c *= mix(1., smoothstep(1.02, .3, length(q)), .52 * uVignette);
+  c *= mix(1., (1. - smoothstep(.3, 1.02, length(q))), .52 * uVignette);
   c *= uExposure * uTint;
   c = tone(c);
   float l = dot(c, vec3(.2126, .7152, .0722));

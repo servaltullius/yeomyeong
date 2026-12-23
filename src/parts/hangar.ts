@@ -61,10 +61,12 @@ export function equip(stock: Stock, slot: Slot, id: number): Stock {
   return { ...stock, worn: { ...stock.worn, [slot]: part }, shelf };
 }
 
-/** 뜯어낸 부품을 들여놓는다. 자리가 넘치면 가장 약한 것부터 버리고, 버린 것을 함께 돌려준다. 단 것은 버리지 않는다. */
+/** 뜯어낸 부품을 들여놓는다. 자리가 넘치면 유물이 아닌 것부터 약한 차례로 버리고, 버린 것을 함께 돌려준다. 단 것은 버리지 않는다. */
 export function stow(stock: Stock, part: Part): [Stock, Part[]] {
   const all = { ...stock, shelf: [...stock.shelf, part], next: Math.max(stock.next, part.id + 1) };
-  const over = shelved(all, part.slot).slice(ROOM - (stock.worn[part.slot].id === 0 ? 0 : 1));
+  const spare = shelved(all, part.slot);
+  const relic = (p: Part): boolean => p.grade === 'proto';
+  const over = [...spare.filter(relic), ...spare.filter((p) => !relic(p))].slice(ROOM - (stock.worn[part.slot].id === 0 ? 0 : 1));
   return [{ ...all, shelf: all.shelf.filter((p) => !over.includes(p)) }, over];
 }
 

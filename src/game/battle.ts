@@ -23,7 +23,7 @@ export { IDLE } from './events';
 
 /** 한 걸음의 가장 긴 시간. 칼이 1초에 200m 넘게 움직여서 잘게 나눈다. */
 const STEP = 1 / 120;
-/** 결투가 벌어지는 발진장의 반지름. */
+/** 결투가 벌어지는 신의 광장의 반지름. */
 export const ARENA = 100;
 const DUEL = new Terrain(open(ARENA));
 /** 땅과 하늘에서 달리는 빠르기. 이보다 느리면 걷는 모습이다. */
@@ -343,7 +343,7 @@ export class Battle {
     this.rack.fit(tune.kit);
   }
 
-  /** 싸울 곳을 바꾼다. 비우면 상대와 곧바로 맞붙는 발진장이다. 다음 reset부터 쓴다. */
+  /** 싸울 곳을 바꾼다. 비우면 상대와 곧바로 맞붙는 신의 광장이다. 다음 reset부터 쓴다. */
   enter(terrain: Terrain = DUEL): void {
     this.terrain = terrain;
   }

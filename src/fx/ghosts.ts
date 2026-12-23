@@ -1,4 +1,5 @@
 import { Color, InstancedMesh, Matrix4, Mesh, Object3D, Vector3 } from 'three';
+import { NOISE_GLSL } from '../gfx/world';
 import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
 
 const COUNT = 7;
@@ -8,7 +9,7 @@ const STRIDE = 5;
 const LIFE = 0.46;
 const NEVER = -1e3;
 
-/** 빠르게 움직인 몸이 지나온 자리에 남기는 잔상. 그 순간의 자세 그대로, 윤곽만 빛난다. */
+/** 빠르게 움직인 몸이 지나온 자리에 남기는 열기. 그 순간의 자세 그대로 윤곽만 달아 있다가, 김처럼 위로 뜯기며 사라진다. */
 export class Ghosts {
   readonly group = new Object3D();
   private readonly copies: readonly (readonly [Mesh, InstancedMesh])[];
@@ -21,22 +22,23 @@ export class Ghosts {
   constructor(shared: DepthUniforms, parts: readonly Mesh[], color: Color) {
     const material = fxMaterial(
       /* glsl */ `
-uniform float uBorn[${COUNT}]; uniform float uNow, uLife; varying vec3 vN, vV; varying float vA, vZ, vY;
+uniform float uBorn[${COUNT}]; uniform float uNow, uLife; varying vec3 vN, vV, vW; varying float vA, vZ;
 void main(){
   vA = 1. - (uNow - uBorn[gl_InstanceID]) / uLife;
   // 다 사라진 장은 화면 밖으로 보내 그리지 않는다
-  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vY = w.y;
+  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vW = w.xyz;
   vec4 v = viewMatrix * w; vN = normalize(mat3(viewMatrix) * mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(-v.xyz); vZ = -v.z;
   gl_Position = vA > 0. ? projectionMatrix * v : vec4(2., 2., 2., 1.);
 }`,
       /* glsl */ `
-uniform vec3 uColor; uniform float uNow; varying vec3 vN, vV; varying float vA, vZ, vY; ${SOFT_GLSL}
+uniform vec3 uColor; uniform float uNow; varying vec3 vN, vV, vW; varying float vA, vZ; ${SOFT_GLSL} ${NOISE_GLSL}
 void main(){
-  float rim = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.8);
-  float line = .8 + .2 * sin(vY * 26. - uNow * 40.);
+  float rim = pow(max(1. - abs(dot(normalize(vN), normalize(vV))), 0.), 2.8);
   float a = clamp(vA, 0., 1.);
+  float n = vnoise(vec2((vW.x + vW.z) * .9, vW.y * .55 - uNow * 5.)) * .65 + vnoise(vec2((vW.x - vW.z) * 2.6, vW.y * 1.4 - uNow * 9.)) * .35;
+  float torn = smoothstep(.75 - a, 1.25 - a, n);
   // 카메라 코앞을 지나가도 화면을 덮지 않게 가까울수록 옅다
-  gl_FragColor = vec4(uColor * (rim * .95 + .035) * line * a * a * softFade(vZ, .4) * smoothstep(8., 26., vZ), 0.);
+  gl_FragColor = vec4(uColor * (rim * .95 + .03) * torn * a * a * softFade(vZ, .4) * smoothstep(8., 26., vZ), 0.);
 }`,
       { ...shared, uColor: { value: color }, uNow: this.uNow, uLife: { value: LIFE }, uBorn: this.born },
     );

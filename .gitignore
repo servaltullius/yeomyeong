@@ -9,3 +9,5 @@ __pycache__/
 src/audio/originals/
 # 왜 만드는지 적은 개인 문서. 이 PC에만 둔다
 docs/intent/
+# 혼자 쓰는 판의 이름표와 그 시험. 이 PC에만 둔다
+private/

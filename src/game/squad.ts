@@ -2,7 +2,7 @@
 import { Color, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { clamp, follow, smooth, Spring } from '../core/math';
 import { Debris, type Wreck } from '../fx/debris';
-import { FOE } from '../mech/paints';
+import { GUARD } from '../mech/paints';
 import { BASTION_LEG, buildLimb, LIMBS, WALKER_LEG, type LegSpec, type Limb } from '../mech/troopers';
 import { ARRIVE, type Troop, type TroopKind } from './troops';
 
@@ -111,7 +111,7 @@ export class Squad {
       scene.add(mesh);
       return [l, mesh];
     })) as unknown as Record<Limb, InstancedMesh>;
-    this.debris = new Debris(scene, material, [FOE.plate, FOE.steel]);
+    this.debris = new Debris(scene, material, [GUARD.shell, GUARD.under]);
   }
 
   clear(): void {
@@ -269,9 +269,9 @@ export class Squad {
     // 딛고 있는 발 쪽으로 무게가 실린다
     let sway = 0;
     if (!big) life.feet.forEach((f, i) => { if (f.t < 1) sway -= Math.sin(f.t * Math.PI) * sides[i]![0]; });
-    const at = t.at.clone().addScaledVector(Y, drop + clamp(dip, -1.6, 1.2) - life.sag * (big ? 2.7 : 1) + life.rear * 1.3);
+    const at = t.at.clone().addScaledVector(Y, drop + clamp(dip, -1.6, 1.2) - life.sag * (big ? 1.7 : 1) + life.rear * 1.3);
     const speed = (t.v.x * Math.sin(t.yaw) + t.v.z * Math.cos(t.yaw)) / 10;
-    const body = stand(at, t.yaw, t.heart * 0.6, (big ? 0.02 : 0.07) * speed - life.rear * 0.15 - life.kick * (big && t.arm === 2 ? 0.05 : 0.02) + life.sag * 0.07, sway * 0.05 + life.sag * 0.1);
+    const body = stand(at, t.yaw, t.heart * 0.6, (big ? 0.02 : 0.07) * speed - life.rear * 0.15 - life.kick * (big && t.arm === 2 ? 0.05 : 0.02) + life.sag * (big ? -0.2 : 0.07), sway * 0.05 + life.sag * 0.1);
     this.draw(life, big ? 'bastionHull' : 'walkerBody', big ? body : body.clone().multiply(new Matrix4().makeTranslation(0, t.heart, 0)));
     const heavy = (big && t.arm === 2) || (!big && t.arm === 1);
     this.draw(life, big ? 'bastionGuns' : 'walkerGuns', this.gun(body, t, life.kick * (heavy ? (big ? 1.3 : 0.5) : 0.12)));

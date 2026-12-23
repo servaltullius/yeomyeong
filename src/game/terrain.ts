@@ -32,6 +32,12 @@ export interface Layout {
   readonly rooms: readonly Room[];
 }
 
+/** 판정 위로 솟은 지붕의 그림. 부딪히지는 않고 시야만 가린다. */
+export interface Roofs {
+  /** b의 (x, z)에서 fat 안에 그려진 가장 높은 곳. 솟은 것이 없으면 0이다. */
+  at(b: Block, x: number, z: number, fat: number): number;
+}
+
 /** 선이 덩어리에 닿은 곳. s는 처음을 0, 끝을 1로 한 자리다. */
 export interface Touch {
   s: number;
@@ -40,6 +46,8 @@ export interface Touch {
 
 /** 이보다 낮은 턱은 그냥 올라선다. */
 const STEP = 1.2;
+/** 지붕에 가렸는지 볼 때 시선을 훑는 간격. */
+const GLANCE = 1.5;
 /** 가장자리를 이만큼 벗어나야 떨어진다. 몸 굵기에 곱한다. */
 const EDGE = 0.5;
 /** 떨어지다 겹친 몸을 한 걸음에 밀어내는 거리. 한꺼번에 밀면 튄다. */
@@ -52,7 +60,7 @@ const LEVEL = 8;
 const HEAD = 16;
 
 /** 덩어리의 자리와 방향을 기준으로 잰 좌표. */
-function local(b: Block, x: number, z: number): [number, number] {
+export function inside(b: Block, x: number, z: number): [number, number] {
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
   const dx = x - b.x;
@@ -68,7 +76,7 @@ function world(b: Block, x: number, z: number): [number, number] {
 
 /** 덩어리의 옆면까지의 거리와 바깥 방향. 안에 있으면 거리가 0보다 작다. */
 function side(b: Block, x: number, z: number): { gap: number; nx: number; nz: number } {
-  const [lx, lz] = local(b, x, z);
+  const [lx, lz] = inside(b, x, z);
   if (b.round) {
     const r = Math.hypot(lx, lz);
     const [nx, nz] = r > 1e-6 ? world(b, lx / r, lz / r) : [1, 0];
@@ -90,8 +98,8 @@ function side(b: Block, x: number, z: number): { gap: number; nx: number; nz: nu
 
 /** 덩어리를 fat만큼 부풀려, 선분 a→b가 처음 닿는 곳. 안에서 시작하면 닿지 않은 것으로 친다. */
 function cross(b: Block, from: Vector3, to: Vector3, fat: number): Touch | null {
-  const [ax, az] = local(b, from.x, from.z);
-  const [bx, bz] = local(b, to.x, to.z);
+  const [ax, az] = inside(b, from.x, from.z);
+  const [bx, bz] = inside(b, to.x, to.z);
   const dx = bx - ax;
   const dy = to.y - from.y;
   const dz = bz - az;
@@ -157,6 +165,8 @@ export class Terrain {
   private solid: readonly Block[];
   private rooms: readonly Room[];
   private readonly known = new Map<string, Routes>();
+  /** 카메라가 보는 지붕. 규칙은 쓰지 않는다. */
+  roofs: Roofs | null = null;
 
   constructor(readonly layout: Layout) {
     this.solid = [...layout.blocks, ...layout.gates];
@@ -185,8 +195,19 @@ export class Terrain {
   /** 발밑의 높이. 발이 y에 있을 때 딛고 설 수 있는 가장 높은 면이다. */
   floor(x: number, z: number, y: number, girth: number): number {
     let high = 0;
-    for (const b of this.solid) if (b.top > high && b.top <= y + STEP && this.near(b, x, z, girth) && side(b, x, z).gap < girth * EDGE) high = b.top;
+    for (const b of this.solid) if (b.top > high && b.top <= y + STEP && this.bears(b, x, z, girth)) high = b.top;
     return high;
+  }
+
+  /** 그 자리에서 발밑이 되는 덩어리들. 윗면이 이어진 둘에 걸쳐 설 수도 있다. */
+  beneath(x: number, z: number, y: number, girth: number): Block[] {
+    const high = this.floor(x, z, y, girth);
+    return high > 0 ? this.solid.filter((b) => b.top === high && this.bears(b, x, z, girth)) : [];
+  }
+
+  /** 굵기가 girth인 몸이 (x, z)에서 b의 윗면에 설 수 있나. */
+  private bears(b: Block, x: number, z: number, girth: number): boolean {
+    return this.near(b, x, z, girth) && side(b, x, z).gap < girth * EDGE;
   }
 
   /** 머리 위가 막혀 더 오르지 못하는 발의 높이. 없으면 Infinity. */
@@ -240,6 +261,29 @@ export class Terrain {
   /** 두 자리 사이가 트여 있나. */
   clear(from: Vector3, to: Vector3): boolean {
     return this.strike(from, to) === null;
+  }
+
+  /** at을 품은 덩어리들. 판정 위로 솟은 지붕까지 치고, fat만큼 부풀려서 본다. */
+  around(at: Vector3, fat = 0): Block[] {
+    return this.solid.filter((b) => at.y > b.low - fat && this.near(b, at.x, at.z, fat) && side(b, at.x, at.z).gap < fat && at.y < Math.max(b.top, this.roofs?.at(b, at.x, at.z, fat) ?? 0) + fat);
+  }
+
+  /** 두 자리 사이가 눈으로 보기에도 트여 있나. 솟은 지붕에 가린 것도 막힌 것으로 친다. */
+  seen(from: Vector3, to: Vector3): boolean {
+    if (!this.clear(from, to)) return false;
+    const { roofs } = this;
+    if (!roofs) return true;
+    const long = from.distanceTo(to);
+    const count = Math.ceil(long / GLANCE);
+    const p = new Vector3();
+    for (const b of this.solid) {
+      if (Math.max(from.y, to.y) <= b.top || !this.near(b, (from.x + to.x) / 2, (from.z + to.z) / 2, long / 2)) continue;
+      for (let i = 1; i < count; i++) {
+        p.lerpVectors(from, to, i / count);
+        if (p.y > b.top && side(b, p.x, p.z).gap < 0 && p.y < roofs.at(b, p.x, p.z, 0)) return false;
+      }
+    }
+    return true;
   }
 
   /** 두 자리 사이를 막아선 것 가운데 가장 높은 윗면. 막는 것이 없으면 0이다. */

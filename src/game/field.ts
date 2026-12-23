@@ -1,16 +1,17 @@
 // 임무 전장의 표. 건물의 자리와 부대의 자리를 한곳에 적고, 규칙과 그림이 함께 읽는다.
-// 남쪽 끝(z가 작은 쪽)의 하역장에서 북쪽의 발진장(원점)으로 나아간다.
+// 남쪽 끝(z가 작은 쪽)의 바깥 뜰에서 북쪽의 신의 광장(원점)으로 나아간다.
+import { LORE } from '../lore';
 import type { Block, Layout, Room } from './terrain';
 import type { TroopKind } from './troops';
 
-/** 길의 가운데. 발진장을 두른 방폭벽이 트인 자리에 맞춘다. */
+/** 길의 가운데. 광장을 두른 벽이 트인 자리에 맞춘다. */
 export const AXIS = 22;
 
 /** 덩어리의 겉모습. 부딪히는 규칙은 보지 않는다. */
 export type Skin =
-  /** 컨테이너 더미, 저장조, 창고, 건물, 낮은 옹벽. */
+  /** 궤짝과 석재 더미, 저장고, 공방, 돌집, 낮은 석축. */
   | 'stack' | 'tank' | 'hall' | 'tower' | 'berm'
-  /** 고가도로와 그 다리, 기중기의 다리와 들보. */
+  /** 돌다리와 그 기둥, 기중기의 다리와 들보. */
   | 'deck' | 'pier' | 'leg' | 'beam'
   /** 구역을 가르는 벽과 문틀, 문. */
   | 'wall' | 'post' | 'lintel' | 'gate';
@@ -32,16 +33,16 @@ const divide = (z: number, wide: number, half: number, top: number): Plot[] => [
 ];
 
 const YARD: Plot[] = [
-  // 둘레의 창고와 남쪽 끝의 격납동
+  // 둘레의 공방과 남쪽 끝의 가장 큰 공방
   at('hall', 0, -790, 150, 36, 38),
   ...[-734, -676, -612].flatMap((z, i) => [at('hall', -98, z, 38, 54 - i * 2, 30 + i * 5), at('hall', 98, z, 38, 52 + i, 40 - i * 4)]),
-  // 컨테이너 더미. 올라설 수 있다
+  // 궤짝과 석재 더미. 올라설 수 있다
   at('stack', -46, -706, 24.4, 12.6, 10.5), at('stack', -46, -692, 24.4, 12.6, 5.2),
   at('stack', 40, -690, 12.6, 24.4, 13.1, { yaw: 0.2 }),
   at('stack', -8, -652, 24.4, 12.6, 10.5, { yaw: -0.12 }),
   at('stack', 52, -628, 24.4, 12.6, 10.5), at('stack', 52, -614, 24.4, 12.6, 7.9),
   at('stack', -30, -606, 12.6, 24.4, 13.1),
-  // 저장조
+  // 저장고
   at('tank', -56, -648, 24, 24, 25, { round: true }), at('tank', 24, -606, 18, 18, 18, { round: true }),
   // 문형 기중기
   ...[-1, 1].flatMap((k) => [at('leg', k * 66, -672, 6, 6, 40), at('leg', k * 66, -650, 6, 6, 40)]),
@@ -54,7 +55,7 @@ const TOWN: Plot[] = [
   at('tower', -58, -446, 40, 42, 44), at('tower', 56, -446, 44, 38, 27),
   at('tower', -56, -384, 44, 36, 31), at('tower', 60, -382, 38, 38, 46),
   at('tower', 0, -404, 30, 26, 19),
-  // 시가지를 가로지르는 고가도로. 아래로 지나가고 위에 올라설 수 있다
+  // 거리를 가로지르는 돌다리. 아래로 지나가고 위에 올라설 수 있다
   at('deck', 0, -484, 190, 17, 27, { low: 23 }),
   ...pair('pier', 29, -484, 5, 9, 23), ...pair('pier', 88, -484, 5, 9, 23),
 ];
@@ -128,7 +129,7 @@ const turret = (u: number, z: number): Unit => ({ kind: 'turret', u, z });
 
 export const STAGES: readonly Stage[] = [
   {
-    name: '하역장', order: '하역장의 무인 기계를 모두 부순다', enter: -800, next: '열린 문을 지나 시가지로 들어간다',
+    ...LORE.places[0], enter: -800,
     waves: [
       { when: { left: 99 }, units: [drone(-20, -650), drone(16, -642, 24), drone(44, -660), walker(12, -638)] },
       { when: { left: 1 }, units: [walker(-52, -606), walker(48, -596), drone(-10, -600, 28), drone(20, -594, 20)] },
@@ -137,7 +138,7 @@ export const STAGES: readonly Stage[] = [
     ],
   },
   {
-    name: '시가지', order: '옥상의 저격 포대를 부순다', target: 'turret', enter: -556, next: '관문으로 나아간다',
+    ...LORE.places[1], target: 'turret', enter: -556,
     waves: [
       { when: { left: 99 }, units: [turret(56, -446), turret(-56, -520), walker(-14, -458), walker(16, -440)] },
       { when: { left: 1 }, units: [turret(0, -404), turret(-58, -446), drone(-26, -430, 34), drone(24, -424, 40), drone(0, -414, 30)] },
@@ -145,7 +146,7 @@ export const STAGES: readonly Stage[] = [
     ],
   },
   {
-    name: '관문', order: '경비를 뚫고 방벽을 부순다', target: 'bastion', enter: -326, next: '발진장으로 들어간다',
+    ...LORE.places[2], target: 'bastion', enter: -326,
     waves: [
       { when: { left: 99 }, units: [walker(-30, -246), walker(30, -244), walker(0, -226), drone(-38, -236, 24), drone(38, -236, 28), drone(0, -230, 34)] },
       { when: { calm: 1 }, units: [{ kind: 'bastion', u: 0, z: -196 }] },
@@ -155,7 +156,7 @@ export const STAGES: readonly Stage[] = [
   },
 ];
 
-/** 뚫은 구역의 수마다 서는 곳. 처음은 하역장의 남쪽이고, 그다음부터는 넘은 문의 바로 안쪽이다. */
+/** 뚫은 구역의 수마다 서는 곳. 처음은 바깥 뜰의 남쪽이고, 그다음부터는 넘은 문의 바로 안쪽이다. */
 export const STARTS: readonly { readonly x: number; readonly z: number }[] = [{ x: AXIS, z: -738 }, ...GATES.map(({ z }) => ({ x: AXIS, z: z + 15 }))];
 /** 문에서 이만큼 들어서면 그 문을 넘은 것이다. */
 export const PAST = 7;

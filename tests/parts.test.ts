@@ -179,6 +179,20 @@ describe('창고', () => {
     expect(stock.worn.blade.id).toBe(worn);
   });
 
+  it('유물은 약해져도 다른 것이 남아 있는 한 버리지 않는다', () => {
+    const relic = part('blade', { grade: 'proto', id: 900 });
+    const random = rng(8);
+    let stock = stow(fresh(), relic)[0];
+    for (let i = 0; i < 40; i++) stock = stow(stock, { ...roll('mute', 'blade', 20, true, stock.next, random), grade: 'custom' })[0];
+    expect(shelved(stock, 'blade').at(-1)).toEqual(relic);
+    expect(owned(stock, 'blade')).toBe(ROOM);
+    // 유물만으로 자리가 차면 그 가운데 가장 약한 것이 나간다
+    let over: Part[] = [];
+    for (let i = 0; i < ROOM; i++) [stock, over] = stow(stock, part('blade', { grade: 'proto', level: 30, id: stock.next }));
+    expect(over).toEqual([relic]);
+    expect(owned(stock, 'blade')).toBe(ROOM);
+  });
+
   it('가득 찬 자리에서 무엇을 달고 떼도 가진 수가 정한 수를 넘지 않는다', () => {
     const random = rng(5);
     let stock = fresh();

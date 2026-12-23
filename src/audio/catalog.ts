@@ -11,9 +11,9 @@ export const NONE = 'none';
 
 /** 소리 고르는 방에 늘어놓는 순서. */
 export const GROUPS: readonly { name: string; cues: readonly Cue[] }[] = [
-  { name: '여명의 칼', cues: [SHOTS.hit, SHOTS.swing, BEDS.charge, SHOTS.ready, SHOTS.flash] },
+  { name: '무기', cues: [SHOTS.hit, SHOTS.swing, BEDS.charge, SHOTS.ready, SHOTS.flash] },
   { name: '사격', cues: [SHOTS.gun, SHOTS.missile, SHOTS.cannon, SHOTS.ping, SHOTS.blast, SHOTS.load, SHOTS.empty] },
-  { name: '여명의 몸', cues: [SHOTS.step, SHOTS.dash, SHOTS.rush, BEDS.jet, SHOTS.leap, SHOTS.land, SHOTS.skid, SHOTS.evade, SHOTS.hurt, SHOTS.alert, SHOTS.repair] },
+  { name: '내 몸', cues: [SHOTS.step, SHOTS.dash, SHOTS.rush, BEDS.jet, SHOTS.leap, SHOTS.land, SHOTS.skid, SHOTS.evade, SHOTS.hurt, SHOTS.alert, SHOTS.repair] },
   { name: '적', cues: [SHOTS.tell, SHOTS.slam, SHOTS.tear, SHOTS.collapse, SHOTS.explode] },
   { name: '부품', cues: [SHOTS.drop, SHOTS.mount] },
   { name: '배경', cues: [BEDS.wind] },

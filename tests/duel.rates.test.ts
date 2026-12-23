@@ -8,5 +8,5 @@ describe('화면 빠르기', () => {
     const results = [1, 2, 3, 4, 5, 6].map((seed) => duel({ kind: 'mute', seed, pilot: reader(rng(seed + 50), 0.04), fps }));
     expect(results.filter((g) => !g.won).length).toBeLessThanOrEqual(1);
     expect(results.reduce((n, g) => n + g.count('evade'), 0)).toBeGreaterThanOrEqual(results.length);
-  }, 60_000);
+  });
 });

@@ -1,7 +1,9 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import { calm } from '../core/calm';
 import { clamp, follow, lerp, smooth, Spring, wrapAngle } from '../core/math';
-import type { Terrain } from './terrain';
+import { MAX_SHELLS } from '../gfx/armor';
+import { HERO_RADIUS } from './battle';
+import type { Block, Terrain } from './terrain';
 
 /** 연출로 잠깐 바꾸는 시점. */
 export interface Shot {
@@ -19,10 +21,16 @@ export interface Shot {
   yields?: boolean;
 }
 
+/** 통째로 걷는 건물과, 걷은 정도(0~1). */
+export interface Shell {
+  readonly block: Block;
+  k: number;
+}
+
 const UP = new Vector3(0, 1, 0);
-/** 발진장에서 카메라가 물러날 수 있는 끝. 이 밖에는 컨테이너와 창고가 있다. */
+/** 광장에서 카메라가 물러날 수 있는 끝. 이 밖에는 건물이 있다. */
 const REACH = 134;
-/** 여명이 이 안에 있으면 발진장에서 싸우는 것이다. */
+/** 여명이 이 안에 있으면 신의 광장에서 싸우는 것이다. */
 const ARENA = 100;
 const ASIDE = 0.62;
 /** 표적을 붙잡지 않았을 때 여명까지의 거리. */
@@ -72,6 +80,10 @@ export class Chase {
   /** 보고 있는 곳과, 그 앞을 막아선 것을 걷어 낸 정도(0~1). */
   readonly sight = new Vector3();
   veil = 0;
+  /** 카메라가 들어가 버린 건물들. 처마와 기둥까지 통째로 걷는다. 옆 건물로 넘어가도 튀지 않게 저마다 천천히 사라지고 돌아온다. */
+  readonly shells: Shell[] = [];
+  /** 여명이 딛고 선 건물. 지붕의 탑이 시야를 막아 걷을 때도 발밑의 바닥은 남긴다. */
+  perch: Block | null = null;
   private shot: Shot | null = null;
   private shotT = 0;
   /** 뒤따르는 빠르기. 스쳐 지나갈 때는 낮춰서 기체가 화면 안으로 뻗어 나가게 한다. */
@@ -80,7 +92,7 @@ export class Chase {
   crossing = false;
   /** 앞으로 가기를 눌렀을 때 나아갈 방향. 적을 잡고 있으면 비켜선 카메라가 아니라 적 쪽이다. */
   steer = 0;
-  /** 시야를 막는 건물들. 발진장에서만 싸울 때는 비운다. */
+  /** 시야를 막는 건물들. 신의 광장에서만 싸울 때는 비운다. */
   terrain: Terrain | null = null;
 
   constructor(private readonly camera: PerspectiveCamera) {}
@@ -123,6 +135,8 @@ export class Chase {
     this.look.set(hero.x, hero.y + look, hero.z);
     this.pull = 1;
     this.veil = 0;
+    this.shells.length = 0;
+    this.perch = null;
     this.bank = this.reach = this.aside = this.cross = 0;
     this.crossing = false;
     for (const s of [this.pushX, this.pushY, this.roll, this.zoom]) s.reset();
@@ -205,9 +219,10 @@ export class Chase {
       fov = lerp(fov, s.fov, k);
       if (t > s.in + s.hold + s.out) this.shot = null;
     }
-    const hidden = this.terrain !== null && !this.terrain.clear(this.sight, p);
+    const hidden = this.terrain !== null && !this.terrain.seen(this.sight, p);
     this.veil += ((hidden ? 1 : 0) - this.veil) * follow(hidden ? 16 : 6, dt);
     if (this.veil < 0.01) this.veil = 0;
+    this.enclose(dt, p, hero);
     c.position.copy(p);
     c.up.copy(UP);
     c.lookAt(q);
@@ -221,6 +236,22 @@ export class Chase {
     c.rotateZ((this.roll.step(0, dt) - (this.shot || calm() ? 0 : this.bank)) * 0.0175);
     c.fov = clamp(fov + this.zoom.step(0, dt), 18, 80);
     c.updateProjectionMatrix();
+  }
+
+  /** 카메라가 건물 속에 있으면 그 건물을 걷고, 나오면 되돌린다. */
+  private enclose(dt: number, at: Vector3, hero: Vector3): void {
+    const { terrain, shells } = this;
+    // 여명도 함께 든 건물과, 여명이 딛고 선 지붕은 걷지 않는다. 발밑이 사라진다
+    const under = terrain?.beneath(hero.x, hero.z, hero.y, HERO_RADIUS) ?? [];
+    this.perch = under[0] ?? null;
+    const own = [...(terrain?.around(this.sight, BULK) ?? []), ...under];
+    const inside = (terrain?.around(at, BULK) ?? []).filter((b) => !own.includes(b));
+    for (const block of inside) if (shells.length < MAX_SHELLS && !shells.some((s) => s.block === block)) shells.push({ block, k: 0 });
+    for (const s of shells) {
+      const on = inside.includes(s.block);
+      s.k += ((on ? 1 : 0) - s.k) * follow(on ? 16 : 6, dt);
+    }
+    for (let i = shells.length - 1; i >= 0; i--) if (shells[i]!.k < 0.01 && !inside.includes(shells[i]!.block)) shells.splice(i, 1);
   }
 
   /** 여명과 카메라 사이에 건물이 끼면 여명 쪽으로 당긴다. 여명이 카메라 쪽으로 튀어도 CLOSEST보다 가까워지지 않는다. */

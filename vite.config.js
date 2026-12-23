@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -6,6 +7,7 @@ const FILE = fileURLToPath(new URL('./src/audio/picks.json', import.meta.url));
 const SAVE = fileURLToPath(new URL('./save/', import.meta.url));
 const STOCK = `${SAVE}hangar.json`;
 const AUDIO = fileURLToPath(new URL('./src/audio/', import.meta.url));
+const OWN = fileURLToPath(new URL('./private/lore.ts', import.meta.url));
 
 /** 쓰다가 끊겨도 앞의 것이 남게, 다 쓴 다음에 바꿔 넣는다. */
 async function swap(file, text) {
@@ -202,5 +204,34 @@ export default Object.fromEntries(Object.entries(${JSON.stringify(slices)}).map(
   };
 }
 
+/**
+ * 혼자 쓰는 판의 이름표(virtual:own-lore). private/lore.ts가 있으면 개발 서버와 시험이 쓴다.
+ * 배포본은 EDITION=own이라고 하지 않는 한 그 파일을 읽지도 않는다. EDITION=public이면 개발 서버도 공개판으로 켠다.
+ */
+function ownLore() {
+  const ID = 'virtual:own-lore';
+  const NONE = `\0${ID}`;
+  let own = false;
+
+  return {
+    name: 'yeomyeong-own-lore',
+    configResolved({ command }) {
+      const edition = process.env.EDITION ?? (command === 'build' ? 'public' : 'own');
+      own = edition === 'own' && existsSync(OWN);
+    },
+    resolveId(id) {
+      if (id === ID) return own ? OWN : NONE;
+    },
+    load(id) {
+      if (id === NONE) return 'export default null;';
+    },
+  };
+}
+
 // GitHub Pages는 저장소 이름 아래에 올라간다. 어느 주소에 두어도 열리게 상대 경로로 적는다
-export default defineConfig({ base: './', plugins: [reels(), picks(), stock()] });
+export default defineConfig({
+  base: './',
+  plugins: [reels(), ownLore(), picks(), stock()],
+  // 끝까지 싸우는 모의전은 PC가 바쁘면 기본값인 5초를 넘긴다
+  test: { testTimeout: 60_000 },
+});

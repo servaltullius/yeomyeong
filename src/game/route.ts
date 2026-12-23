@@ -2,7 +2,7 @@
 import type { Vector3 } from 'three';
 import type { Block, Room } from './terrain';
 
-/** 칸 하나의 너비. 가장 좁은 길(고가도로 다리와 건물 사이)보다 좁다. */
+/** 칸 하나의 너비. 가장 좁은 길(돌다리 기둥과 건물 사이)보다 좁다. */
 const CELL = 3;
 /** 몸의 굵기에 더 두는 틈. 모서리를 스치면 걸린다. */
 const SPARE = 0.7;

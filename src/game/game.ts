@@ -3,6 +3,7 @@ import { Ballot } from '../audio/picks';
 import { Synth } from '../audio/synth';
 import { clamp, follow } from '../core/math';
 import { View } from '../gfx/renderer';
+import { LORE } from '../lore';
 import { ENEMY, SLOTS, SPOILS, type Slot } from '../parts/catalog';
 import { advance, equip, stow, type Stock } from '../parts/hangar';
 import { roll, threat, tune, worth, type Part } from '../parts/part';
@@ -26,7 +27,7 @@ const MAX_FRAME = 1 / 15;
 const ROOM_SHARE = 0.5;
 /** 여명이 서 있기만 할 때. 이미 오른쪽에 서 있어 조금만 민다. */
 const STAND_SHARE = 0.16;
-/** 격납고에서는 양쪽에 판이 있고 왼쪽이 더 넓다. */
+/** 황동 공방에서는 양쪽에 판이 있고 왼쪽이 더 넓다. */
 const BAY_SHARE = 0.12;
 interface Stop {
   /** 여명의 앞을 0으로 한 각도. 왼쪽이 양수다. */
@@ -36,7 +37,7 @@ interface Stop {
   up: number;
   fov: number;
 }
-/** 격납고에서 카메라가 서는 곳. */
+/** 황동 공방에서 카메라가 서는 곳. */
 const WHOLE: Stop = { angle: 0.5, away: 31, up: -6, fov: 44 };
 const STOPS: Record<Slot, Stop> = {
   blade: { angle: -2.1, away: 25, up: 3, fov: 46 },
@@ -71,7 +72,7 @@ export class Game {
   private pending: BattleEvent[] = [];
   private readonly room: Room;
   private readonly bay: Bay;
-  /** 격납고에서 보는 자리와, 끌어서 돌린 각도. */
+  /** 황동 공방에서 보는 자리와, 끌어서 돌린 각도. */
   private aimed: Slot | null = null;
   private spin = 0;
   private readonly stop = { ...WHOLE, look: new Vector3() };
@@ -127,7 +128,7 @@ export class Game {
     ]);
   }
 
-  private readonly toBay: Act = { label: '격납고', run: () => this.enter() };
+  private readonly toBay: Act = { label: LORE.bay, run: () => this.enter() };
   private readonly toRoom: Act = { label: '소리 고르기', run: () => this.choose(false) };
 
   /** 맞설 상대를 세운다. */
@@ -148,7 +149,7 @@ export class Game {
     this.show.hero.place(0, -14, Math.PI);
   }
 
-  /** 임무를 걷고 발진장으로 되돌린다. */
+  /** 임무를 걷고 신의 광장으로 되돌린다. */
   private clear(): void {
     this.mission = null;
     this.battle.enter();
@@ -161,7 +162,7 @@ export class Game {
     void this.store.save(stock);
   }
 
-  /** 격납고에 들어간다. */
+  /** 황동 공방에 들어간다. */
   private enter(): void {
     this.wake();
     this.hud.close();
@@ -200,12 +201,12 @@ export class Game {
     });
   }
 
-  /** 격납고의 카메라가 바라볼 곳. */
+  /** 황동 공방의 카메라가 바라볼 곳. */
   private gaze(slot: Slot | null): Vector3 {
     return slot ? this.show.spot(slot) : this.show.hero.position.clone().setY(9.6);
   }
 
-  /** 격납고의 카메라. 자리를 바꾸면 여명을 돌아 미끄러져 간다. */
+  /** 황동 공방의 카메라. 자리를 바꾸면 여명을 돌아 미끄러져 간다. */
   private survey(dt: number, turn: number): void {
     const { stop, show } = this;
     const want = this.aimed ? STOPS[this.aimed] : WHOLE;
@@ -265,7 +266,7 @@ export class Game {
     this.hud.close();
     this.meet(stock.rival);
     const raid = stock.sortie === 'raid';
-    hud.reset(stock.rival, stock.danger, raid);
+    hud.reset(stock.rival, stock.danger, raid, stock.worn.blade);
     hud.show(true);
     hud.fadeKeys(false);
     this.tally.start(stock, passed);
@@ -281,7 +282,11 @@ export class Game {
       this.mission.begin(passed);
       show.enter(battle.terrain);
       chase.terrain = battle.terrain;
-    } else battle.engage();
+      battle.terrain.roofs = this.view.town.roofs;
+    } else {
+      battle.engage();
+      hud.announce(LORE.arena, `${ENEMY[stock.rival].name}, ${ENEMY[stock.rival].what}`);
+    }
     chase.snap(0, show.hero.position);
     this.phase = 'play';
     this.ending = -1;
@@ -415,7 +420,7 @@ export class Game {
     const { prey, aim } = battle;
     const held = prey && aim.held && prey.exposed ? prey.at.clone().setY(prey.level) : null;
     chase.update(dt, heroAt, show.hero.velocity, held, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 52, 1.35));
-    view.unveil(chase.sight, chase.veil);
+    view.unveil(chase.sight, chase.veil, chase.shells, chase.perch);
     // 연출이 이번 프레임의 카메라로 자리를 잡게, 먼저 행렬을 맞춘다
     view.camera.updateMatrixWorld();
     show.frame(dt, stepped, battle);

@@ -1,142 +1,183 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, type Texture } from 'three';
 
-/** 표식 도안 한 장의 칸 나눔. 갈래마다 첫 칸과 칸 수. 여명과 묵언은 가운데의 정비 표식(shared)을 함께 쓰고, 이름은 저마다 따로 쓴다. */
-export const DECALS = { cols: 4, rows: 8, sets: { hero: [0, 21], shared: [4, 17], foe: [4, 20], site: [24, 8] } } as const;
+/** 새김 도안 한 장의 칸 나눔. 시설의 넓은 황동 판을 도는 띠에 쓴다. */
+export const DECALS = { cols: 4, rows: 2 } as const;
 
 const W = 256;
 const H = 128;
-const INK = '#f00';
-const ACCENT = '#0f0';
-const NARROW = '"Bahnschrift SemiCondensed", Bahnschrift, "Arial Narrow", "Malgun Gothic", sans-serif';
-const HANGUL = '"Malgun Gothic", "Noto Sans KR", sans-serif';
+/** 파낸 홈. 어두운 청동으로 가라앉는다. */
+const CUT = '#f00';
+/** 홈에 낀 녹청. 한 칸에 많아야 한 군데만 쓴다. */
+const PATINA = '#0f0';
+const TURN = Math.PI * 2;
 
 type Pen = CanvasRenderingContext2D;
+type Dot = readonly [number, number];
 
-function text(g: Pen, s: string, x: number, y: number, size: number, color = INK, family = NARROW, weight = 700): void {
-  g.font = `${weight} ${size}px ${family}`;
-  g.fillStyle = color;
-  g.fillText(s, x, y, W - x - 6);
+function trace(g: Pen, dots: readonly Dot[], shut: boolean): void {
+  g.beginPath();
+  dots.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  if (shut) g.closePath();
 }
 
-/** 읽히지 않을 만큼 작은 안내문. 가까이 가야 줄이 보인다. */
-function small(g: Pen, x: number, y: number, w: number, lines: number, seed: number): void {
-  g.fillStyle = INK;
-  let k = seed;
-  for (let i = 0; i < lines; i++) {
-    let at = x;
-    const end = x + w * (i === lines - 1 ? 0.6 : 1);
-    while (at < end) {
-      k = (k * 16807) % 2147483647;
-      const n = 14 + (k % 34);
-      g.fillRect(at, y + i * 11, Math.min(n, end - at), 3);
-      at += n + 5;
+/** 꺾은 선을 판다. */
+function carve(g: Pen, dots: readonly Dot[], width = 6, shut = false): void {
+  trace(g, dots, shut);
+  g.strokeStyle = CUT;
+  g.lineWidth = width;
+  g.lineJoin = 'miter';
+  g.lineCap = 'butt';
+  g.stroke();
+}
+
+/** 안쪽까지 파낸다. */
+function sink(g: Pen, dots: readonly Dot[], color = CUT): void {
+  trace(g, dots, true);
+  g.fillStyle = color;
+  g.fill();
+}
+
+function ring(g: Pen, x: number, y: number, r: number, width = 6, from = 0, to = TURN): void {
+  g.beginPath();
+  g.arc(x, y, r, from, to);
+  g.strokeStyle = CUT;
+  g.lineWidth = width;
+  g.stroke();
+}
+
+/** 둥근 눈금 n개. long번째마다 길다. from과 to 사이에 고르게 놓는다. */
+function dial(g: Pen, x: number, y: number, r: number, n: number, long: number, size: number, from = 0, to = TURN): void {
+  const last = to - from < TURN ? n : n - 1;
+  for (let i = 0; i <= last; i++) {
+    const a = from + ((to - from) * i) / n;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const reach = i % long ? size * 0.55 : size;
+    carve(g, [[x + c * r, y + s * r], [x + c * (r + reach), y + s * (r + reach)]], i % long ? 3 : 5);
+  }
+}
+
+/** 네 귀가 n층 계단으로 든 네모. */
+function terrace(x: number, y: number, w: number, h: number, step: number, n: number): Dot[] {
+  const quarter: Dot[] = [];
+  for (let i = n; i > 0; i--) quarter.push([w / 2 - step * i, h / 2 - step * (n - i)], [w / 2 - step * i, h / 2 - step * (n - i + 1)]);
+  quarter.push([w / 2, h / 2 - step * n]);
+  const flip = (sx: number, sy: number, back: boolean): Dot[] => (back ? [...quarter].reverse() : quarter).map(([a, b]) => [x + a * sx, y + b * sy]);
+  return [...flip(1, -1, false), ...flip(1, 1, true), ...flip(-1, 1, false), ...flip(-1, -1, true)];
+}
+
+const lozenge = (x: number, y: number, rx: number, ry: number): Dot[] => [[x, y - ry], [x + rx, y], [x, y + ry], [x - rx, y]];
+const block = (x: number, y: number, w: number, h: number): Dot[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+
+/** 물린 돌. 녹청이 낀 마름모를 홈이 두른다. */
+function jewel(g: Pen, x: number, y: number, rx: number, ry: number): void {
+  sink(g, lozenge(x, y, rx, ry));
+  sink(g, lozenge(x, y, rx * 0.62, ry * 0.62), PATINA);
+}
+
+function gear(g: Pen, x: number, y: number, r: number, teeth: number, depth: number, turn = 0): void {
+  const rim: Dot[] = [];
+  for (let i = 0; i < teeth; i++) {
+    for (const [at, out] of [[-0.3, 0], [-0.19, depth], [0.19, depth], [0.3, 0]] as const) {
+      const a = turn + ((i + at) / teeth) * TURN;
+      rim.push([x + Math.cos(a) * (r + out), y + Math.sin(a) * (r + out)]);
     }
   }
+  carve(g, rim, 5, true);
 }
 
-function warn(g: Pen, x: number, y: number, r: number): void {
-  g.strokeStyle = ACCENT;
-  g.lineWidth = r * 0.16;
-  g.lineJoin = 'round';
-  g.beginPath();
-  g.moveTo(x, y - r);
-  g.lineTo(x + r, y + r * 0.8);
-  g.lineTo(x - r, y + r * 0.8);
-  g.closePath();
-  g.stroke();
-  g.fillStyle = ACCENT;
-  g.fillRect(x - r * 0.09, y - r * 0.38, r * 0.18, r * 0.62);
-  g.fillRect(x - r * 0.09, y + r * 0.36, r * 0.18, r * 0.18);
-}
-
-function stripes(g: Pen, x: number, y: number, w: number, h: number, step: number): void {
-  g.save();
-  g.beginPath();
-  g.rect(x, y, w, h);
-  g.clip();
-  g.fillStyle = ACCENT;
-  for (let i = -h; i < w; i += step * 2) {
-    g.beginPath();
-    g.moveTo(x + i, y + h);
-    g.lineTo(x + i + step, y + h);
-    g.lineTo(x + i + step + h, y);
-    g.lineTo(x + i + h, y);
-    g.fill();
+/** 위아래로 번갈아 꺾이며 안으로 감기는 띠. 왼쪽 끝과 오른쪽 끝의 높이가 같아 옆 칸과 이어진다. n은 짝수다. */
+function fret(g: Pen, x: number, y: number, w: number, h: number, n: number, width = 6): void {
+  const cell = w / n;
+  const line: Dot[] = [[x, y + h]];
+  for (let i = 0; i < n; i++) {
+    const [from, to] = i % 2 ? [y, y + h] : [y + h, y];
+    const at = x + cell * (i + 0.12);
+    line.push([at, from], [at, to]);
+    const dip = (t: number): number => to + (from - to) * t;
+    carve(g, [[at + cell * 0.68, to], [at + cell * 0.68, dip(0.74)], [at + cell * 0.32, dip(0.74)], [at + cell * 0.32, dip(0.34)]], width);
   }
-  g.restore();
+  line.push([x + w, y + h]);
+  carve(g, line, width);
 }
 
-function bars(g: Pen, x: number, y: number, w: number, h: number, seed: number): void {
-  g.fillStyle = INK;
-  let k = seed;
-  let at = x;
-  while (at < x + w) {
-    k = (k * 48271) % 2147483647;
-    const n = 2 + (k % 6);
-    g.fillRect(at, y, n, h);
-    at += n + 2 + (k % 5);
-  }
+/** 음의 높낮이를 적은 표. 숫자마다 한 칸씩 그 높이(0~4)로 옮겨 가고, 뗀 마름모로 마친다. s는 한 칸의 너비. */
+function tone(g: Pen, x: number, y: number, s: number, notes: string, width = 6): void {
+  const high = (c: string): number => y - Number(c) * s;
+  const line: Dot[] = [];
+  [...notes].forEach((c, i) => line.push([x + i * s, high(c)], [x + (i + 1) * s, high(c)]));
+  const end = line.pop()!;
+  carve(g, [...line, [end[0] - s + width / 2, end[1]]], width);
+  carve(g, [[x - width / 2, y + s * 0.9], [end[0], y + s * 0.9]], width * 0.6);
+  sink(g, lozenge(end[0] - s * 0.3, end[1], s * 0.42, s * 0.5));
 }
 
-function arrow(g: Pen, x: number, y: number, r: number, turn: number, color = ACCENT): void {
+/** 띠의 위아래를 달리는 두 줄. 칸의 끝까지 이어진다. */
+function rails(g: Pen): void {
+  carve(g, [[-4, 9], [W + 4, 9]], 7);
+  carve(g, [[-4, H - 9], [W + 4, H - 9]], 7);
+}
+
+/** 가운데 세로줄을 두고 왼쪽을 오른쪽에 되비춘다. */
+function mirror(g: Pen, draw: () => void): void {
+  draw();
   g.save();
-  g.translate(x, y);
-  g.rotate(turn);
-  g.fillStyle = color;
-  g.beginPath();
-  g.moveTo(0, -r);
-  g.lineTo(r * 0.8, r * 0.1);
-  g.lineTo(r * 0.28, r * 0.1);
-  g.lineTo(r * 0.28, r);
-  g.lineTo(-r * 0.28, r);
-  g.lineTo(-r * 0.28, r * 0.1);
-  g.lineTo(-r * 0.8, r * 0.1);
-  g.fill();
+  g.translate(W, 0);
+  g.scale(-1, 1);
+  draw();
   g.restore();
 }
 
 const DRAW: readonly ((g: Pen) => void)[] = [
-  // 여명
-  (g) => { text(g, 'YM-07', 8, 78, 84); text(g, 'RELAY RECOVERY UNIT', 10, 112, 24, INK, NARROW, 400); },
-  (g) => { bars(g, 8, 10, 236, 62, 17); text(g, 'RRU 07-2231-C', 8, 108, 32, INK, NARROW, 400); },
-  (g) => { text(g, '07', 6, 116, 138); },
-  (g) => { text(g, '여명', 8, 74, 78, INK, HANGUL, 800); text(g, 'DAWN', 12, 116, 38, ACCENT); },
-  // 두 기체가 함께 쓰는 정비 표식
-  (g) => { warn(g, 40, 62, 30); text(g, '주의', 84, 58, 46, ACCENT, HANGUL, 800); small(g, 86, 74, 150, 4, 71); },
-  (g) => { text(g, '점검구', 8, 52, 46, INK, HANGUL, 800); small(g, 10, 68, 210, 5, 13); },
-  (g) => { stripes(g, 4, 6, 248, 26, 18); text(g, 'NO STEP', 6, 88, 58); small(g, 8, 102, 180, 2, 91); },
-  (g) => { arrow(g, 34, 62, 30, 0); text(g, 'HOIST', 78, 60, 46); text(g, '들어 올리는 곳', 80, 96, 26, INK, HANGUL, 600); },
-  (g) => { text(g, '밟지 마시오', 6, 56, 44, INK, HANGUL, 800); text(g, 'KEEP OFF', 8, 112, 50, ACCENT); },
-  (g) => { warn(g, 38, 44, 28); text(g, '고온', 80, 56, 48, ACCENT, HANGUL, 800); text(g, 'EXHAUST', 8, 112, 40); },
-  (g) => { text(g, '전원 차단', 8, 48, 40, INK, HANGUL, 800); arrow(g, 226, 34, 24, Math.PI / 2); small(g, 10, 66, 220, 5, 47); },
-  (g) => { g.strokeStyle = INK; g.lineWidth = 6; g.beginPath(); g.arc(62, 64, 48, 0, 7); g.moveTo(14, 64); g.lineTo(110, 64); g.moveTo(62, 16); g.lineTo(62, 112); g.stroke(); text(g, '무게중심', 122, 60, 30, INK, HANGUL, 700); small(g, 124, 74, 116, 3, 5); },
-  (g) => { stripes(g, 4, 4, 248, 40, 24); small(g, 8, 60, 236, 5, 63); },
-  (g) => { text(g, 'COOLANT', 6, 46, 44); small(g, 8, 60, 160, 5, 37); arrow(g, 214, 82, 28, Math.PI); },
-  (g) => { g.fillStyle = ACCENT; g.fillRect(4, 8, 248, 16); text(g, 'SIGNAL IN', 6, 78, 54); small(g, 8, 92, 200, 3, 83); },
-  (g) => { text(g, '3φ 440V', 6, 60, 60); small(g, 8, 76, 220, 4, 101); },
-  (g) => { g.fillStyle = INK; for (let i = 0; i < 5; i++) g.fillRect(10 + i * 48, 14, 30, 30); small(g, 10, 62, 230, 5, 107); },
-  (g) => { text(g, '작동유', 8, 50, 44, INK, HANGUL, 800); text(g, 'HYD 21 MPa', 8, 104, 44); },
-  (g) => { arrow(g, 40, 64, 40, Math.PI / 2); arrow(g, 118, 64, 40, Math.PI / 2); arrow(g, 196, 64, 40, Math.PI / 2); },
-  (g) => { g.strokeStyle = INK; g.lineWidth = 5; g.strokeRect(8, 8, 238, 112); text(g, '취급 주의', 22, 60, 40, INK, HANGUL, 800); small(g, 24, 76, 200, 3, 59); },
-  (g) => { text(g, 'LOCK', 6, 60, 60); arrow(g, 200, 42, 34, Math.PI, INK); small(g, 8, 78, 230, 4, 43); },
-  // 묵언
-  (g) => { text(g, '묵언', 8, 78, 84, INK, HANGUL, 800); text(g, 'JAMMER UNIT', 10, 114, 30, ACCENT); },
-  (g) => { text(g, 'M-02', 6, 104, 116); },
-  (g) => { text(g, 'A-3', 6, 100, 112); },
-  // 시설
-  (g) => { text(g, '07', 6, 120, 146); },
-  (g) => { text(g, '발진장 3', 4, 88, 70, INK, HANGUL, 800); },
-  (g) => { stripes(g, 0, 30, 256, 64, 40); },
-  (g) => { text(g, '중계 2국', 4, 88, 70, INK, HANGUL, 800); },
-  (g) => { text(g, 'B-12', 6, 112, 120); },
-  (g) => { arrow(g, 62, 64, 58, -Math.PI / 2, INK); text(g, 'GATE 4', 128, 88, 60); },
-  (g) => { warn(g, 62, 66, 52); text(g, '고압', 126, 88, 60, ACCENT, HANGUL, 800); },
-  (g) => { text(g, '제한 60t', 4, 88, 66, INK, HANGUL, 800); },
+  // 도시의 벽과 기둥을 도는 띠. 어느 칸이 옆에 와도 위아래 줄이 이어진다
+  (g) => {
+    rails(g);
+    ring(g, 128, 64, 26, 7);
+    dial(g, 128, 64, 33, 20, 5, 11);
+    jewel(g, 128, 64, 11, 16);
+    mirror(g, () => { carve(g, [[-4, 64], [30, 64]], 6); carve(g, [[72, 28], [44, 28], [44, 46], [30, 46], [30, 82], [44, 82], [44, 100], [72, 100]], 6); });
+  },
+  (g) => { rails(g); fret(g, 0, 30, W, 68, 4, 8); },
+  (g) => { rails(g); ['0213', '4021', '1340', '2042'].forEach((notes, i) => tone(g, 12 + i * 63, 90, 12, notes, 6)); },
+  (g) => {
+    rails(g);
+    for (const x of [64, 192]) { carve(g, terrace(x, 64, 108, 84, 9, 2), 6, true); carve(g, terrace(x, 64, 72, 52, 7, 2), 5, true); }
+    sink(g, terrace(64, 64, 38, 20, 5, 1));
+    sink(g, terrace(192, 64, 38, 20, 5, 1), PATINA);
+  },
+  (g) => {
+    rails(g);
+    for (let i = 0; i < 4; i++) for (const r of [28, 17]) ring(g, 32 + i * 64, 62, r, 6, Math.PI, TURN);
+    for (let i = 0; i <= 4; i++) for (const r of [28, 17]) ring(g, i * 64, 104, r, 6, Math.PI, TURN);
+  },
+  (g) => {
+    rails(g);
+    gear(g, 128, 64, 31, 12, 9);
+    ring(g, 128, 64, 17, 5);
+    sink(g, lozenge(128, 64, 7, 7));
+    mirror(g, () => { carve(g, lozenge(44, 64, 26, 38), 6, true); sink(g, lozenge(44, 64, 11, 17)); });
+  },
+  (g) => {
+    rails(g);
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI + ((i + 0.5) / 9) * Math.PI;
+      const [c, s] = [Math.cos(a) * 1.35, Math.sin(a)];
+      sink(g, [[128 + c * 34 - s * 2, 114 + s * 34 + c * 2], [128 + c * 86 - s * 7, 114 + s * 86 + c * 5], [128 + c * 86 + s * 7, 114 + s * 86 - c * 5], [128 + c * 34 + s * 2, 114 + s * 34 - c * 2]]);
+    }
+    sink(g, [[108, 116], [108, 104], [116, 104], [116, 94], [140, 94], [140, 104], [148, 104], [148, 116]]);
+  },
+  (g) => {
+    rails(g);
+    for (let i = 0; i < 12; i++) {
+      const near = Math.min(i, 11 - i);
+      sink(g, block(9 + i * 20.4, 86 - near * 11, 13, 22 + near * 11));
+    }
+    carve(g, [[-4, 24], [W + 4, 24]], 4);
+  },
 ];
 
 let shared: Texture | null = null;
 
-/** 빨강은 바탕과 대비되는 먹, 초록은 경고색이다. 색은 재질이 바탕을 보고 고른다. */
+/** 빨강은 파낸 홈, 초록은 홈에 낀 녹청이다. 얼마나 어둡고 푸른지는 재질이 바탕을 보고 고른다. */
 export function decalTexture(): Texture {
   if (shared) return shared;
   const c = document.createElement('canvas');
@@ -149,7 +190,8 @@ export function decalTexture(): Texture {
     g.save();
     g.translate((i % DECALS.cols) * W, Math.floor(i / DECALS.cols) * H);
     g.beginPath();
-    g.rect(2, 2, W - 4, H - 4);
+    // 띠는 옆 칸까지 이어진다. 위아래만 멀리서 이웃과 섞이지 않게 비운다
+    g.rect(0, 2, W, H - 4);
     g.clip();
     draw(g);
     g.restore();

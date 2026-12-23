@@ -5,6 +5,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spilled, spilledSource } from './guard.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist');
@@ -20,6 +21,12 @@ const originals = await readdir(join(ROOT, 'src/audio/originals')).catch(() => [
 if (originals.length === 0) stop('src/audio/originals가 비어 있습니다. README의 「소리 만들기」대로 먼저 만들어 주세요.');
 if (git(['status', '--porcelain'])) stop('커밋하지 않은 변경이 있습니다. 올린 판이 어느 커밋인지 알 수 있게 먼저 커밋해 주세요.');
 
+/** 링크로 나가는 판은 우리 이름만 쓴다. */
+const halt = (where, found) => {
+  if (found) stop(`${where}에 혼자 쓰는 판의 글이 있습니다. ${found}\nEDITION을 켜 두었으면 지우고, 아니면 그 글을 고친 뒤 다시 해 주세요.`);
+};
+halt('소스', await spilledSource());
+
 // 빠진 소리가 있는 판을 올리지 않는다
 execFileSync('npx vitest run tests/sound.test.ts -t "녹음을 쓰는 안마다" --reporter=dot', { cwd: ROOT, stdio: 'inherit', shell: true });
 execFileSync('npm run build', { cwd: ROOT, stdio: 'inherit', shell: true });
@@ -27,6 +34,7 @@ const files = await readdir(DIST, { recursive: true });
 // 이용 약관은 소리를 게임에 넣는 것만 허락한다. 낱개 파일로 나가면 안 된다
 const loose = files.filter((f) => /\.(ogg|wav|mp3|flac)$/i.test(f));
 if (loose.length > 0) stop(`낱개 소리 파일이 배포본에 있습니다: ${loose.join(', ')}`);
+halt('배포본', await spilled(DIST, files));
 await writeFile(join(DIST, '.nojekyll'), '');
 
 const source = git(['rev-parse', '--short', 'HEAD']);

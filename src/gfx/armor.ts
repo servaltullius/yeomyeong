@@ -1,4 +1,4 @@
-import { MeshPhysicalMaterial, Vector4, type Texture } from 'three';
+import { MeshPhysicalMaterial, Vector2, Vector4, type Texture } from 'three';
 import { DECALS, decalTexture } from './decals';
 import { NOISE_GLSL } from './world';
 
@@ -8,55 +8,62 @@ export interface ArmorUniforms {
   uGlow: { value: number };
   /** 맞은 순간의 달아오름. */
   uHit: { value: number };
-  /** 젖은 정도. */
-  uWet: { value: number };
   uWear: { value: number };
+  uSnow: { value: number };
   /** 베인 자리: xyz 가운데, w 길이의 절반. */
   uCutAt: { value: Vector4[] };
   /** 벤 면의 법선 xyz, w 남은 열기(0이면 없음). */
   uCutPlane: { value: Vector4[] };
-  /** 정비 표식 도안. */
-  uDecals: { value: Texture };
+  /** 새김 도안. 시설에만 쓴다. */
+  uDecals: { value: Texture | null };
   /** 가리면 안 되는 곳 xyz와 그 앞을 걷어 낸 정도 w. 음수면 걷지 않는다. 시설에만 쓴다. */
   uSight: { value: Vector4 };
+  /** 통째로 걷어 낼 건물들의 번호와 걷어 낸 정도. 번호는 aSeed의 정수 부분에 적혀 있다. */
+  uShell: { value: Vector2[] };
+  /** 여명이 딛고 선 건물의 번호와 윗면의 높이. 번호가 0이면 없다. */
+  uPerch: { value: Vector2 };
 }
 
 export interface ArmorOptions {
-  /** 붙일 표식의 갈래. 시설이면 판과 글자가 크고, 빗물 자국이 길게 흐른다. */
-  marks: keyof typeof DECALS.sets;
+  /** 무엇의 겉인지. 시설이면 테두리가 크고 넓은 판에 새김 띠가 돌며, 황동이 아닌 면은 돌을 쌓은 결이 된다. */
+  kind: 'hero' | 'other' | 'site';
   wear?: number;
   clearcoat?: number;
-  wet?: number;
+  /** 윗면에 쌓인 눈. */
+  snow?: number;
 }
 
 export const MAX_CUTS = 8;
+/** 한꺼번에 걷어 낼 수 있는 건물의 수. 카메라가 옆 건물로 넘어가는 동안 앞의 것이 서서히 돌아온다. */
+export const MAX_SHELLS = 3;
 
 /** 카메라와 여명 사이를 막아선 것을 걷어 낸다. 기둥처럼 가는 것은 늘 몸 앞에서만, 벽은 막힌 만큼 넓게 걷는다. 가장자리는 점으로 흩어진다. */
 const VEIL = /* glsl */ `if (uSight.w >= 0.) {
   vec3 ray = uSight.xyz - cameraPosition, away = vWorldP - cameraPosition;
-  float far = length(ray), along = dot(away, ray / far);
-  if (along < far - 2.5) {
-    float wide = length(away - ray / far * along) / max(along, .01);
-    float open = max(uSight.w * (1. - smoothstep(.62, .9, wide)), 1. - smoothstep(.09, .19, wide)) * (1. - smoothstep(far - 4.5, far - 2.5, along));
-    if (open > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
-  }
+  float far = length(ray), along = dot(away, ray / far), wide = length(away - ray / far * along) / max(along, .01);
+  float open = max(uSight.w * (1. - smoothstep(.62, .9, wide)), 1. - smoothstep(.09, .19, wide)) * (1. - smoothstep(far - 4.5, far - 2.5, along));
+  // 딛고 선 지붕의 바닥은 남긴다. 그 위에 솟은 것만 걷는다
+  if (vHome > .5 && abs(uPerch.x - vHome) < .5 && vWorldP.y < uPerch.y + .3) open = 0.;
+  for (int i = 0; i < ${MAX_SHELLS}; i++) if (vHome > .5 && abs(uShell[i].x - vHome) < .5) open = max(open, uShell[i].y);
+  if (open > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
 }`;
 
-/** 도장한 장갑. 패널 선, 볼트, 표식, 도장 벗겨짐, 흘러내린 때를 조각의 면 좌표로 그린다. */
+/** 황동과 돌. 판의 테두리를 따라 도는 홈과 못, 두드린 결, 녹청, 쌓인 눈을 조각의 면 좌표로 그린다. */
 export function armorMaterial(opts: ArmorOptions): { material: MeshPhysicalMaterial; uniforms: ArmorUniforms } {
   const uniforms: ArmorUniforms = {
     uTime: { value: 0 },
     uGlow: { value: 1 },
     uHit: { value: 0 },
-    uWet: { value: opts.wet ?? 0.6 },
     uWear: { value: opts.wear ?? 0.5 },
+    uSnow: { value: opts.snow ?? 0.5 },
     uCutAt: { value: Array.from({ length: MAX_CUTS }, () => new Vector4(0, 0, 0, 0)) },
     uCutPlane: { value: Array.from({ length: MAX_CUTS }, () => new Vector4(0, 0, 0, 0)) },
-    uDecals: { value: decalTexture() },
+    uDecals: { value: opts.kind === 'site' ? decalTexture() : null },
     uSight: { value: new Vector4(0, 0, 0, -1) },
+    uShell: { value: Array.from({ length: MAX_SHELLS }, () => new Vector2()) },
+    uPerch: { value: new Vector2() },
   };
-  const site = opts.marks === 'site';
-  const [first, count] = DECALS.sets[opts.marks];
+  const site = opts.kind === 'site';
   const material = new MeshPhysicalMaterial({
     vertexColors: true,
     metalness: 1,
@@ -65,7 +72,7 @@ export function armorMaterial(opts: ArmorOptions): { material: MeshPhysicalMater
     clearcoatRoughness: 0.28,
     envMapIntensity: 1,
   });
-  material.customProgramCacheKey = () => `armor-${opts.marks}`;
+  material.customProgramCacheKey = () => `armor-${opts.kind}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -73,12 +80,12 @@ export function armorMaterial(opts: ArmorOptions): { material: MeshPhysicalMater
         '#include <common>',
         /* glsl */ `#include <common>
 attribute vec4 aSurf; attribute vec3 aFace; attribute float aSeed;
-varying vec4 vSurf; varying vec3 vFace; flat varying float vSeed; varying vec3 vLocal; varying vec3 vWorldP; varying vec3 vWorldN;`,
+varying vec4 vSurf; varying vec3 vFace; flat varying float vSeed; varying vec3 vLocal; varying vec3 vWorldP; varying vec3 vWorldN;${site ? ' flat varying float vHome;' : ''}`,
       )
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
-vSurf = aSurf; vFace = aFace; vSeed = aSeed; vLocal = position;
+vSurf = aSurf; vFace = aFace; vSeed = ${site ? 'fract(aSeed); vHome = floor(aSeed)' : 'aSeed'}; vLocal = position;
 vec4 inWorld = vec4(position, 1.); vec3 outward = normal;
 #ifdef USE_INSTANCING
   // 피스톤과 파편은 하나씩 자리와 크기가 다르다. 무늬도 실제 크기로 그린다
@@ -93,71 +100,47 @@ vWorldP = (modelMatrix * inWorld).xyz; vWorldN = mat3(modelMatrix) * outward;`,
         '#include <common>',
         /* glsl */ `#include <common>
 varying vec4 vSurf; varying vec3 vFace; flat varying float vSeed; varying vec3 vLocal; varying vec3 vWorldP; varying vec3 vWorldN;
-uniform float uTime, uGlow, uHit, uWet, uWear; uniform sampler2D uDecals;
-uniform vec4 uCutAt[${MAX_CUTS}], uCutPlane[${MAX_CUTS}]${site ? ', uSight' : ''};
+uniform float uTime, uGlow, uHit, uWear, uSnow;
+uniform vec4 uCutAt[${MAX_CUTS}], uCutPlane[${MAX_CUTS}]${site ? ', uSight' : ''};${site ? ` uniform vec2 uShell[${MAX_SHELLS}], uPerch; uniform sampler2D uDecals; flat varying float vHome;` : ''}
 float gMolten; vec3 gCutGlow;
 ${NOISE_GLSL}
-float gGroove, gLip, gBolt, gCell, gWear, gDirt, gDrip; vec2 gDecal;
-const float SCALE = ${site ? '4.6' : '1.'};
-/** 면을 불규칙하게 거듭 쪼개 판을 나눈다. 판마다 볼트, 통풍 홈, 표식이 붙는다. */
-void panels(vec2 uv, float seed, float painted){
-  vec2 p = uv / SCALE + hash22(vec2(seed * 91.7, 3.1)) * 20.;
-  vec2 gx = dFdx(p), gy = dFdy(p);
-  float aa = max((abs(gx.x) + abs(gy.x) + abs(gx.y) + abs(gy.y)) * .7, 1e-4);
-  const vec2 base = vec2(4.2, 3.6);
-  vec2 id = floor(p / base), lo = id * base, hi = lo + base;
-  float h = hash21(id + seed * 57.3);
-  vec2 e = min(p - lo, hi - p);
-  float d = min(e.x, e.y);
-  for (int i = 0; i < 4; i++) {
-    vec2 s = hi - lo;
-    float r = hash11(h * 911.3 + float(i) * 17.7);
-    if (i > 1 && r < .3) break;
-    float k = .3 + .4 * fract(r * 37.3);
-    if (s.x > s.y * mix(.75, 1.35, fract(r * 11.1))) {
-      float c = lo.x + s.x * k; d = min(d, abs(p.x - c));
-      if (p.x < c) { hi.x = c; h = fract(h * 7.31 + .137); } else { lo.x = c; h = fract(h * 5.77 + .411); }
-    } else {
-      float c = lo.y + s.y * k; d = min(d, abs(p.y - c));
-      if (p.y < c) { hi.y = c; h = fract(h * 6.13 + .271); } else { lo.y = c; h = fract(h * 8.39 + .053); }
-    }
+float n1At(vec3 p){ return vnoise3(p * ${site ? '1.1' : '2.6'} + 5.); }
+float gGroove, gLip, gBolt, gWear, gDirt, gPatina, gSnow; vec2 gDecal;
+const float SCALE = ${site ? '3.4' : '1.'};
+/** 판의 테두리를 따라 두 줄 홈을 파고 그 사이에 못을 박는다. 돌이면 홈만 얕게 판다. */
+void plate(vec2 uv, float rim, float seed, float metal){
+  vec2 p = uv / SCALE; float d = rim / SCALE;
+  vec2 gx = dFdx(p), gy = dFdy(p); vec2 dd = vec2(dFdx(d), dFdy(d));
+  float aa = max((abs(gx.x) + abs(gy.x) + abs(gx.y) + abs(gy.y)) * .6, 1e-4);
+  float det = gx.x * gy.y - gx.y * gy.x;
+  vec2 across = abs(det) > 1e-12 ? vec2(dd.x * gy.y - dd.y * gx.y, dd.y * gx.x - dd.x * gy.x) / det : vec2(0., 1.);
+  // 테두리까지의 거리가 변하지 않는 작은 조각에는 방향이 없으니 못도 박지 않는다
+  float slope = length(across), real = step(.5, slope);
+  across /= max(slope, 1e-4);
+  vec2 side = vec2(across.y, -across.x); float along = dot(p, side);
+  float seen = clamp(.05 / aa, 0., 1.);
+  const float w = .014;
+  float line = ${site ? 'min(abs(d - .085), abs(d - .3))' : 'abs(d - .085)'};
+  gGroove = (1. - smoothstep(w, w + aa, line)) * seen;
+  gLip = (smoothstep(w, w * 1.7, line) - smoothstep(w * 2.6, w * 4., line)) * clamp(w * 2. / aa - .35, 0., 1.);
+  float gap = .5; vec2 q = vec2((fract(along / gap) - .5) * gap, d - .19);
+  float b = length(q);
+  float nailed = metal * real * step(.2, fract(seed * 7.7));
+  gBolt = (1. - smoothstep(.042, .042 + aa, b)) * seen * nailed;
+  gGroove = max(gGroove, (smoothstep(.04, .05, b) - smoothstep(.066, .09, b)) * .8 * clamp(.05 / aa, 0., 1.) * nailed);
+${site ? `  // 넓은 판의 안쪽을 도는 새김 띠
+  float tall = .62, in0 = d - .4;
+  if (metal > .5 && in0 > 0. && in0 < tall && fract(seed * 13.3) < .6) {
+    float run = along / (tall * 2.); vec2 t = vec2(fract(run), in0 / tall);
+    const vec2 grid = vec2(${DECALS.cols.toFixed(1)}, ${DECALS.rows.toFixed(1)});
+    float slot = floor(hash11(floor(run) * 3.9 + seed * 71.) * grid.x * grid.y);
+    vec2 at = vec2(mod(slot, grid.x) + t.x, grid.y - 1. - floor(slot / grid.x) + t.y) / grid;
+    vec2 cell = vec2(tall * 2., tall) * grid;
+    // 띠를 따라 돈 축으로 잰 변화량. 비스듬히 보아도 무늬가 뭉개지거나 깜빡이지 않는다
+    gDecal = textureGrad(uDecals, at, vec2(dot(gx, side), dd.x) / cell, vec2(dot(gy, side), dd.y) / cell).rg;
   }
-  vec2 s = hi - lo, q = p - lo, m = min(q, s - q);
-  float least = min(s.x, s.y);
-  gCell = hash11(h * 331.7);
-  // 한 귀를 비스듬히 자른 판
-  if (gCell > .55) { vec2 c = vec2(h > .5 ? q.x : s.x - q.x, fract(h * 9.1) > .5 ? q.y : s.y - q.y); d = min(d, abs(c.x + c.y - least * .36) * .707); }
-  float w = .011;
-  float seen = clamp(w * 3.4 / aa, 0., 1.);
-  gGroove = (1. - smoothstep(w, w + aa, d)) * seen;
-  gLip = (smoothstep(w, w * 1.6, d) - smoothstep(w * 2.4, w * 3.8, d)) * clamp(w * 2. / aa - .35, 0., 1.);
-  gBolt = 0.;
-  if (least > .34 && fract(h * 13.7) > .4) {
-    float b = length(m - .075);
-    gBolt = (1. - smoothstep(.017, .017 + aa, b)) * seen;
-    gGroove = max(gGroove, (smoothstep(.016, .021, b) - smoothstep(.026, .034, b)) * .7 * clamp(.02 / aa, 0., 1.));
-  }
-  if (fract(h * 23.1) < .15 && least > .3 && max(s.x, s.y) < 1.5) {
-    vec2 v = m - .1;
-    float slot = smoothstep(.2, .3, abs(fract(q.y / .09) - .5)) * step(0., v.x) * step(0., v.y);
-    gGroove = max(gGroove, slot * mix(.45, 1., clamp(.05 / aa - .5, 0., 1.)));
-  }
-  gDecal = vec2(0.);
-  if (painted > .5 && hash11(h * 517.3 + 1.7) > ${site ? '.72' : '.66'} && s.x > .7 && s.y > .45) {
-    vec2 size = vec2(min(s.x - .2, min((s.y - .16) * 2., 1.15)));
-    size.y *= .5;
-    vec2 t = (q - vec2(.1, s.y - .09 - size.y)) / size;
-    if (t.x > 0. && t.x < 1. && t.y > 0. && t.y < 1.) {
-      float slot = ${first.toFixed(1)} + floor(hash11(h * 233.9 + seed * 71.) * ${count.toFixed(1)});
-      const vec2 grid = vec2(${DECALS.cols.toFixed(1)}, ${DECALS.rows.toFixed(1)});
-      vec2 at = vec2(mod(slot, grid.x) + (vSeed < 0. ? 1. - t.x : t.x), grid.y - 1. - floor(slot / grid.x) + t.y) / grid;
-      gDecal = textureGrad(uDecals, at, gx / size / grid, gy / size / grid).rg;
-    }
-  }
-  // 판의 윗변과 볼트에서 흘러내린 때
-  float run = vnoise(vec2(p.x * 24., h * 40.)) * .6 + vnoise(vec2(p.x * 61., h * 90.)) * .4;
-  gDrip = smoothstep(.5, .82, run) * exp(-(s.y - q.y) * ${site ? '1.1' : '2.4'});
-}`,
+` : ''}}
+`,
       )
       .replace(
         '#include <color_fragment>',
@@ -165,42 +148,55 @@ void panels(vec2 uv, float seed, float painted){
 ${site ? VEIL : ''}
 {
   float edge = vSurf.w, seed = abs(vSeed), plain = 1. - step(.01, vSurf.z);
-  float painted = plain * step(vSurf.x, .6);
+  float metal = step(.5, vSurf.x) * plain;
   vec2 face = vec2(vFace.x * sign(vSeed), vFace.y);
-  gGroove = gLip = gBolt = gDrip = 0.; gCell = .5; gDecal = vec2(0.);
-  if (edge < .02 && plain > .5) panels(face, seed, painted);
-  gGroove *= step(.012, vFace.z);
-  float n1 = fbm3(vLocal * 2.6 + seed * 20.);
-  float n2 = vnoise3(vLocal * 15. + seed * 9.);
-  float n3 = vnoise3(vLocal * 46.);
-  // 모서리와 판의 이음매부터 도장이 벗겨진다
-  float chip = smoothstep(.6, .66, n1 * .46 + n2 * .34 + n3 * .22 + edge * .17 + gLip * .1 - (1. - edge) * (.1 + smoothstep(0., .035, vFace.z) * .3));
-  // 스치고 지나간 긁힘
-  vec2 sc = mat2(.86, .5, -.5, .86) * face / SCALE;
-  float close = clamp(.02 / max(fwidth(sc.y), 1e-4), 0., 1.);
-  float scratch = smoothstep(.9, .97, vnoise(vec2(sc.x * 2.4 + seed * 30., sc.y * 64.))) * smoothstep(.48, .72, vnoise(face / SCALE * 1.4 + seed * 11.)) * close;
-  gWear = max(chip * uWear, scratch * (.25 + uWear * .5)) * plain;
-  float cloud = fbm(face / SCALE * vec2(1.6, .7) + seed * 40.);
-  gDirt = smoothstep(.42, .8, cloud) * .42 + gDrip * .7;
-  gDirt += smoothstep(${site ? '11., .5' : '5., .3'}, vWorldP.y) * smoothstep(.3, .66, n1) * .6;
-${site ? `  // 벽을 타고 내린 긴 빗물 자국
-  float rain = fbm(vec2(face.x * .9 + seed * 50., face.y * .035));
-  gDirt += smoothstep(.45, .75, rain) * .55;` : ''}
-  gDirt = clamp(gDirt * plain, 0., 1.);
+  gGroove = gLip = gBolt = gPatina = 0.; gDecal = vec2(0.);
+  float n1 = fbm3(vLocal * ${site ? '.7' : '1.9'} + seed * 20.);
+  float n2 = vnoise3(vLocal * ${site ? '4.' : '12.'} + seed * 9.);
+  vec3 fineP = vLocal * ${site ? '14.' : '33.'};
+  float n3 = mix(vnoise3(fineP), .5, smoothstep(.25, .9, length(fwidth(fineP))));
+  float cloud = fbm(face / SCALE * vec2(1.6, .55) + seed * 40.);
+  if (edge < .02 && plain > .5${site ? ' && metal > .5' : ''}) plate(face, vFace.z, seed, metal);
+${site ? `  if (metal < .5 && plain > .5) {
+    // 돌: 엇갈려 쌓은 큰 벽돌. 층마다 높이가 다르고 귀가 깨졌다
+    float row = floor(face.y / 2.3), tall = fract(face.y / 2.3) * 2.3;
+    float len = 3.6 + hash11(row * 3.7 + seed * 50.) * 2.4, run = face.x / len + hash11(row * 9.1 + seed * 31.);
+    float brick = hash21(vec2(floor(run), row) + seed * 17.);
+    vec2 in2 = vec2((.5 - abs(fract(run) - .5)) * len, min(tall, 2.3 - tall));
+    float chip = smoothstep(.55, .85, n2) * .1;
+    float d = min(in2.x, in2.y) - chip; float aa = max(fwidth(face.y) + fwidth(face.x) * .5, 1e-3);
+    float seen = clamp(.16 / aa, 0., 1.);
+    gGroove = (1. - smoothstep(.028, .028 + aa, d)) * seen * .58 * step(vSurf.w, .02);
+    gLip = (smoothstep(.04, .08, d) - smoothstep(.11, .2, d)) * seen * .45;
+    diffuseColor.rgb *= mix(.74, 1.14, brick) * (.82 + .36 * n1);
+    float crackle = (1. - smoothstep(0., .035, abs(fbm(face * .22 + seed * 9.) - .5))) * smoothstep(.5, .7, n1) * seen;
+    gGroove = max(gGroove, crackle * .7);
+  }` : ''}
+  // 두드려 편 자국과 오래된 구리의 얼룩
+  float chip = smoothstep(.56, .74, n1 * .56 + n2 * .36 + n3 * .1 + edge * .2 + gLip * .12 - (1. - edge) * .1);
+  gWear = max(chip * uWear, edge * (.35 + .5 * n2)) * metal;
+  gDirt = (smoothstep(.42, .8, cloud) * .5 + (1. - smoothstep(.0, .1, vFace.z)) * (1. - edge) * .25) * plain;
+  gDirt += (1. - smoothstep(${site ? '.5, 9.' : '.3, 4.'}, vWorldP.y)) * smoothstep(.3, .66, n1) * .4 * plain;
+  // 녹청: 홈과 움푹한 데서 시작해 아래로 흘러내린다
+  float run = vnoise(vec2(face.x / SCALE * 7. + seed * 60., face.y / SCALE * .5)) * .65 + vnoise(vec2(face.x / SCALE * 19., seed * 90.)) * .35;
+  float seat = smoothstep(.52, .8, n1 * .75 + run * .42 + gGroove * .22 - edge * .3 + ${site ? '.05' : '-.02'});
+  gPatina = clamp(seat + gGroove * smoothstep(.4, .6, n1) * .5, 0., 1.) * metal * ${site ? '.95' : '.62'};
   float lum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
-  // 판마다 조금씩 다른 도장. 가끔은 갈아 끼운 밑칠 판이 섞인다
-  diffuseColor.rgb *= mix(.84, 1.06, gCell);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(.52, .54, .58), step(.94, gCell) * painted * .85);
-  float faded = .5 + .5 * smoothstep(.25, .6, n1 * .6 + n2 * .4);
-  vec3 ink = lum > .1 ? vec3(.03, .034, .042) : vec3(.5, .5, .47);
-  vec3 alarm = lum > .1 ? vec3(.62, .09, .02) : vec3(.72, .3, .03);
-  diffuseColor.rgb = mix(diffuseColor.rgb, ink, gDecal.r * .82 * faded);
-  diffuseColor.rgb = mix(diffuseColor.rgb, alarm, gDecal.g * .88 * faded);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.3, .27, .24) + vec3(.004, .003, .002), gDirt * .62);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .25, .27), max(gWear * .85, gBolt * .6));
-  diffuseColor.rgb *= 1. - gGroove * .86;
-  diffuseColor.rgb += diffuseColor.rgb * gLip * .3;
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.16 + .012, edge * (1. - chip) * plain * .8);
+  diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.5, .4, .34), vec3(1.1, 1.08, 1.04), smoothstep(.26, .7, n1 * .7 + cloud * .4)), metal);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.3, .25, .2) + vec3(.003, .002, .001), gDirt * .6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.055, .15, .12), vec3(.17, .36, .29), n2) * (.55 + lum * 1.4), gPatina * .8);
+  // 닳은 모서리와 못 머리는 새 황동처럼 밝다
+  vec3 fresh = min(diffuseColor.rgb * 1.45 + vec3(.09, .06, .025), vec3(.9, .7, .42));
+  diffuseColor.rgb = mix(diffuseColor.rgb, fresh, max(gWear * (1. - gPatina * .6), gBolt * .55 * (1. - gPatina)));
+  diffuseColor.rgb *= 1. - max(gGroove, gDecal.r * .8) * .84;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.13, .3, .24), gDecal.g * .7 * metal);
+  diffuseColor.rgb += diffuseColor.rgb * gLip * .35;
+  // 윗면에 쌓인 눈. 결을 따라 가장자리가 뜯긴다
+  float upward = normalize(vWorldN).y;
+  float bank = vnoise3(${site ? 'vWorldP * .42' : 'vLocal * 1.7 + seed * 5.'}) * .6 + n2 * .28 + n3 * .12;
+  gSnow = smoothstep(${site ? '.52, .74' : '.78, .98'}, upward * ${site ? '.86' : '.8'} + bank * .5 ${site ? '' : '- .06'}) * step(${site ? '.24' : '.5'}, upward) * uSnow * plain;
+${site ? '  gSnow = max(gSnow, smoothstep(.5, .62, bank * .55 + (1. - smoothstep(.0, 3.4, vWorldP.y)) * .62) * .9 * step(-.2, upward) * plain * uSnow); // 바람에 벽 발치로 몰린 눈' : ''}
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.66, .73, .85), vec3(.88, .9, .94), bank), gSnow);
   gMolten = 0.; gCutGlow = vec3(0.);
   for (int i = 0; i < ${MAX_CUTS}; i++) {
     vec4 cut = uCutPlane[i]; if (cut.w <= 0.) continue;
@@ -220,35 +216,54 @@ ${site ? `  // 벽을 타고 내린 긴 빗물 자국
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `float roughnessFactor = vSurf.y;
-roughnessFactor += (gCell - .5) * .12 + gDirt * .26 + gGroove * .3 + gDecal.r * .08;
-roughnessFactor = mix(roughnessFactor, .34, max(gWear, gBolt));
-{
-  float up = clamp(normalize(vWorldN).y * .6 + .4, 0., 1.);
-  float film = smoothstep(.35, .62, fbm3(vWorldP * vec3(1.7, .7, 1.7))) * up;
-  roughnessFactor = mix(roughnessFactor, roughnessFactor * .42, film * uWet);
-}
+roughnessFactor += (n1At(vLocal) - .5) * .22 * step(.5, vSurf.x) + gDirt * .2 + gGroove * .3 + gDecal.r * .2;
+roughnessFactor = mix(roughnessFactor, .2, max(gWear, gBolt) * .75);
+roughnessFactor = mix(roughnessFactor, .78, gPatina * .85);
+roughnessFactor = mix(roughnessFactor, .93, gSnow);
 roughnessFactor = clamp(roughnessFactor, .07, 1.);`,
       )
-      .replace('#include <metalnessmap_fragment>', /* glsl */ `float metalnessFactor = mix(vSurf.x, .9, max(gWear, gBolt * .8)) * (1. - gDirt * .4);`)
+      .replace('#include <metalnessmap_fragment>', /* glsl */ `float metalnessFactor = mix(vSurf.x, .96, max(gWear, gBolt * .8)) * (1. - gDirt * .3) * (1. - gPatina * .85) * (1. - gSnow);`)
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
 {
-  float hgt = vnoise3(vLocal * 4.) * .0014;
+  // 망치로 두드려 편 면과 도드라진 못, 두툼한 눈
+  float hgt = (vnoise3(vLocal * ${site ? '1.3' : '3.4'}) * ${site ? '.02' : '.006'} + vnoise3(vLocal * ${site ? '5.' : '9.'}) * ${site ? '.012' : '.0022'}) * (1. - gSnow) + gSnow * ${site ? '.12' : '.03'} - gGroove * ${site ? '.05' : '.012'} + gBolt * ${site ? '.07' : '.02'};
   vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
   vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
   float det = dot(dpx, r1);
   vec3 grad = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
-  normal = normalize(abs(det) * normal - grad);
+  // 모로 누운 면에서는 기울기가 0에 가까워 나눌 수 없다. 그때는 원래 면을 그대로 둔다
+  vec3 bent = abs(det) * normal - grad; float big = max(abs(bent.x), max(abs(bent.y), abs(bent.z)));
+  if (big > 1e-12) normal = normalize(bent / big);
 }`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
-totalEmissiveRadiance += diffuseColor.rgb * vSurf.z * uGlow + gCutGlow;
+if (vSurf.z > .01 && vSurf.y < .1) {
+  // 수정: 겉은 어둡고 매끈하고, 빛은 속에 갇힌 안개와 금에서 나온다. 보는 쪽이 바뀌면 속의 결도 따라 흐른다
+  vec3 V = normalize(vViewPosition);
+  float rim = pow(1. - clamp(dot(V, normal), 0., 1.), 3.);
+  vec3 q = vLocal * vec3(1.3, .5, 1.3) + V * .55 + normal * .3;
+  float fog = fbm3(q * .8 + abs(vSeed) * 3.), flaw = 0.;
+  // 깨어진 면. 곧은 금이 몇 방향으로만 나고, 군데군데 끊긴다
+  vec3 cut[3] = vec3[3](vec3(.62, .74, .26), vec3(-.7, .55, .45), vec3(.2, .95, -.6));
+  for (int i = 0; i < 3; i++) {
+    float at = dot(q, cut[i]) * (1.05 + float(i) * .37) + fog * .35, d = abs(fract(at) - .5), w = max(fwidth(at), .004);
+    float here = smoothstep(.5, .72, vnoise3(q * 1.6 + floor(at) * 7.3 + float(i) * 11.));
+    flaw += ((1. - smoothstep(w * .4, w * 2.2, d)) + (1. - smoothstep(0., .2, d)) * .14) * here;
+  }
+  float facet = mix(.35, 1.5, hash11(abs(vSeed) * 91.));
+  vec3 lit = mix(vec3(.002, .02, .034), vec3(.035, .27, .33), smoothstep(.3, .75, fog)) * facet;
+  totalEmissiveRadiance += (lit + flaw * vec3(.2, .8, .8) * .55 + rim * vec3(.2, .55, .62) + step(.02, vSurf.w) * vec3(.3, .85, .82)) * vSurf.z * uGlow;
+  diffuseColor.rgb *= .05;
+} else totalEmissiveRadiance += diffuseColor.rgb * vSurf.z * uGlow;
+totalEmissiveRadiance += gCutGlow;
+${opts.kind === 'hero' ? '// 해를 등지고 나아가는 동안 카메라가 보는 등에도 찬 하늘빛이 들어 판이 갈려 보이게 한다\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.55, .75, 1.) * .42 * clamp(dot(normalize(vWorldN), vec3(.51, .61, -.61)), 0., 1.) * step(vSurf.z, .01);' : ''}
 {
   float fr = pow(1. - clamp(dot(normalize(vViewPosition), normalize(vNormal)), 0., 1.), 2.);
-  totalEmissiveRadiance += vec3(1.6, .5, .12) * uHit * (fr * 1.6 + .1 + gGroove * 1.5);
+  totalEmissiveRadiance += vec3(1.6, .6, .16) * uHit * (fr * fr * 1.5 + .015 + gGroove * 1.1);
 }`,
       );
   };

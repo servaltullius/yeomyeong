@@ -1,13 +1,14 @@
 // 임무 전장을 지키는 무인 기계들. 한 대는 약하고, 여럿이 다른 높이와 거리에서 쏜다.
 import { Vector3 } from 'three';
 import { clamp, follow, lerp, wrapAngle } from '../core/math';
+import { LORE } from '../lore';
 import type { BattleEvent } from './events';
 import type { Prey } from './prey';
 import type { Mark, Rounds, RoundSpec } from './rounds';
 import type { Terrain } from './terrain';
 import type { Threat } from './tune';
 
-/** drone은 떠다니는 드론, walker는 두 발 보행기, turret은 저격 포대, bastion은 네 발 전차다. */
+/** 화면의 이름은 drone이 떠도는 구체, walker가 두 발로 걷는 파수병, turret이 지붕 위의 신상 쇠뇌, bastion이 네 발로 걷는 문지기 거상이다. */
 export const TROOPS = ['drone', 'walker', 'turret', 'bastion'] as const;
 export type TroopKind = (typeof TROOPS)[number];
 
@@ -68,12 +69,12 @@ export interface TroopSpec {
 
 export const TROOP: Readonly<Record<TroopKind, TroopSpec>> = {
   drone: {
-    name: '무인 드론', hull: 34, girth: 2.3, lo: -1.7, hi: 1.9, heart: 0, turn: 5, crew: 3,
+    ...LORE.troops.drone, hull: 34, girth: 2.3, lo: -1.7, hi: 1.9, heart: 0, turn: 5, crew: 3,
     move: { how: 'hover', keep: 36, speed: 25, above: 10 },
     fires: [{ round: { kind: 'slug', speed: 170, life: 0.7, damage: 0.9, impact: 2.6, girth: 0.4 }, tell: 0.4, count: 4, gap: 0.09, spread: 0.02, lead: 0.6, cool: [2.2, 4], range: [0, 85], from: [[-0.7, -0.75, 1.5], [0.7, -0.75, 1.5]] }],
   },
   walker: {
-    name: '무인 보행기', hull: 190, girth: 3, lo: 0, hi: 10.5, heart: 7, turn: 2.2, crew: 2,
+    ...LORE.troops.walker, hull: 190, girth: 3, lo: 0, hi: 10.5, heart: 7, turn: 2.2, crew: 2,
     move: { how: 'walk', keep: 46, speed: 10 },
     fires: [
       { round: { kind: 'slug', speed: 185, life: 0.75, damage: 0.9, impact: 2.8, girth: 0.4 }, tell: 0.45, count: 8, gap: 0.085, spread: 0.018, lead: 0.7, cool: [2.6, 4.2], range: [0, 100], from: [[-2.5, 6.9, 2.6], [2.5, 6.9, 2.6]] },
@@ -81,12 +82,12 @@ export const TROOP: Readonly<Record<TroopKind, TroopSpec>> = {
     ],
   },
   turret: {
-    name: '저격 포대', hull: 210, girth: 3.4, lo: 0, hi: 8, heart: 5, turn: 1.7, crew: 2,
+    ...LORE.troops.turret, hull: 210, girth: 3.4, lo: 0, hi: 8, heart: 5, turn: 1.7, crew: 2,
     move: { how: 'stand' },
     fires: [{ round: { kind: 'bolt', speed: 420, life: 0.6, damage: 12, impact: 34, girth: 0.9 }, tell: 1.35, count: 1, gap: 0, spread: 0, lead: 0.55, cool: [2.6, 4], range: [0, 210], from: [[0, 5.4, 7]], line: true }],
   },
   bastion: {
-    name: '방벽', what: '관문을 지키는 네 발 전차', hull: 4200, guard: 150, girth: 6.6, lo: 0, hi: 14, heart: 8.5, turn: 1.15, crew: 1,
+    ...LORE.troops.bastion, hull: 4200, guard: 150, girth: 6.6, lo: 0, hi: 14, heart: 8.5, turn: 1.15, crew: 1,
     move: { how: 'walk', keep: 40, speed: 8 },
     fires: [
       { round: { kind: 'slug', speed: 195, life: 0.8, damage: 0.55, impact: 2.6, girth: 0.4 }, tell: 0.4, count: 18, gap: 0.06, spread: 0.022, lead: 0.7, cool: [3.4, 5], range: [0, 120], from: [[-4.4, 7.2, 4.6], [4.4, 7.2, 4.6]] },
@@ -97,11 +98,13 @@ export const TROOP: Readonly<Record<TroopKind, TroopSpec>> = {
   },
 };
 
-/** 총구의 자리를 세계 좌표로. 몸은 yaw만큼 돌고, 포는 pitch만큼 든다. */
-const muzzle = (t: Troop, [x, y, z]: readonly [number, number, number], out: Vector3): Vector3 => {
+/** nth번째 총구의 자리를 세계 좌표로. 몸은 yaw만큼 돌고, 포는 pitch만큼 든다. 정한 쪽으로만 솟는 관은 몸에 박혀 있어 포를 따라 들리지 않는다. */
+const muzzle = (t: Troop, fire: Fire, nth: number, out: Vector3): Vector3 => {
   const { heart } = t.spec;
-  const c = Math.cos(t.pitch);
-  const s = Math.sin(t.pitch);
+  const [x, y, z] = fire.from[nth % fire.from.length]!;
+  const pitch = fire.out ? 0 : t.pitch;
+  const c = Math.cos(pitch);
+  const s = Math.sin(pitch);
   const up = y - heart;
   out.set(x, heart + up * c + z * s, z * c - up * s);
   const [cy, sy] = [Math.cos(t.yaw), Math.sin(t.yaw)];
@@ -223,7 +226,7 @@ export class Troop implements Prey {
     const fire = this.spec.fires[this.arm]!;
     if (!fire.line || (this.mode !== 'aim' && this.mode !== 'burst')) return null;
     const c = Math.cos(this.pitch);
-    return { from: muzzle(this, fire.from[0]!, new Vector3()), dir: new Vector3(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c), full: this.mode === 'aim' ? clamp(this.t / fire.tell, 0, 1) : 1 };
+    return { from: muzzle(this, fire, 0, new Vector3()), dir: new Vector3(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c), full: this.mode === 'aim' ? clamp(this.t / fire.tell, 0, 1) : 1 };
   }
 
   core(out: Vector3): Vector3 {
@@ -494,7 +497,7 @@ export class Troops {
         if (ready < 0 || !this.sees(t)) return;
         t.arm = ready;
         t.go('aim');
-        scene.emit({ type: 'warn', kind: t.kind, at: muzzle(t, fires[ready]!.from[0]!, new Vector3()), heavy: fires[ready]!.round.damage > 10 });
+        scene.emit({ type: 'warn', kind: t.kind, at: muzzle(t, fires[ready]!, 0, new Vector3()), heavy: fires[ready]!.round.damage > 10 });
         return;
       }
       case 'aim': {
@@ -560,7 +563,7 @@ export class Troops {
   private shoot(t: Troop, fire: Fire, nth: number): void {
     t.fired++;
     const { rounds, threat, random, target } = this.scene;
-    const at = muzzle(t, fire.from[nth % fire.from.length]!, new Vector3());
+    const at = muzzle(t, fire, nth, new Vector3());
     const dir = new Vector3();
     if (fire.out) {
       const [x, y, z] = fire.out;

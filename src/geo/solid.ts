@@ -92,6 +92,10 @@ type Uv = readonly [number, number];
 /** 네 모서리의 펼친 좌표. */
 type Unrolled = readonly [Uv, Uv, Uv, Uv];
 
+/** 넓은 면에 두르는 테두리의 너비. 좁은 면에는 홈 한 줄이 들어갈 만큼만 두른다. */
+const BORDER = 0.42;
+const HEM = 0.16;
+
 interface Polygon {
   pts: Vector3[];
   /** 변 k(pts[k] → pts[k+1])를 사이에 둔 이웃 평면 번호. */
@@ -229,6 +233,11 @@ export class Sink {
     return this.pos.length / 3;
   }
 
+  /** from번째 점부터의 자리. 점마다 x, y, z가 이어진다. */
+  corners(from = 0): number[] {
+    return this.pos.slice(from * 3);
+  }
+
   /** 지금까지 넣은 조각을 x에 대해 뒤집어 더한다. */
   mirrored(): Sink {
     const out = new Sink();
@@ -362,7 +371,20 @@ export class Sink {
   }
 
   private flat(pts: readonly Vector3[], n: Vector3, paint: Paint, m: Matrix4, nm: Matrix3, seed: number): void {
-    this.fan(pts, pts.map(() => n), paint, 0, m, nm, seed);
+    // 넓은 면은 테두리를 한 겹 두른다. 모서리까지의 거리가 귀퉁이에서도 맞아, 테두리를 따라가는 무늬가 끊기지 않는다
+    const middle = centroid(pts);
+    const room = Math.min(...pts.map((p, k) => edgeDistance(middle, p, pts[(k + 1) % pts.length]!)));
+    const border = room > BORDER * 1.2 ? BORDER : HEM;
+    const inner = room > HEM * 1.2 ? insetPolygon(pts, n, border) : null;
+    if (!inner || inner.length !== pts.length) {
+      // 작은 조각에는 아무것도 새기지 않는다
+      this.fan(pts, pts.map(() => n), paint, 0, m, nm, seed, HEM, true);
+      return;
+    }
+    const start = inner.reduce((best, p, k) => (p.distanceToSquared(pts[0]!) < inner[best]!.distanceToSquared(pts[0]!) ? k : best), 0);
+    const at = (k: number): Vector3 => inner[(k + start) % inner.length]!;
+    for (let k = 0; k < pts.length; k++) this.quad(pts[k]!, pts[(k + 1) % pts.length]!, at(k + 1), at(k), n, n, n, n, paint, 0, m, nm, seed, [0, 0, border, border]);
+    this.fan(inner, inner.map(() => n), paint, 0, m, nm, seed, border, border === HEM);
   }
 
   private carved(
@@ -599,7 +621,7 @@ export class Sink {
     return s - Math.floor(s);
   }
 
-  private fan(pts: readonly Vector3[], normals: readonly Vector3[], paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number): void {
+  private fan(pts: readonly Vector3[], normals: readonly Vector3[], paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, rim = 0, level = false): void {
     this.faces = (this.faces + 1) % 61;
     const off = this.faces * 19.3;
     const c = centroid(pts);
@@ -608,10 +630,10 @@ export class Sink {
     for (let k = 0; k < pts.length; k++) {
       const a = pts[k]!;
       const b = pts[(k + 1) % pts.length]!;
-      const dist = edgeDistance(c, a, b);
+      const dist = level ? rim : edgeDistance(c, a, b) + rim;
       this.vertex(c, cn, paint, edge, m, nm, seed, u.dot(c) + off, v.dot(c), dist);
-      this.vertex(a, normals[k]!, paint, edge, m, nm, seed, u.dot(a) + off, v.dot(a), 0);
-      this.vertex(b, normals[(k + 1) % pts.length]!, paint, edge, m, nm, seed, u.dot(b) + off, v.dot(b), 0);
+      this.vertex(a, normals[k]!, paint, edge, m, nm, seed, u.dot(a) + off, v.dot(a), rim);
+      this.vertex(b, normals[(k + 1) % pts.length]!, paint, edge, m, nm, seed, u.dot(b) + off, v.dot(b), rim);
     }
   }
 

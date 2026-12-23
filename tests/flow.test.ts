@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { counsel } from '../src/game/hud';
 import { Input } from '../src/game/input';
 import { Tally } from '../src/game/tally';
+import { LORE } from '../src/lore';
 import { fresh } from '../src/parts/hangar';
 import type { Part } from '../src/parts/part';
 
@@ -83,11 +84,9 @@ describe('쓰러진 뒤의 안내', () => {
   const part = {} as Part;
   const tip = (passed: number, gained: number): string => counsel({ end: 'lose', raid: { wrecks: 1, retries: 0, passed, prized: passed === 3 }, haul: { gained: Array<Part>(gained).fill(part), dropped: [], opened: null } });
 
-  it('쓰러진 구역에 맞는 요령을 알려 준다. 상대 앞에서는 방벽의 부품이 있어도 알려 준다', () => {
-    expect(tip(0, 0)).toContain('드론');
-    expect(tip(1, 0)).toContain('저격');
-    expect(tip(2, 0)).toContain('방벽');
-    expect(tip(3, 1)).toContain('Shift로 피하고');
+  it('쓰러진 구역에 맞는 요령을 알려 준다. 상대 앞에서는 문지기의 부품이 있어도 알려 준다', () => {
+    for (const [passed, how] of LORE.tips.places.entries()) expect(tip(passed, 0)).toContain(how);
+    expect(tip(3, 1)).toContain(LORE.tips.duel);
     for (const passed of [1, 2, 3]) expect(tip(passed, 0)).toContain(`${passed}개를 넘었습니다`);
   });
 

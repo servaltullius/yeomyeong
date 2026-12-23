@@ -1,6 +1,5 @@
 import { Mesh, PlaneGeometry, Vector3, type IUniform } from 'three';
 import { clamp, follow } from '../core/math';
-import { NOISE_GLSL } from '../gfx/world';
 import { GRADES, type Grade } from '../parts/catalog';
 import type { Wreck } from './debris';
 import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
@@ -19,7 +18,7 @@ interface Beacon {
   landed: boolean;
 }
 
-/** 떨어진 부품 위에 서는 빛기둥. 땅에 닿은 다음에 솟고, 좋은 등급일수록 높다. */
+/** 떨어진 부품 위에 서는 음조. 곧은 심 둘레로 가는 현 세 가닥이 떤다. 땅에 닿은 다음에 솟고, 좋은 등급일수록 높다. */
 export class Beacons {
   readonly meshes: Mesh[] = [];
   /** 부품이 땅에 닿아 빛이 솟기 시작할 때. */
@@ -42,14 +41,17 @@ void main(){
   vec4 v = viewMatrix * vec4(p, 1.); vP = vec2(position.x, position.y * .5 + .5); vZ = -v.z; gl_Position = projectionMatrix * v;
 }`,
         /* glsl */ `
-uniform vec3 uColor; uniform float uPower, uTime; varying vec2 vP; varying float vZ; ${SOFT_GLSL} ${NOISE_GLSL}
+uniform vec3 uColor; uniform float uPower, uTime; varying vec2 vP; varying float vZ; ${SOFT_GLSL}
 void main(){
-  float x = abs(vP.x); float up = vP.y;
-  float core = exp(-x * x * 420.) * 1.5 + exp(-x * 9.) * .42 + exp(-x * x * 5.) * .1;
-  float n = vnoise(vec2(vP.x * 9., up * 7. - uTime * 1.6));
-  float foot = exp(-up * 16.) * exp(-x * x * 3.) * .8;
-  float body = core * (.7 + n * .6) * pow(1. - up, 1.7) + foot;
-  gl_FragColor = vec4(uColor * body * smoothstep(1., .7, x) * uPower * softFade(vZ, 1.2), 0.);
+  float x = abs(vP.x), up = clamp(vP.y, 0., 1.), px = max(fwidth(vP.x), 1e-4), wide = max(.012, px * .8), sum = 0.;
+  for (int i = 0; i < 3; i++) {
+    // 두 끝이 묶인 현이라 가운데가 가장 크게 떤다
+    float k = float(i), at = sin(up * (8. + k * 6.) + k * 2.1) * cos(uTime * (5. + k * 3.4) + k) * (.12 + k * .1) * sin(up * 3.1416), off = vP.x - at;
+    sum += exp(-off * off / (wide * wide)) * (1. - k * .25);
+  }
+  float haze = exp(-x * 7.) * .2 + exp(-x * x * 420.) * .7, foot = exp(-up * 16.) * exp(-x * x * 3.) * .5;
+  float body = (sum * min(.012 / wide, 1.) * 1.5 + haze) * pow(1. - up, 1.5) + foot;
+  gl_FragColor = vec4(uColor * body * (1. - smoothstep(.7, 1., x)) * uPower * softFade(vZ, 1.2), 0.);
 }`,
         { ...shared, uAt: at, uPower: power, uHigh: high, uColor: color },
       ));

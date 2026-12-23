@@ -15,5 +15,5 @@ describe('위험 단계', () => {
   it.each(FOES)('%s: 바로 아래 단계의 부품을 챙기면 이길 만하고, 처음 부품으로는 버겁다', (kind) => {
     expect(wins(kind, 9, 10)).toBeGreaterThanOrEqual(4);
     expect(wins(kind, 0, 10)).toBeLessThanOrEqual(1);
-  }, 60_000);
+  });
 });
