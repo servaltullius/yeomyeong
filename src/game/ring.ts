@@ -123,8 +123,9 @@ export class Ring {
     this.frame(dt, battle, prey, yaw, wide);
     this.tone(dt, prey?.stunned === true, this.foe(battle, prey));
     this.mine(battle);
-    this.arms(battle);
     this.threat(battle, aimers);
+    // 조여드는 원이 남은 탄의 숫자를 긋고 지나가지 않게 나중에 그린다
+    this.arms(battle);
     if (prey) this.pin(battle, prey, target!);
     this.count();
   }

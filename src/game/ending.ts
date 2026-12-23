@@ -2,7 +2,7 @@
 import { LORE } from '../lore';
 import { subject } from '../core/words';
 import { ENEMY, GRADE, SLOT } from '../parts/catalog';
-import { name as called, worth, type Outfit, type Part } from '../parts/part';
+import { name as called, points, worth, type Outfit, type Part } from '../parts/part';
 import type { Record } from '../ui/orrery';
 import { frame } from '../ui/portrait';
 import { DOORS } from './field';
@@ -42,11 +42,12 @@ function spoils({ beats, got, seconds }: Run): { at: number; part: Part }[] {
 function row({ run: { got }, worn }: Result, p: Part): string {
   const broken = got.broken.includes(p.id);
   const lost = got.dropped.some((d) => d.id === p.id);
-  const note = lost ? '<em class="down">창고가 차서 버림</em>' : worth(p) > worth(worn[p.slot]) ? '<em class="up">지금 것보다 좋음</em>' : broken ? '<em class="down">깨짐</em>' : '';
-  return `<li class="g-${p.grade}${lost ? ' lost' : ''}">${frame(p)}<b>${called(p)}</b><span>${GRADE[p.grade].name} ${SLOT[p.slot].name}${note && ' '}${note}</span></li>`;
+  const note = lost ? '<em class="down">창고가 차서 버림</em>' : worth(p) > worth(worn[p.slot]) ? '<em class="up">지금 것보다 좋음</em>' : broken ? '<em class="down">한 등급 깨짐</em>' : '';
+  return `<li class="g-${p.grade}${lost ? ' lost' : ''}">${frame(p)}<b>${called(p)}</b><span>${GRADE[p.grade].name} ${SLOT[p.slot].name} <strong>${points(p)}</strong>${note && ' '}${note}</span></li>`;
 }
 
-const NOTES: Readonly<{ [kind in Exclude<Beat['kind'], 'hurt'>]: (part?: Part) => string }> = {
+const NOTES: Readonly<{ [kind in Beat['kind']]: (part?: Part) => string }> = {
+  hurt: () => '크게 맞음',
   mend: () => '수리',
   stand: () => '다시 섬',
   tear: (part) => (part ? called(part) : ''),
@@ -65,7 +66,7 @@ export function trace({ end, run }: Pick<Result, 'end' | 'run'>): Record | undef
   const n = Math.max(2, Math.ceil(seconds / SAMPLE));
   const mine = new Set(run.got.gained.map((p) => p.id));
   const marks = beats.filter((b) => b.kind !== 'tear' || !b.part || !mine.has(b.part.id))
-    .map(({ at, kind, part }) => (kind === 'hurt' ? { at, kind } as const : { at, kind: 'mark', text: NOTES[kind](part) } as const));
+    .map(({ at, kind, part }) => ({ at, kind: kind === 'hurt' ? 'hurt' : 'mark', text: NOTES[kind](part) }) as const);
   return {
     seconds,
     low: LOW,

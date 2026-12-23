@@ -5,7 +5,7 @@ import { Input } from '../src/game/input';
 import { Tally } from '../src/game/tally';
 import { LORE } from '../src/lore';
 import { fresh } from '../src/parts/hangar';
-import type { Outfit, Part } from '../src/parts/part';
+import { points, type Outfit, type Part } from '../src/parts/part';
 
 describe('쓰러진 임무를 잇는다', () => {
   const plan = { ...fresh(), sortie: 'raid', rival: 'mute', danger: 3 } as const;
@@ -142,6 +142,8 @@ describe('결과에 적는 부품', () => {
     const page = ending({ end: 'lose', run: t.run, worn: plan.worn, rival: 'mute', danger: 1, passed: 2 });
     const rows = page.match(/<li .*?<\/li>/g)!;
     expect(rows.map((r) => r.includes('버림'))).toEqual([true, false]);
+    // 공방에서 보는 값을 여기서도 적어, 가 보지 않아도 얼마짜리인지 안다
+    expect(rows.map((r) => Number(/<strong>(\d+)<\/strong>/.exec(r)![1]))).toEqual([points(legs), points(better)]);
     // 어느 것이 버려졌는지 줄에 적었으므로 따로 세지 않는다
     expect(page.match(/버렸습니다/g)).toBeNull();
   });

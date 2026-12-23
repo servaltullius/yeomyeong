@@ -224,7 +224,7 @@ describe('여명이 버티는 힘', () => {
     const g = calm(30);
     const hit = (impact: number): number => {
       const from = g.battle.hero.hp;
-      g.battle['rattle'](10, impact, g.hero.position.clone(), g.hero.position.clone().setY(0).normalize());
+      g.battle['rattle'](g.battle['loss'](10), impact, g.hero.position.clone(), g.hero.position.clone().setY(0).normalize());
       return from - g.battle.hero.hp;
     };
     expect(hit(60)).toBe(10);

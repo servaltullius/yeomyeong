@@ -5,7 +5,7 @@ import { LORE } from '../lore';
 import { EVEN } from '../parts/build';
 import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, MOD, MODS, SLOT, SLOTS, TRAIT, type Line, type Main, type Mod, type Slot, type TearSlot } from '../parts/catalog';
 import { choices, dress, met, owned, shelved, SORTIES, type Plan, type Stock } from '../parts/hangar';
-import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
+import { count, name, points, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
 import { wounded, type Rigging } from '../parts/rigging';
 import { CARRIES, gear } from './arms';
 import { seared } from './relics';
@@ -547,7 +547,7 @@ export class Bay {
       const rises = spare.some((s) => worth(s) > worth(p));
       const notes = `${sear.has(slot) ? '<em class="down">쓰면 바램</em>' : ''}${rises ? '<em class="up">더 좋은 것 있음</em>' : ''}`;
       const better = !q.secret && !q.patched && worth(q.part) > worth(worn[q.part.slot]);
-      return `<div class="choice" data-slot="${slot}"><button type="button" class="part" data-do="slot-${slot}">${frame(p)}<i>${SLOT[slot].name}${notes}</i>${label(p)}<span class="n">${whole(power(p))}</span></button><button type="button" class="theirs${q.secret ? ' secret' : ''}${q.patched ? ' patched' : ''}" data-do="site-${slot}" tabindex="-1" aria-label="${ENEMY[rival].name}의 ${SLOT[slot].name} 보기">${frame(q.part)}<span class="${better ? 'up' : ''}">${q.patched ? '메운 것' : q.secret ? '처음 보는 유물' : GRADE[q.part.grade].name}</span></button></div>`;
+      return `<div class="choice" data-slot="${slot}"><button type="button" class="part" data-do="slot-${slot}">${frame(p)}<i>${SLOT[slot].name}${notes}</i>${label(p)}<span class="n">${points(p)}</span></button><button type="button" class="theirs${q.secret ? ' secret' : ''}${q.patched ? ' patched' : ''}" data-do="site-${slot}" tabindex="-1" aria-label="${ENEMY[rival].name}의 ${SLOT[slot].name} 보기">${frame(q.part)}<span class="${better ? 'up' : ''}">${q.patched ? '메운 것' : q.secret ? '처음 보는 유물' : GRADE[q.part.grade].name}</span></button></div>`;
     });
     const cells = plans.map((plan, i) => {
       const state = plan && sheet(stock, plan);
@@ -578,7 +578,7 @@ export class Bay {
       const mine = p.id === on.id;
       const mods = MODS.map((m) => `<button type="button" data-do="mod-${p.id}-${m}" aria-pressed="${p.mod === m}" title="${MOD[m].what}">${MOD[m].name}</button>`).join('');
       // 보고 있는 줄의 개조 단추는 처음부터 보여야, 그것에 있던 초점이 돌아올 수 있다
-      return `<div class="choice${mine ? ' on' : ''}${p.id === this.seen ? ' here' : ''}" data-id="${p.id}"><button type="button" class="part" data-do="row-${p.id}" aria-current="${mine}">${frame(p)}${label(p, mine)}<small>${arm(p)}${p.id === 0 ? '기본 부품' : kind(p)}</small>${extras(p)}<span class="n">${whole(power(p))}${mine ? '' : delta(power(on), power(p))}</span></button>${p.id === 0 ? '' : `<div class="mods" role="group" aria-label="개조">${mods}</div>`}</div>`;
+      return `<div class="choice${mine ? ' on' : ''}${p.id === this.seen ? ' here' : ''}" data-id="${p.id}"><button type="button" class="part" data-do="row-${p.id}" aria-current="${mine}">${frame(p)}${label(p, mine)}<small>${arm(p)}${p.id === 0 ? '기본 부품' : kind(p)}</small>${extras(p)}<span class="n">${points(p)}${mine ? '' : delta(power(on), power(p))}</span></button>${p.id === 0 ? '' : `<div class="mods" role="group" aria-label="개조">${mods}</div>`}</div>`;
     });
     // 다른 자리에 꽂혀 있거나 거상이 진 것도 이 자리의 부품이면 함께 알린다
     const prey = quarry.filter((q) => q.site === slot || (q.part.slot === slot && !q.secret)).map((q) => {
@@ -586,7 +586,7 @@ export class Bay {
       return q.site === 'cargo' ? `<p class="prey${q.secret ? ' secret' : ''}">${text}</p>` : `<button type="button" class="prey${q.secret ? ' secret' : ''}${q.patched ? ' patched' : ''}" data-do="site-${q.site}">${text}</button>`;
     });
     const scrolled = this.rack.querySelector('.parts')?.scrollTop ?? 0;
-    this.paint(this.rack, `<header><h2>${SLOT[slot].name}</h2><button type="button" class="leave" data-do="leave">온몸 보기<kbd>Esc</kbd></button><p>${MAIN[main].name}: ${MAIN[main].what}</p></header><div class="parts">${rows.join('')}</div><div class="below">${shelved(stock, slot).length ? `${CRAFT}<p class="hint">커서를 올리면 입어 보고, 누르면 답니다. 개조는<kbd>G</kbd></p>` : `<p class="empty">창고에 이 자리의 부품이 없습니다. ${lesson(slot)}</p>`}${prey.join('')}</div>`, {
+    this.paint(this.rack, `<header><h2>${SLOT[slot].name}</h2><button type="button" class="leave" data-do="leave">온몸 보기<kbd>Esc</kbd></button><p>${MAIN[main].name}: ${MAIN[main].what}</p></header><div class="parts">${rows.join('')}</div><div class="below">${shelved(stock, slot).length ? `${CRAFT}<p class="hint">커서를 올리면 입어 보고, 누르면 답니다. 개조는<kbd>G</kbd></p>` : `<p class="empty">기본 부품 말고는 바꿔 달 것이 없습니다. ${lesson(slot)}</p>`}${prey.join('')}</div>`, {
       leave: () => this.back(),
       ...Object.fromEntries(parts.flatMap((p) => [[`row-${p.id}`, () => this.put(p)], ...MODS.map((m) => [`mod-${p.id}-${m}`, () => this.alter(m)] as const)])),
       ...Object.fromEntries(SLOTS.map((s) => [`site-${s}`, () => this.spy(s)])),

@@ -2,12 +2,12 @@
 // 결과에서는 바늘이 싸운 시간을 훑으며 AP의 오르내림을 고리 안쪽에 새긴다.
 // 고리는 맞출 때만 돈다. 저절로 돌지 않는다.
 import { calm } from '../core/calm';
-import { ORBIT, VEIN, orbitHub } from './casts';
+import { ORBIT, ORBIT_HUB as HUB, VEIN, orbitHub } from './casts';
 import { wideOf } from './forge';
 import { cast, lettering, orbit } from './foundry';
 import { pile, seat, type Box } from './labels';
 import { Rift } from './rift';
-import { AMBER, BRASS, LINE, LIVE, RED, Scope, clamp, rad, type Spot } from './scope';
+import { AMBER, BRASS, LINE, LIVE, RED, ROSE, Scope, clamp, rad, type Spot } from './scope';
 
 export type Page = 'title' | 'pause' | 'result' | 'notice';
 
@@ -21,6 +21,7 @@ export interface Record {
   readonly life: readonly number[];
   /** 이보다 적으면 위험한 것이다. */
   readonly low: number;
+  /** 고비들. text는 고리 밖에 붙일 이름이다. 크게 맞은 때(hurt)의 이름은 잘 보이는 자리에 앉는 하나에만 붙인다. */
   readonly beats: readonly { readonly at: number; readonly kind: 'hurt' | 'mark' | 'haul'; readonly text?: string }[];
 }
 
@@ -38,8 +39,6 @@ export interface Leaf {
   readonly foot?: HTMLElement | null;
 }
 
-/** 고리의 가운데가 화면 왼쪽 끝에서 떨어진 만큼. */
-const HUB = -150;
 /** 글이 시작하는 자리. */
 const EDGE = 72;
 /** 고르는 줄이 놓이는 반지름과 첫 줄의 높이, 줄 사이. */
@@ -50,8 +49,12 @@ const NOTCH = 7.5;
 const TRACE = { from: -40, to: 29, full: ORBIT.inner - 6, none: ORBIT.inner - 84, sweep: 1.9 };
 /** 얻은 것이 놓이는 자리. 위아래로 비워 둘 만큼. */
 const HAUL = { x: 612, top: 64, bottom: 136 };
-/** 고비의 이름표. 제자리가 막혔으면 step씩 위아래로 reach까지 비켜 앉는다. */
-const TAG = { size: 20, high: 24, step: 6, reach: 90 };
+/** 고비의 이름표. 앞에 기록의 표식과 같은 그림이 붙는다. 제자리가 막혔으면 step씩 위아래로 reach까지 비켜 앉는다. */
+const TAG = { size: 20, high: 24, step: 6, reach: 90, mark: 16 };
+/** 이름표가 부품의 줄에서 떨어질 만큼. 바짝 붙으면 그 부품의 이름으로 읽힌다. 여러 때 가운데 골라 앉는 이름은 더 멀리 떨어진다. */
+const ROOM = { mark: 10, hurt: 44 };
+/** 바늘을 따라가며 그때의 AP를 읽어 주는 글이 바늘보다 앞선 각도. */
+const READ = 3;
 /** 갈라진 두 벌. 다 벌어졌을 때 어긋난 만큼이다. */
 const ECHOES = [{ x: -40, y: 20, turn: -0.055, size: -0.02, alpha: 0.6 }, { x: 54, y: -26, turn: 0.075, size: 0.05, alpha: 0.5 }] as const;
 /** 다른 결말들이 비치는 자리와, 바늘이 싸움을 다 훑은 뒤 물러나기 시작하는 때(초). 남긴 결말 하나만 또렷이 남는다. */
@@ -291,37 +294,64 @@ export class Orrery {
     });
     // 바늘이 아직 닿지 않은 줄까지 미리 피해 앉는다. 나중에 뻗은 줄이 글을 가로지르지 않고, 글이 자리를 옮기지도 않는다
     const taken: Box[] = spots.flatMap((s) => (s === null ? [] : [{ left: edge, right: Infinity, top: s - this.gap / 2, bottom: s + this.gap / 2 }]));
-    const words = beats.map(({ at: when, kind, text }) => {
-      if (kind !== 'mark' || !text) return null;
-      const wide = c.measure(text, TAG.size);
-      const [, oy] = at(this.when(when), ORBIT.outer + 8);
-      const places = Array.from({ length: (TAG.reach / TAG.step) * 2 + 1 }, (_, i) => {
-        const [left, mid] = rim(oy + Math.ceil(i / 2) * TAG.step * (i % 2 ? 1 : -1));
-        return { left: left + 6, right: left + 6 + wide, top: mid - TAG.high / 2, bottom: mid + TAG.high / 2 };
+    const words = new Map<number, Box>();
+    /** 같은 뜻인 고비들 가운데 하나에 이름을 붙인다. 제자리에서 밀린 만큼과 줄에 다가간 만큼을 더해 가장 적은 자리다. 줄을 넘어가면 차례가 뒤바뀌어 읽히므로 마지막에 고른다. */
+    const name = (same: readonly number[], most: number): void => {
+      const seats = same.flatMap((i) => {
+        const [, from] = at(this.when(beats[i]!.at), ORBIT.outer + 8);
+        const wide = TAG.mark + c.measure(beats[i]!.text!, TAG.size);
+        const cost = ({ top, bottom }: Box): number => {
+          const mid = (top + bottom) / 2;
+          return Math.abs(mid - from) + (threads.some(([start]) => start && (start[1] - from) * (start[1] - mid) < 0) ? TAG.reach : 0);
+        };
+        const places = Array.from({ length: (TAG.reach / TAG.step) * 2 + 1 }, (_, k): Box => {
+          const [left, mid] = rim(from + (k * TAG.step - TAG.reach));
+          return { left: left + 6, right: left + 6 + wide, top: mid - TAG.high / 2, bottom: mid + TAG.high / 2 };
+        }).sort((a, b) => cost(a) - cost(b));
+        return [most, most / 2, 0].flatMap((room) => {
+          const box = seat(places, threads, taken, room);
+          return box ? [{ i, box, cost: cost(box) + (most - room) * 2 }] : [];
+        });
       });
-      const box = seat(places, threads, taken);
-      if (box) taken.push(box);
-      return box;
-    });
+      if (seats.length === 0) return;
+      const { i, box } = seats.reduce((a, b) => (b.cost < a.cost ? b : a));
+      words.set(i, box);
+      taken.push(box);
+    };
+    const called = (kind: 'mark' | 'hurt'): number[] => beats.flatMap((b, i) => (b.kind === kind && b.text ? [i] : []));
+    for (const i of called('mark')) name([i], ROOM.mark);
+    // 붉은 금은 모두 같은 뜻이다. 다른 이름들이 앉고 남은 자리에서 하나에만 붙인다
+    name(called('hurt'), ROOM.hurt);
     let row = 0;
     for (const [i, { at: when, kind, text }] of beats.entries()) {
       const index = kind === 'haul' ? row++ : -1;
       if (when > swept * seconds + 0.001) continue;
       const deg = this.when(when);
       const share = left(when / Math.max(seconds, 0.01));
+      const word = words.get(i);
+      if (word) {
+        const mid = (word.top + word.bottom) / 2;
+        if (kind === 'hurt') c.line([[word.left, mid], [word.left + 11, mid]], { width: 2.4, color: RED });
+        else c.gem(word.left + 5, mid, 5, { color: AMBER });
+        c.text(text!, word.left + TAG.mark, mid, TAG.size, { color: kind === 'hurt' ? ROSE : LINE });
+      }
       if (kind === 'hurt') {
         c.line([at(deg, TRACE.none), at(deg, reach(share) - 3)], { width: 2.4, color: RED, alpha: 0.9 });
         continue;
       }
-      c.gem(...at(deg, reach(share)), 5.5, { color: kind === 'haul' ? BRASS : AMBER });
-      const word = words[i];
-      if (word) c.text(text!, word.left, (word.top + word.bottom) / 2, TAG.size);
+      const mark = at(deg, reach(share));
       const thread = threads[index];
       if (thread?.length) {
-        c.line(thread, { width: 5, color: '#0b0f10', alpha: 0.55 });
-        c.line(thread, { width: 2, color: BRASS });
+        // 기록의 그때에서 고리를 가로질러 부품까지 한 줄로 잇는다
+        const whole = [mark, ...thread];
+        c.line(whole, { width: 5, color: '#0b0f10', alpha: 0.55 });
+        c.line(whole, { width: 2, color: BRASS });
         leaf?.haul?.[index]?.row.classList.add('come');
       }
+      c.gem(...mark, 5.5, { color: kind === 'haul' ? BRASS : AMBER });
     }
+    // 흰 줄이 무엇인지와 얼마가 남았는지를 바늘 끝에서 읽어 준다
+    const last = left(swept);
+    c.text(`AP ${Math.round(last * 100)}%`, ...at(this.when(swept * seconds) + READ, (TRACE.none + TRACE.full) / 2), TAG.size, { align: 'center', color: last < low ? ROSE : LINE });
   }
 }

@@ -99,6 +99,9 @@ export function tune(worn: Outfit): Tune {
   return { ...out, traits, kit, body, sear: seared(worn) };
 }
 
+/** 화면에 적는 부품의 값. */
+export const points = (p: Part): number => Math.round(power(p) * 100);
+
 /** 위험 단계의 상대. 1단계는 그대로다. */
 export function threat(danger: number): Threat {
   const n = danger - 1;

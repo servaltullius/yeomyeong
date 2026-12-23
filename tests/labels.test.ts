@@ -37,6 +37,15 @@ describe('이름표 앉히기', () => {
     expect(third).toEqual(box(0, -48));
     expect(seat(places, [line], [first!, second!, third!])).toBeNull();
   });
+
+  it('떨어질 만큼을 주면 선에서는 그만큼 물러나고, 다른 글에는 그대로 붙어 앉는다', () => {
+    const line: readonly Spot[] = [[-20, 0], [120, 0]];
+    const places = Array.from({ length: 21 }, (_, i) => box(0, Math.ceil(i / 2) * 6 * (i % 2 ? 1 : -1) - 12));
+    expect(seat(places, [line], [])).toEqual(box(0, 0));
+    expect(seat(places, [line], [], 18)).toEqual(box(0, 18));
+    expect(seat(places, [line], [box(0, 18)], 18)).toEqual(box(0, -42));
+    expect(seat(places, [line], [], 60)).toBeNull();
+  });
 });
 
 describe('얻은 부품 쌓기', () => {

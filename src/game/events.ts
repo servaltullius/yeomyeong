@@ -53,7 +53,7 @@ export type BattleEvent =
   /** 모아 베며 지나쳤다. great는 지나친 것 가운데 큰 상대가 있었는지다. */
   | { type: 'graze'; who: Who; great: boolean; at: Vector3; dir: Vector3; /** 지나가서 멈출 자리. */ end: Vector3 }
   | { type: 'plow'; at: Vector3; power: number }
-  /** 여명의 몸이 크게 흔들렸다. blow면 휘두른 무기에 맞은 것이고, 아니면 쌓인 충격에 굳은 것이다. */
+  /** 여명의 몸이 크게 흔들렸다. blow면 휘두른 무기에 맞은 것이고, 아니면 쌓인 충격에 굳은 것이다. 굳게 한 탄이나 파동은 따로 알린다. damage는 그 한 번에 깎인 AP다. */
   | { type: 'hurt'; at: Vector3; dir: Vector3; damage: number; blow: boolean }
   | { type: 'slam'; at: Vector3; radius: number }
   | { type: 'tell'; move: FoeMove }
@@ -112,7 +112,7 @@ export type BattleEvent =
   // ---- 사격 ----
   /** 무엇인가를 쐈다. at은 총구, dir은 나가는 쪽. nth는 한 번에 여럿 쏠 때의 순서다. */
   | { type: 'shot'; who: Who; kind: RoundKind; at: Vector3; dir: Vector3; nth: number; /** 여명이 쏜 것이면 어느 무기인지. */ mount?: Mount }
-  /** 쏜 것이 맞았다. */
+  /** 쏜 것이 맞았다. 여명이 맞았으면 damage는 깎인 AP다. */
   | { type: 'bite'; who: Who; kind: RoundKind; at: Vector3; dir: Vector3; damage: number; blast: number }
   /** 쏜 것이 땅에 닿거나 스스로 터졌다. */
   | { type: 'burst'; kind: RoundKind; at: Vector3; blast: number; /** 닿은 면의 바깥 방향. 허공에서 터졌으면 null이다. */ normal: Vector3 | null }

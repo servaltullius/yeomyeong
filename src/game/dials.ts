@@ -265,10 +265,13 @@ export class Dials {
     const y = c.high / 2 - 22;
     // 길이를 먼저 재고 가운데에 놓는다
     const wide = this.keys.map(([key, what]) => c.measure(key, size) + 8 + c.measure(what, size));
-    let at = -(wide.reduce((a, b) => a + b, 0) + gap * (wide.length - 1)) / 2;
+    const whole = wide.reduce((a, b) => a + b, 0) + gap * (wide.length - 1);
+    let at = -whole / 2;
+    // 밝은 눈바닥과 붉은 신호 위에서도 읽힌다
+    c.shade(0, y, whole * 0.72, 42, 0.8 * this.keysShown);
     this.keys.forEach(([key, what], i) => {
-      const w = c.text(key, at, y, size, { alpha: this.keysShown });
-      c.text(what, at + w + 8, y, size, { color: DIM, alpha: this.keysShown });
+      const w = c.text(key, at, y, size, { color: BRASS, alpha: this.keysShown });
+      c.text(what, at + w + 8, y, size, { alpha: this.keysShown });
       at += wide[i]! + gap;
     });
   }

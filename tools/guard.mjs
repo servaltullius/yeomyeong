@@ -94,7 +94,10 @@ export async function spilled(folder, files) {
 /** 공개될 소스와, 아직 올리지 않은 커밋의 설명과 내용에서 섞인 것을 찾는다. */
 export async function spilledSource() {
   const files = git('-c', 'core.quotePath=false', 'ls-files').split('\n').filter((f) => existsSync(join(ROOT, f)));
-  const commits = spill(git('log', '-p', '--format=%B', 'HEAD', '--not', '--remotes=origin'));
+  // 지운 줄은 이미 공개된 것이거나, 아직 올리지 않은 다른 커밋에서 더한 줄로 걸린다. 여기서 막으면 섞인 것을 지우는 커밋도 올리지 못한다
+  const fresh = ['HEAD', '--not', '--remotes=origin'];
+  const added = git('log', '-p', '-U0', '--format=', ...fresh).split('\n').filter((line) => !line.startsWith('-') || line.startsWith('---'));
+  const commits = spill([git('log', '--format=%B', ...fresh), ...added].join('\n'));
   return (await spilled(ROOT, files)) ?? (commits && `아직 올리지 않은 커밋: …${commits}…`);
 }
 

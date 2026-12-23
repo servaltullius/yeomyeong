@@ -12,6 +12,7 @@ import { alike, threat, tune, worth, type Outfit, type Part } from '../parts/par
 import { burden, rigging, type Rigging } from '../parts/rigging';
 import type { Store } from '../parts/store';
 import type { Act } from '../ui/menu';
+import { SPAN } from '../ui/scope';
 import { listen } from '../ui/touch';
 import { Bay } from './bay';
 import { Battle, IDLE, type BattleEvent } from './battle';
@@ -24,7 +25,7 @@ import { reader, type Pilot } from './pilots';
 import { Room } from './room';
 import { Show } from './show';
 import type { Eyes } from './sight';
-import { Tally, type Run } from './tally';
+import { Tally, deep, type Run } from './tally';
 import { FIRST, PLAIN, type FoeKind } from './tune';
 
 type Phase = 'title' | 'play' | 'pause' | 'result' | 'room' | 'bay' | 'broken';
@@ -60,8 +61,6 @@ const RIVAL_AT = new Vector3(52, 0, -14);
 const RIVAL_AWAY = 1.15;
 /** 이긴 뒤 결과까지. 떨어진 무기를 박을 틈을 주고, 박으면 곧 넘어간다. */
 const AFTERGLOW = { win: 6, lose: 2.8, grafted: 1.2 };
-/** 한 번에 최대 내구의 이만큼 넘게 깎이면 결과 화면에 적어 둘 만큼 크게 맞은 것이다. */
-const DEEP = 0.06;
 /** 싸우지 않을 때 여명이 서는 곳. */
 const STAGE_Z = -14;
 /** 첫 화면. 카메라가 서는 각도와 거리, 보는 곳. 제목이 놓일 왼쪽을 비운다. */
@@ -342,7 +341,9 @@ export class Game {
     const want = this.aimed ? STOPS[this.aimed] : WHOLE;
     this.spin -= turn * 2.4;
     const k = follow(5.5, dt);
-    const away = want.away * (this.spying ? RIVAL_AWAY : 1);
+    // 좁은 창에서는 그만큼 물러나야 고른 자리가 두 판 사이에 다 들어온다
+    const narrow = this.aimed ? Math.max(1, SPAN.wide / SPAN.high / this.view.camera.aspect) : 1;
+    const away = want.away * (this.spying ? RIVAL_AWAY : 1) * narrow;
     for (const [key, to] of [['away', away], ['up', want.up], ['fov', want.fov]] as const) stop[key] += (to - stop[key]) * k;
     stop.angle += (want.angle + this.spin + Math.sin(this.clock * 0.24) * 0.05 - stop.angle) * k;
     stop.look.lerp(this.gaze(this.aimed), k);
@@ -662,7 +663,7 @@ export class Game {
       if (this.ending >= 0) this.ending = Math.max(this.ending, AFTERGLOW.win - AFTERGLOW.grafted);
     } else if (e.type === 'wreck' && e.own) tally.run.wrecks++;
     else if (e.type === 'mend') tally.note('mend');
-    else if ((e.type === 'hurt' || e.type === 'scour' || (e.type === 'bite' && e.who === 'hero')) && e.damage > battle.hero.max * DEEP) tally.note('hurt');
+    else if (deep(e, battle.hero.max)) tally.note('hurt');
   }
 
   /** 뜯어낸 부품 하나를 들여놓는다. */

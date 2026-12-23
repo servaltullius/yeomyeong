@@ -1,8 +1,11 @@
 // 손으로 누르는 그대로를 넣어 보는 시험. 칼을 누르면 slash와 charge가, Shift를 누르면 dash와 assault가 함께 들어온다.
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Intent } from '../src/game/battle';
 import { FOE } from '../src/game/foes';
+import { DEEP, deep } from '../src/game/tally';
 import { FIRST, PLAIN, type FoeKind } from '../src/game/tune';
+import type { FoeMove } from '../src/mech/foeMotions';
 import { make, type Ring } from './ring';
 
 const RATES = [30, 60, 120, 144, 240];
@@ -226,6 +229,50 @@ describe('적이 쏘는 것과 맞는 것', () => {
     g.run(1.2);
     expect(g.battle.hero.hp).toBe(85);
     expect(g.count('scour')).toBe(1);
+  });
+
+  it('알린 피해를 더하면 깎인 AP와 같다. 장갑과 무너진 자세까지 셈한 값이고, 한 번 맞은 것은 한 번만 크게 맞은 것으로 적는다', () => {
+    /** 상대의 공격 하나를 맞는다. 깎인 AP와 알린 피해, 크게 맞았다고 적을 일의 수를 돌려준다. */
+    const take = (kind: FoeKind, move: 'shell' | FoeMove | 'ring', strain: number): readonly [cut: number, told: number, deep: number, shaken: boolean] => {
+      const g = calm(30, kind);
+      g.battle.fit({ ...PLAIN, hull: 9, armor: 2.5 }, FIRST);
+      const { hero } = g.battle;
+      hero.hp = hero.max = 900;
+      hero.strain = strain;
+      const from = g.events.length;
+      if (move === 'ring') g.battle.rounds.ring(g.foe.position, 48, 110, 5.5, 300, 30);
+      else if (move === 'shell') {
+        const at = g.foe.heart(new Vector3());
+        const to = g.hero.heart(new Vector3()).sub(at).normalize();
+        g.battle.rounds.launch('foe', { kind: 'shell', speed: 150, life: 1.6, damage: 300, impact: 52, girth: 1, blast: 7 }, at, at, to, 1, 1, g.battle['self']);
+      } else g.send(move, 9);
+      g.run(1.3);
+      const events = g.events.slice(from);
+      const told = events.reduce((sum, e) => sum + ((e.type === 'hurt' && e.blow) || e.type === 'scour' || (e.type === 'bite' && e.who === 'hero') ? e.damage : 0), 0);
+      return [hero.max - hero.hp, told, events.filter((e) => deep(e, hero.max)).length, events.some((e) => e.type === 'hurt' && !e.blow)];
+    };
+    for (const strain of [0, 95]) for (const move of ['ring', 'shell', 'slam'] as const) {
+      const [cut, told, times, shaken] = take('mute', move, strain);
+      expect(cut, move).toBeGreaterThan(0);
+      expect(told, move).toBeCloseTo(cut);
+      expect([move, strain, times, shaken]).toEqual([move, strain, cut > 900 * DEEP ? 1 : 0, strain > 0 && move !== 'slam']);
+    }
+  });
+
+  it('자세가 무너진 동안 맞은 탄은 더 깎인 만큼 알린다', () => {
+    const g = calm(30);
+    g.battle.fit({ ...PLAIN, hull: 9, armor: 2 }, FIRST);
+    const { hero } = g.battle;
+    hero.hp = hero.max = 900;
+    hero.strain = 99;
+    g.battle.rounds.ring(g.foe.position, 48, 110, 5.5, 20, 30);
+    g.run(1.2, () => ({}), () => g.battle.heroShaken);
+    expect(g.battle.heroShaken).toBe(true);
+    const [left, from] = [hero.hp, g.events.length];
+    g.battle.rounds.ring(g.hero.position.clone().setX(g.hero.position.x + 4), 48, 110, 5.5, 20, 30);
+    g.run(0.3, () => ({}), () => hero.hp < left);
+    expect(g.events.slice(from).flatMap((e) => (e.type === 'scour' ? [e.damage] : []))).toEqual([expect.closeTo(left - hero.hp)]);
+    expect(left - hero.hp).toBeGreaterThan(20 / 2);
   });
 
   it('휘두른 무기에 맞아도 충격이 쌓이고, 가득 차면 크게 굳는다', () => {

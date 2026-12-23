@@ -1725,8 +1725,9 @@ export class Battle {
         if (!terrain.clear(ring.at.clone().setY(ring.at.y + 2), a.position.clone().setY(a.position.y + 2))) continue;
         const dir = new Vector3(a.position.x - ring.at.x, 0, a.position.z - ring.at.z).normalize();
         const at = a.position.clone().setY(a.position.y + 3);
-        this.emit({ type: 'scour', at, dir, damage: ring.damage });
-        this.rattle(ring.damage, ring.impact, at, dir);
+        const damage = this.loss(ring.damage);
+        this.emit({ type: 'scour', at, dir, damage });
+        this.rattle(damage, ring.impact, at, dir);
       }
     }
   }
@@ -2909,11 +2910,17 @@ export class Battle {
   private pelt(r: Round, at: Vector3, share: number): void {
     const { spec } = r;
     const dir = r.v.clone().normalize();
-    this.emit({ type: 'bite', who: 'hero', kind: spec.kind, at, dir, damage: spec.damage * r.power * share, blast: spec.blast ?? 0 });
-    this.rattle(spec.damage * r.power * share, spec.impact * share, at, dir.setY(0).normalize());
+    const damage = this.loss(spec.damage * r.power * share);
+    this.emit({ type: 'bite', who: 'hero', kind: spec.kind, at, dir, damage, blast: spec.blast ?? 0 });
+    this.rattle(damage, spec.impact * share, at, dir.setY(0).normalize());
   }
 
   // ---- 여명이 맞는다 ----
+
+  /** 장갑이 줄이고 무너진 자세가 키운 피해. 실제로 깎일 만큼이다. */
+  private loss(damage: number): number {
+    return (damage / this.tune.armor) * (this.heroShaken ? STRAIN.open : 1);
+  }
 
   /** 내구를 깎는다. 쓰러질 것을 버팀쇠로 버텼으면 true. */
   private bleed(damage: number): boolean {
@@ -2930,12 +2937,12 @@ export class Battle {
     return braced;
   }
 
-  /** 총알이나 폭발, 파동에 맞는다. 몸은 버티지만 충격이 쌓이고, 가득 차면 굳는다. */
+  /** 총알이나 폭발, 파동에 맞는다. damage는 실제로 깎일 만큼이다. 몸은 버티지만 충격이 쌓이고, 가득 차면 굳는다. */
   private rattle(damage: number, impact: number, at: Vector3, dir: Vector3): void {
     const { hero, heroActor: a } = this;
     if (hero.mode === 'down') return;
     const open = this.heroShaken;
-    this.bleed((damage / this.tune.armor) * (open ? STRAIN.open : 1));
+    this.bleed(damage);
     const jolt = clamp(impact * 3.4, 8, 190);
     a.rig.jolt(-jolt, (this.random() - 0.5) * jolt, 0, impact > 30 ? 4 : 0);
     if (hero.hp <= 0) return this.collapse(dir, 22);
@@ -3024,7 +3031,7 @@ export class Battle {
     const q = this.foeActor.position;
     const dir = new Vector3(p.x - q.x, 0, p.z - q.z).normalize();
     const open = this.heroShaken;
-    const damage = Math.max(1, Math.round(((blow.damage * this.threat.damage) / this.tune.armor) * (open ? STRAIN.open : 1)));
+    const damage = Math.max(1, Math.round(this.loss(blow.damage * this.threat.damage)));
     // 부동은 베는 동안만, 버팀쇠는 그 한 번만 제자리에 선다
     const braced = this.bleed(damage);
     const firm = braced || (hero.hp > 0 && hero.mode === 'attack' && this.has('steady'));

@@ -24,10 +24,11 @@ export function crosses([ax, ay]: Spot, [bx, by]: Spot, { left, right, top, bott
   return from < to;
 }
 
-/** 가까운 자리부터 차례로 대 보고, 처음으로 아무것도 가리지 않는 자리를 준다. 없으면 null이다. */
-export function seat(places: Iterable<Box>, lines: readonly (readonly Spot[])[], taken: readonly Box[]): Box | null {
+/** 가까운 자리부터 차례로 대 보고, 처음으로 아무것도 가리지 않는 자리를 준다. 선에서는 room만큼 떨어져 앉는다. 없으면 null이다. */
+export function seat(places: Iterable<Box>, lines: readonly (readonly Spot[])[], taken: readonly Box[], room = 0): Box | null {
   for (const box of places) {
-    if (taken.every((t) => apart(box, t)) && lines.every((line) => line.every((p, i) => i === 0 || !crosses(line[i - 1]!, p, box)))) return box;
+    const wide = { left: box.left - room, right: box.right + room, top: box.top - room, bottom: box.bottom + room };
+    if (taken.every((t) => apart(box, t)) && lines.every((line) => line.every((p, i) => i === 0 || !crosses(line[i - 1]!, p, wide)))) return box;
   }
   return null;
 }

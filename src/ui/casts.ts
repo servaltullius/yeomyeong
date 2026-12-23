@@ -138,12 +138,17 @@ export function face(): OffscreenCanvas {
 export const ORBIT = { r: 640, inner: 592, groove: 620, wide: 24, outer: 656, clasps: [-45, -15, 15, 45] };
 /** 고리가 부러진 자리. 고리의 가운데에서 잰다. 위쪽 조각이 밀려나 있다. */
 const ORBIT_FAULT: Fault = { x: Math.cos(turn(-26)) * 624, y: Math.sin(turn(-26)) * 624, slip: 13, gap: 3 };
-/** 그림의 왼쪽 끝이 고리의 가운데에서 떨어진 만큼. */
-const ORBIT_FROM = 372;
+/** 고리의 가운데가 화면 왼쪽 끝에서 떨어진 만큼. */
+export const ORBIT_HUB = -150;
+/** 그림의 오른쪽 끝이 고리의 가운데에서 떨어진 만큼. */
+const ORBIT_TO = ORBIT.outer + 14 + PAD;
+/** 높이가 high인 화면에서 고리가 보이기 시작하는 곳. 고리의 가운데에서 잰다. 화면의 위아래 끝에서 가장 왼쪽이고, 갈라져 어긋날 때 밀려 들어올 만큼 더 둔다. */
+const orbitFrom = (high: number): number => Math.max(Math.sqrt(Math.max((ORBIT.inner - 8) ** 2 - (high / 2) ** 2, 0)) - 80, -ORBIT_HUB - 80);
 export function orbit(high: number): OffscreenCanvas {
   const { r, inner, groove, wide, outer, clasps } = ORBIT;
-  const [w, h] = [outer + 14 + PAD - ORBIT_FROM, high];
-  const [x, y] = [-ORBIT_FROM, h / 2];
+  const from = orbitFrom(high);
+  const [w, h] = [Math.ceil(ORBIT_TO - from), high];
+  const [x, y] = [w - ORBIT_TO, h / 2];
   const each = (draw: (deg: number) => (g: Pen) => void) => all(...clasps.map(draw));
   const arc = (at: number, width: number) => band(x, y, at, width, -90, 90);
   const layers: Layer[] = [
@@ -158,7 +163,7 @@ export function orbit(high: number): OffscreenCanvas {
   return forge(w, h, broken({ ...ORBIT_FAULT, x: x + ORBIT_FAULT.x, y: y + ORBIT_FAULT.y }, -1, layers));
 }
 /** 고리의 가운데가 그림의 가운데에서 떨어진 만큼. */
-export const orbitHub = (art: Art): number => -ORBIT_FROM - wideOf(art) / 2;
+export const orbitHub = (art: Art): number => wideOf(art) / 2 - ORBIT_TO;
 
 /** 홈을 따라 미끄러지며 고른 것을 가리키는 바늘. 오른쪽을 가리킨다. */
 export function pointer(): OffscreenCanvas {

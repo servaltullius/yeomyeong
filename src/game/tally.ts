@@ -1,6 +1,7 @@
 // 출격 한 번에 쌓이는 셈과, 쓰러진 뒤 이어서 설 문. 화면은 보지 않는다.
 import type { Haul, Stock } from '../parts/hangar';
 import { alike, issued, outfit, type Outfit, type Part } from '../parts/part';
+import type { BattleEvent } from './events';
 
 /** 결과 화면이 그리는 싸움의 고비. 크게 맞거나, 수리하거나, 뜯거나, 박거나, 문에서 다시 선 때다. */
 export interface Beat {
@@ -8,6 +9,12 @@ export interface Beat {
   readonly kind: 'hurt' | 'mend' | 'tear' | 'graft' | 'stand';
   readonly part?: Part;
 }
+
+/** 한 번에 최대 내구의 이만큼 넘게 깎이면 결과 화면에 적어 둘 만큼 크게 맞은 것이다. */
+export const DEEP = 0.06;
+
+/** 여명이 크게 맞은 일인가. 쌓인 충격에 굳은 것은 그 충격을 준 탄이나 파동이 따로 알리므로 다시 세지 않는다. */
+export const deep = (e: BattleEvent, max: number): boolean => ((e.type === 'hurt' && e.blow) || e.type === 'scour' || (e.type === 'bite' && e.who === 'hero')) && e.damage > max * DEEP;
 
 /** 내구를 적어 두는 간격(초). */
 export const SAMPLE = 1;

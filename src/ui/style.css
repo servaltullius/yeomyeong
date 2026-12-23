@@ -106,6 +106,7 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 .haul .portrait { grid-row: 1 / 3; width: 5rem; }
 .haul b { align-self: end; font-size: 1.4375rem; font-weight: 800; }
 .haul span { font-size: 1.125rem; color: var(--dim); }
+.haul strong { margin-left: .35rem; font-weight: 700; color: var(--line); }
 .haul em { margin-left: .5rem; }
 .haul .lost b, .haul .lost .portrait { opacity: .5; }
 /* 문에서 여러 번 다시 서면 많이 쌓인다. 한 줄로 줄이고, 그래도 넘치면 먼저 얻은 것을 접는다 */
