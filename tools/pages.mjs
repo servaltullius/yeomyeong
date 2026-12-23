@@ -36,8 +36,11 @@ const loose = files.filter((f) => /\.(ogg|wav|mp3|flac)$/i.test(f));
 if (loose.length > 0) stop(`낱개 소리 파일이 배포본에 있습니다: ${loose.join(', ')}`);
 halt('배포본', await spilled(DIST, files));
 // 개발용으로 빌드된 판은 개발 서버에서 부품을 읽으려다 링크에서 열리지 않는다
-for (const file of files.filter((f) => f.endsWith('.js'))) {
-  if ((await readFile(join(DIST, file), 'utf8')).includes('/__stock')) stop(`${file}이 개발용으로 빌드되었습니다. NODE_ENV를 지우고 다시 해 주세요.`);
+for (const file of files.filter((f) => /\.(js|css|html)$/.test(f))) {
+  const text = await readFile(join(DIST, file), 'utf8');
+  if (text.includes('/__stock')) stop(`${file}이 개발용으로 빌드되었습니다. NODE_ENV를 지우고 다시 해 주세요.`);
+  // 일꾼이 코드에 박힌 글꼴을 부르면 엣지 159가 탭을 죽인다
+  if (/data:(font|application\/(x-)?font)/.test(text)) stop(`${file}에 글꼴이 박혀 있습니다. vite.config.js의 assetsInlineLimit을 확인해 주세요.`);
 }
 await writeFile(join(DIST, '.nojekyll'), '');
 

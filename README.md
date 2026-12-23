@@ -138,7 +138,7 @@ python sound/build.py drop_ mount_
 npm run pages
 ```
 
-커밋한 판에 빠진 소리가 없는지 보고, 빌드해 `gh-pages` 가지에 올린다. `private`에 혼자 쓰는 이름표가 있으면, 그 이름이나 글이 소스와 커밋과 배포본에 섞이지 않았는지, 제목 글꼴에 공개판 제목의 글자만 있는지 훑고 어긋나면 멈춘다(`tools/guard.mjs`). `originals`가 git에 없어서 GitHub Actions가 아니라 소리를 만들어 둔 PC에서 빌드한다. 배포본은 소리를 낱개 파일로 두지 않고 묶음 하나(`sound-….pack`)로 합친다(`vite.config.js`의 `reels()`). 이 저장소를 받은 그대로 빌드하면 `recorded`의 소리와 계산으로 만든 소리만 난다.
+커밋한 판에 빠진 소리가 없는지 보고, 빌드해 `gh-pages` 가지에 올린다. `private`에 혼자 쓰는 이름표가 있으면, 그 이름이나 글이 소스와 커밋과 배포본에 섞이지 않았는지, 제목 글꼴에 공개판 제목의 글자만 있는지 훑고 어긋나면 멈춘다(`tools/guard.mjs`). `originals`가 git에 없어서 GitHub Actions가 아니라 소리를 만들어 둔 PC에서 빌드한다. 배포본은 소리를 낱개 파일로 두지 않고 묶음 하나(`sound-….pack`)로 합친다(`vite.config.js`의 `reels()`). 글꼴은 작아도 코드에 박지 않고 파일로 둔다. 일꾼(worker)이 코드에 박힌 글꼴을 부르면 엣지 159가 탭을 죽이기 때문이고, 박혀 있으면 올리지 않는다. 이 저장소를 받은 그대로 빌드하면 `recorded`의 소리와 계산으로 만든 소리만 난다.
 
 ## 시험
 
