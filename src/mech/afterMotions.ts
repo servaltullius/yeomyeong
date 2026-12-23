@@ -73,6 +73,7 @@ const EDGE = [{ bone: 'chest', at: [0, 1.2, 5.5] }] as const;
 export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
   /** 멀리서 칼을 휘둘러 초승달을 잇달아 날린다. */
   crescent: {
+    needs: 'back',
     clip: new Clip('after-crescent', [
       ...slashAt(0.7, 'R', 0.9),
       ...slashAt(1.22, 'L', 0.5),
@@ -131,10 +132,12 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
       { t: 1.8, ease: 'out3', pose: { el: 18, gy: -1.6 } },
       home(2.5),
     ], 0.03, GLIDE),
-    blows: [{ aim: [0, 0.76], turn: 9, tell: 0.5, lunge: [0.84, 1.04, 48], stop: 11, hit: [0.88, 1.08], damage: 24, shove: 48 }],
+    // 발이 지붕보다 딛고 오를 수 있는 턱(terrain의 STEP) 넘게 낮으면 지붕 끝의 벽에 막혀 여명에게 닿지 못한다. 가장 높은 지붕에도 내지르기 전에 올라서야 하므로 일찍 뛴다
+    blows: [{ aim: [0, 0.76], turn: 9, tell: 0.5, lunge: [0.84, 1.04, 48], stop: 11, hit: [0.88, 1.08], damage: 24, shove: 48, vault: { from: 0.34, to: 1.2, high: 6, over: -0.5 } }],
   },
   /** 솟아올라 머리 위에서 내리꽂힌다. */
   dive: {
+    needs: 'jets',
     clip: new Clip('after-dive', [
       { t: 0.28, ease: 'out', pose: { ...PLANT, py: -3.0, hx: 28, hy: -10, wx: 8, cx: 10, cz: 0, nx: -24, nz: 0, gx: -3.6, gy: -3.0, gz: -0.4, az: -130, el: -8, ro: 90, af: -30, ao: 34, ae: 40, lx: 1.9, lz: 1.6, rx: -1.9, rz: -1.8, wo: 0.2, bo: 0.4 } },
       { t: 0.36, ease: 'in', pose: { bo: 1, wo: 1, air: 0.4 } },
@@ -150,6 +153,7 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
   },
   /** 흘려 피한 다음의 되받아치기. */
   riposte: {
+    needs: 'legs',
     clip: new Clip('after-riposte', [
       ...slashAt(0.52, 'R', 0.9),
       { t: 1.1, ease: 'out3', pose: { ...PLANT, hy: 40, az: 124, el: 16, wo: 0.3, bo: 0 } },
@@ -159,6 +163,7 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
   },
   /** 네 번 꿰뚫고 지나간다. 마지막은 늦게 온다. 끝나면 힘이 빠져 오래 늘어진다. */
   storm: {
+    needs: 'core',
     clip: new Clip('after-storm', [
       { t: 0.45, ease: 'out', pose: { ...GLIDE, py: 1.8, hx: -10, wx: -8, cx: -12, cz: 0, nx: 20, nz: 0, af: 10, ao: 74, ae: 20, gx: -4.6, gy: -1.4, gz: 1.0, az: -80, el: -14, wo: 1, bo: 1 } },
       ...slashAt(1.1, 'R', 0.7),

@@ -8,6 +8,19 @@ const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = 
 const BLOOM_LEVELS = 6;
 export const MAX_WAVES = 4;
 
+/** 빛의 세기를 화면의 밝기로 옮기는 곡선. */
+export const TONE_GLSL = /* glsl */ `
+vec3 tone(vec3 x){ // AgX를 어림한 곡선에 대비를 더한다
+  const mat3 inM = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104);
+  const mat3 outM = mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116);
+  x = inM * x; x = clamp((log2(max(x, 1e-6)) + 12.47393) / 16.5, 0., 1.);
+  vec3 x2 = x*x, x4 = x2*x2;
+  x = 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + .4298*x2 + .1191*x - .00232;
+  float l = dot(x, vec3(.2126, .7152, .0722));
+  x = pow(max(x, 0.), vec3(1.28)); x = mix(vec3(l), x, 1.3);
+  x = outM * x; return pow(max(x, 0.), vec3(2.2));
+}`;
+
 /** 화면 효과의 세기. 게임이 매 프레임 채운다. */
 export interface ScreenFx {
   exposure: number;
@@ -16,6 +29,8 @@ export interface ScreenFx {
   radialCenter: Vector2;
   /** 색 어긋남. */
   split: number;
+  /** 시간이 벌어진 정도. 세계가 조금 전과 아직 오지 않은 때로 어긋나 비친다. */
+  rift: number;
   vignette: number;
   /** 충격파: xy 중심, z 반지름, w 세기(화면 높이 비율). */
   waves: Vector4[];
@@ -29,6 +44,7 @@ export class Pipeline {
     radial: 0,
     radialCenter: new Vector2(0.5, 0.5),
     split: 0,
+    rift: 0,
     vignette: 1,
     waves: Array.from({ length: MAX_WAVES }, () => new Vector4(0, 0, 0, 0)),
     desaturate: 0,
@@ -185,19 +201,10 @@ void main(){
     );
     this.mFinal = mk(
       /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor, tBloom, tRays, tStreak; uniform float uTime, uAspect, uExposure, uRadial, uSplit, uVignette, uDesat;
+varying vec2 vUv; uniform sampler2D tColor, tBloom, tRays, tStreak; uniform float uTime, uAspect, uExposure, uRadial, uSplit, uRift, uVignette, uDesat;
 uniform vec2 uRadialC; uniform vec4 uWaves[${MAX_WAVES}]; uniform vec3 uTint;
 ${NOISE_GLSL}
-vec3 tone(vec3 x){ // AgX를 어림한 곡선에 대비를 더한다
-  const mat3 inM = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104);
-  const mat3 outM = mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116);
-  x = inM * x; x = clamp((log2(max(x, 1e-6)) + 12.47393) / 16.5, 0., 1.);
-  vec3 x2 = x*x, x4 = x2*x2;
-  x = 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + .4298*x2 + .1191*x - .00232;
-  float l = dot(x, vec3(.2126, .7152, .0722));
-  x = pow(max(x, 0.), vec3(1.28)); x = mix(vec3(l), x, 1.3);
-  x = outM * x; return pow(max(x, 0.), vec3(2.2));
-}
+${TONE_GLSL}
 vec3 grab(vec2 uv){ return texture2D(tColor, uv).rgb; }
 void main(){
   vec2 uv = vUv;
@@ -218,6 +225,13 @@ void main(){
   // 색 어긋남은 테두리에 비칠 만큼만 둔다. 방사 흐림이 도는 동안에는 흐린 화면 위에 또렷한 색 테가 얹히므로 끈다
   float sp = min(uSplit + ring * .05, .003), sharp = .85 * (1. - smoothstep(.0005, .006, uRadial));
   if (sp * sharp > .0002) { vec2 o = fromC * sp; c.r = mix(c.r, grab(uv + o).r, sharp); c.b = mix(c.b, grab(uv - o).b, sharp); }
+  // 갈라진 두 때. 하나는 작고 차갑게, 하나는 크고 뜨겁게 어긋난다. 겨누는 곳에서 멀수록 더 벌어져 겨눔은 흐려지지 않는다
+  if (uRift > .01) {
+    float far = smoothstep(.06, .34, length(fromC * vec2(uAspect, 1.)));
+    vec2 slip = vec2(.017, -.006) * uRift;
+    vec3 past = grab(uRadialC + fromC * (1. + .05 * uRift) + slip), next = grab(uRadialC + fromC * (1. - .065 * uRift) - slip);
+    c = mix(c, max(c * .72, max(past * vec3(.42, .95, 1.12), next * vec3(1.2, .82, .46))), min(uRift, 1.) * (.25 + .75 * far));
+  }
   c += texture2D(tBloom, uv).rgb * .105;
   c += texture2D(tRays, uv).rgb * .62;
   vec3 line = texture2D(tStreak, uv).rgb; c += mix(line, vec3(dot(line, vec3(.34))) * vec3(.5, .85, 1.3), .45) * .3;
@@ -236,7 +250,7 @@ void main(){
 }`,
       {
         tColor: { value: null }, tBloom: { value: null }, tRays: { value: null }, tStreak: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 }, uRadial: { value: 0 },
-        uRadialC: { value: this.fx.radialCenter }, uSplit: { value: 0 }, uVignette: { value: 1 }, uDesat: { value: 0 }, uWaves: { value: this.fx.waves }, uTint: { value: this.fx.tint },
+        uRadialC: { value: this.fx.radialCenter }, uSplit: { value: 0 }, uRift: { value: 0 }, uVignette: { value: 1 }, uDesat: { value: 0 }, uWaves: { value: this.fx.waves }, uTint: { value: this.fx.tint },
       },
     );
     this.quad.frustumCulled = false;
@@ -374,6 +388,7 @@ void main(){
     f['uExposure']!.value = fx.exposure;
     f['uRadial']!.value = fx.radial;
     f['uSplit']!.value = fx.split;
+    f['uRift']!.value = fx.rift;
     f['uVignette']!.value = fx.vignette;
     f['uDesat']!.value = fx.desaturate;
     this.pass(this.mFinal, null);

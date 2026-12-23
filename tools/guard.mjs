@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { brotliDecompressSync } from 'node:zlib';
 import { runnerImport } from 'vite';
 import { leaked, onlyTheirs } from './theirs.ts';
 
@@ -18,7 +19,7 @@ const pick = async (file) => (await runnerImport(join(ROOT, file), { configFile:
 async function banned() {
   if (!existsSync(join(ROOT, 'private'))) return null;
   const [{ NAMES }, { default: own }, { DAWN }] = await Promise.all(['private/names.ts', 'private/lore.ts', 'src/dawn.ts'].map(pick));
-  return { names: NAMES, texts: onlyTheirs(own, DAWN) };
+  return { names: NAMES, texts: onlyTheirs(own, DAWN), title: DAWN.title };
 }
 
 // vite는 파일을 읽으며 NODE_ENV를 development로 바꿔 놓는다. 그대로 두면 뒤이은 빌드가 물려받아 개발용이 된다
@@ -26,6 +27,52 @@ const { NODE_ENV } = process.env;
 const off = await banned();
 if (NODE_ENV === undefined) delete process.env.NODE_ENV;
 else process.env.NODE_ENV = NODE_ENV;
+
+/** 제목만 그린 글꼴로 볼 만큼 한글이 적은 글꼴. */
+const FEW = 100;
+
+/** woff2 글꼴이 그릴 수 있는 한글. 글자표는 바꾸지 않고 묶여 있어 풀기만 하면 읽힌다. */
+export function hangulOf(file) {
+  let at = 48;
+  const long = () => {
+    let n = 0;
+    for (let i = 0; i < 5; i++) {
+      const byte = file[at++];
+      n = n * 128 + (byte & 127);
+      if (byte < 128) break;
+    }
+    return n;
+  };
+  const tables = Array.from({ length: file.readUInt16BE(12) }, () => {
+    const flags = file[at++];
+    const tag = flags & 63;
+    if (tag === 63) at += 4;
+    const size = long();
+    // 글자 모양(10)과 그 자리(11)는 바꾸어 묶는 것이 보통이고, 나머지는 그 반대다
+    const changed = tag === 10 || tag === 11 ? flags >> 6 === 0 : flags >> 6 !== 0;
+    return { tag, size: changed ? long() : size };
+  });
+  const packed = brotliDecompressSync(file.subarray(at, at + file.readUInt32BE(20)));
+  let from = 0;
+  for (const { tag, size } of tables) {
+    if (tag === 0) break;
+    from += size;
+  }
+  const cmap = packed.subarray(from);
+  const found = new Set();
+  for (let i = 0; i < cmap.readUInt16BE(2); i++) {
+    const part = cmap.subarray(cmap.readUInt32BE(8 + i * 8));
+    const spans = [];
+    if (part.readUInt16BE(0) === 4) {
+      const pairs = part.readUInt16BE(6);
+      for (let k = 0; k < pairs; k += 2) spans.push([part.readUInt16BE(16 + pairs + k), part.readUInt16BE(14 + k)]);
+    } else if (part.readUInt16BE(0) === 12) {
+      for (let k = 0; k < part.readUInt32BE(12); k++) spans.push([part.readUInt32BE(16 + k * 12), part.readUInt32BE(20 + k * 12)]);
+    }
+    for (const [first, last] of spans) for (let c = Math.max(first, 0xac00); c <= Math.min(last, 0xd7a3); c++) found.add(String.fromCharCode(c));
+  }
+  return [...found];
+}
 
 /** 글에 섞인 것을 앞뒤와 함께 돌려준다. 없으면 null이다. */
 export const spill = (text) => off && leaked(text, off.names, off.texts);
@@ -35,6 +82,11 @@ export async function spilled(folder, files) {
   for (const file of off ? files : []) {
     const found = spill(`${file}\n${TEXT.test(file) ? await readFile(join(folder, file), 'utf8') : ''}`);
     if (found) return `${file}: …${found}…`;
+    // 제목 글꼴에는 공개판 제목의 글자만 있어야 한다. 다른 글자가 있으면 그것으로 이름을 짜 맞출 수 있다
+    if (!/\.woff2$/i.test(file)) continue;
+    const drawn = hangulOf(await readFile(join(folder, file)));
+    const more = drawn.length < FEW && drawn.filter((c) => !off.title.includes(c));
+    if (more && more.length) return `${file}: 제목에 없는 글자 ${more.join('')}`;
   }
   return null;
 }

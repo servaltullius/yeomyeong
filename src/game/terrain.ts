@@ -46,7 +46,7 @@ export interface Touch {
 
 /** 이보다 낮은 턱은 그냥 올라선다. */
 const STEP = 1.2;
-/** 지붕에 가렸는지 볼 때 시선을 훑는 간격. */
+/** 지붕에 가렸는지, 구역 밖을 지나는지 볼 때 곧은 길을 훑는 간격. */
 const GLANCE = 1.5;
 /** 가장자리를 이만큼 벗어나야 떨어진다. 몸 굵기에 곱한다. */
 const EDGE = 0.5;
@@ -258,9 +258,9 @@ export class Terrain {
     return first;
   }
 
-  /** 두 자리 사이가 트여 있나. */
-  clear(from: Vector3, to: Vector3): boolean {
-    return this.strike(from, to) === null;
+  /** 두 자리 사이가 트여 있나. fat만큼 굵은 것이 지나갈 수 있어야 트인 것으로 친다. */
+  clear(from: Vector3, to: Vector3, fat = 0): boolean {
+    return this.strike(from, to, fat) === null;
   }
 
   /** at을 품은 덩어리들. 판정 위로 솟은 지붕까지 치고, fat만큼 부풀려서 본다. */
@@ -286,10 +286,17 @@ export class Terrain {
     return true;
   }
 
-  /** 두 자리 사이를 막아선 것 가운데 가장 높은 윗면. 막는 것이 없으면 0이다. */
-  hurdle(from: Vector3, to: Vector3, fat: number): number {
+  /** 굵기가 fat인 몸이 from에서 to로 갈 때 b가 막아서나. 벽에 기대선 이에게 갈 때 그 벽은 사이를 막은 것이 아니므로 가운데 줄이 닿는지만 본다. */
+  private bars(b: Block, from: Vector3, to: Vector3, fat: number): boolean {
+    const half = Math.hypot(to.x - from.x, to.z - from.z) / 2 + fat;
+    if (!this.near(b, (from.x + to.x) / 2, (from.z + to.z) / 2, half)) return false;
+    return cross(b, from, to, 0) !== null || (side(b, to.x, to.z).gap >= fat && cross(b, from, to, fat) !== null);
+  }
+
+  /** 두 자리 사이를 막아선 것 가운데 가장 높은 윗면. 막는 것이 없으면 0이다. hung이면 들보와 다리처럼 떠 있는 것만 본다. */
+  hurdle(from: Vector3, to: Vector3, fat: number, hung = false): number {
     let high = 0;
-    for (const b of this.solid) if (b.top > high && cross(b, from, to, fat)) high = b.top;
+    for (const b of this.solid) if (b.top > high && (!hung || b.low > 0) && this.bars(b, from, to, fat)) high = b.top;
     return high;
   }
 
@@ -323,23 +330,35 @@ export class Terrain {
     return true;
   }
 
+  /** 두 자리를 곧게 이은 길이 구역 밖을 지나는가. */
+  leaves(from: Vector3, to: Vector3): boolean {
+    const count = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / GLANCE);
+    const p = new Vector3();
+    for (let i = 1; i < count; i++) if (this.hold(p.lerpVectors(from, to, i / count))) return true;
+    return false;
+  }
+
   /** 땅에서 from에서 to로 갈 때 먼저 향할 자리. 막혀 있으면 돌아가는 길을 찾고, 길이 없으면 곧장 간다. */
   detour(from: Vector3, to: Vector3, girth: number, out: Vector3): Vector3 {
     out.copy(to);
     const eye = from.clone().setY(from.y + STEP + 0.5);
     const goal = eye.clone();
-    const seen = (x: number, z: number): boolean => this.strike(eye, goal.set(x, eye.y, z), girth * 0.9) === null;
-    if (!seen(to.x, to.z)) this.routes(from.y, girth).next(from, to, seen, out);
+    // 벽면에 딱 붙어 있으면 그 벽에는 닿지 않은 것으로 나온다. 구역의 끝을 넘는지도 함께 본다
+    const seen = (x: number, z: number): boolean => this.strike(eye, goal.set(x, eye.y, z), girth * 0.9) === null && !this.leaves(eye, goal);
+    goal.set(to.x, eye.y, to.z);
+    if (this.solid.some((b) => this.bars(b, eye, goal, girth * 0.9)) || this.leaves(eye, goal)) this.routes(from.y, girth).next(from, to, seen, out);
     return out;
   }
 
-  /** 높이 y에서 다닐 수 있는 길. 높이는 칸을 띄워 나눠서, 떠오르는 동안 내내 새로 만들지 않는다. */
+  /** 높이 y에서 다닐 수 있는 길. 높이는 칸을 띄워 나눠서, 떠오르는 동안 내내 새로 만들지 않는다. 머리에 걸리는 들보만은 칸이 아니라 지금 높이로 센다. */
   private routes(y: number, girth: number): Routes {
-    const level = Math.floor(Math.max(y, 0) / LEVEL) * LEVEL;
-    const key = `${girth}/${level}`;
+    const foot = Math.max(y, 0);
+    const level = Math.floor(foot / LEVEL) * LEVEL;
+    const lids = this.solid.filter((b) => b.low > 0 && b.low < foot + HEAD).length;
+    const key = `${girth}/${level}/${lids}`;
     let found = this.known.get(key);
     if (!found) {
-      found = new Routes(this.solid.filter((b) => b.top > level + STEP && b.low < level + HEAD), this.rooms, girth, (b, x, z) => side(b, x, z).gap);
+      found = new Routes(this.solid.filter((b) => b.top > level + STEP && b.low < foot + HEAD), this.rooms, girth, (b, x, z) => side(b, x, z).gap);
       this.known.set(key, found);
     }
     return found;

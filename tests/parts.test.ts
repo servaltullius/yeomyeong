@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/core/math';
 import { PLAIN } from '../src/game/tune';
-import { BONUS, GRADE, GRADES, LIMIT, LINES, ROOM, SLOT, SLOTS, SPOILS, STATS, TOP_LEVEL, type Grade, type Line, type Slot } from '../src/parts/catalog';
+import { BONUS, GRADE, GRADES, LIMIT, LINE, LINES, MOD, MODS, ROOM, SLOT, SLOTS, STATS, TOP_LEVEL, type Line, type Slot } from '../src/parts/catalog';
 import { advance, choices, equip, fresh, mark, met, parse, read, shelved, stow, type Stock } from '../src/parts/hangar';
-import { issued, outfit, power, roll, threat, tune, worth, type Part } from '../src/parts/part';
+import { count, forge, issued, matched, outfit, power, shattered, threat, tune, worth, type Part } from '../src/parts/part';
 import { inBrowser, Store, Unreadable, type Shelf } from '../src/parts/store';
 
 const part = (slot: Slot, over: Partial<Part> = {}): Part => ({ ...issued(slot), id: 1, level: 1, ...over });
-const ALL = SPOILS;
+/** 한 판에서 자리마다 하나씩 뜯어 온 것. */
+const ALL = SLOTS;
+/** 묵언의 단조품을 slots의 차례로 하나씩 굴린다. */
 const torn = (slots: readonly Slot[], seed = 2, from = 1): Part[] => {
   const random = rng(seed);
-  return slots.map((slot, i) => roll('mute', slot, 1, false, from + i, random));
+  return slots.map((slot, i) => forge(slot, 'mute', 'tuned', 1, from + i, random));
 };
 
 const stowAll = (stock: Stock, parts: readonly Part[]): Stock => parts.reduce((s, p) => stow(s, p)[0], stock);
@@ -19,9 +21,10 @@ describe('부품 굴리기', () => {
   it('어떤 부품이 나와도 등급에 맞는 옵션이 붙고, 저장했다가 그대로 읽힌다', () => {
     const random = rng(3);
     for (let i = 1; i <= 3000; i++) {
-      const slot = SLOTS[i % SLOTS.length]!;
-      const p = roll('mute', slot, 1 + (i % 40), i % 2 === 0, i, random);
-      const [least, most] = GRADE[p.grade].bonuses;
+      const [slot, line, grade] = [SLOTS[i % SLOTS.length]!, LINES[i % LINES.length]!, GRADES[i % GRADES.length]!];
+      const p = forge(slot, line, grade, 1 + (i % 40), i, random);
+      expect(p).toMatchObject({ slot, line, grade, level: 1 + (i % 40), id: i });
+      const [least, most] = GRADE[grade].bonuses;
       expect(p.bonuses.length).toBeGreaterThanOrEqual(least);
       expect(p.bonuses.length).toBeLessThanOrEqual(most);
       expect(new Set(p.bonuses.map((b) => b.stat)).size).toBe(p.bonuses.length);
@@ -31,36 +34,52 @@ describe('부품 굴리기', () => {
     }
   });
 
-  it('모아 베기로 깨끗하게 떼면 특제품과 시제품이 두 배 넘게 나온다', () => {
-    const good = (clean: boolean): number => {
-      const random = rng(11);
-      return Array.from({ length: 6000 }, (_, i) => roll('mute', 'blade', 1, clean, i + 1, random)).filter((p) => p.grade === 'custom' || p.grade === 'proto').length;
-    };
-    expect(good(true)).toBeGreaterThan(good(false) * 2);
+  it('주 능력치가 아닌 모든 옵션이 정한 범위 안에서 고루 나온다', () => {
+    const random = rng(6);
+    const seen = new Map<string, number[]>();
+    for (let i = 1; i <= 4000; i++) for (const { stat, value } of forge('blade', 'after', 'custom', 1, i, random).bonuses) seen.set(stat, [...(seen.get(stat) ?? []), value]);
+    expect([...seen.keys()].sort()).toEqual(STATS.filter((s) => s !== 'attack').sort());
+    for (const [stat, values] of seen) {
+      const range = [...BONUS[stat as keyof typeof BONUS].range].sort((a, b) => a - b);
+      expect([Math.min(...values), Math.max(...values)]).toEqual(range);
+      expect(values.length).toBeGreaterThan((4000 * 3) / seen.size / 2);
+    }
   });
 
-  it('모든 등급과 계열이 나온다', () => {
-    const random = rng(5);
-    const seen = new Set<Grade | Line>();
-    for (let i = 1; i <= 2000; i++) {
-      const p = roll('mute', 'legs', 1, false, i, random);
-      seen.add(p.grade).add(p.line);
-    }
-    expect([...seen].sort()).toEqual([...GRADES, ...LINES].sort());
+  it('같은 씨앗이면 같은 것이 나온다', () => {
+    for (const slot of SLOTS) expect(forge(slot, 'mute', 'custom', 7, 4, rng(9))).toEqual(forge(slot, 'mute', 'custom', 7, 4, rng(9)));
   });
 });
 
-describe('상대마다 다른 전리품', () => {
-  it.each([['mute', 0.45], ['after', 0.57]] as const)('%s: 제 계열이 가장 많이 나오고, 다른 계열도 나온다', (kind, share) => {
-    const random = rng(17);
-    const n = 6000;
-    const seen = new Map<Line, number>();
-    for (let i = 1; i <= n; i++) {
-      const { line } = roll(kind, SLOTS[i % SLOTS.length]!, 1, i % 2 === 0, i, random);
-      seen.set(line, (seen.get(line) ?? 0) + 1);
+describe('깨진 부품', () => {
+  it('한 등급 낮아지고, 옵션은 그 등급이 가질 수 있는 만큼만 남는다', () => {
+    const random = rng(7);
+    for (let i = 1; i <= 600; i++) {
+      const whole = forge(SLOTS[i % SLOTS.length]!, LINES[i % 3]!, GRADES[i % 4]!, 1 + (i % 9), i, random);
+      const broken = shattered(whole);
+      expect(broken).toMatchObject({ id: whole.id, slot: whole.slot, line: whole.line, level: whole.level });
+      expect(GRADES.indexOf(broken.grade)).toBe(Math.max(GRADES.indexOf(whole.grade) - 1, 0));
+      expect(broken.bonuses.length).toBeLessThanOrEqual(GRADE[broken.grade].bonuses[1]);
+      // 남은 옵션은 온전한 것이 가졌던 그대로다
+      for (const b of broken.bonuses) expect(whole.bonuses).toContainEqual(b);
+      if (whole.grade !== 'stock') expect(worth(broken)).toBeLessThan(worth(whole));
+      // 깨진 것도 저장된다
+      expect(read(JSON.parse(JSON.stringify({ ...fresh(), shelf: [broken] })))?.shelf).toEqual([broken]);
     }
-    expect(Math.abs(seen.get(kind)! / n - share)).toBeLessThan(0.03);
-    for (const l of LINES) expect(seen.get(l)! / n).toBeGreaterThan(0.1);
+  });
+
+  it('유물이 깨지면 특성을 잃은 장인품이 되고, 옵션은 모두 남는다', () => {
+    for (const slot of SLOTS) {
+      const relic = forge(slot, 'dawn', 'proto', 5, 1, rng(2));
+      const wear = (p: Part) => tune(outfit((s) => (s === slot ? p : issued(s)))).traits;
+      expect([wear(relic).has(SLOT[slot].trait), wear(shattered(relic)).has(SLOT[slot].trait)]).toEqual([true, false]);
+      expect(shattered(relic)).toMatchObject({ grade: 'custom', bonuses: relic.bonuses });
+    }
+  });
+
+  it('주조품은 깨져도 그대로다', () => {
+    const p = part('legs', { line: 'mute' });
+    expect(shattered(p)).toEqual(p);
   });
 });
 
@@ -70,11 +89,36 @@ describe('성능 합산', () => {
     expect(threat(1)).toEqual({ hull: 1, damage: 1, guard: 1, tempo: 1 });
   });
 
-  it('자리마다 맡은 능력치만 오른다', () => {
+  it('자리마다 맡은 능력치가 따로 있고, 그것만 오른다', () => {
+    expect(new Set(SLOTS.map((s) => SLOT[s].main)).size).toBe(SLOTS.length);
     for (const slot of SLOTS) {
       const t = tune(outfit((s) => (s === slot ? part(s, { level: 5 }) : issued(s))));
       for (const stat of STATS) expect(t[stat]).toBeCloseTo(stat === SLOT[slot].main ? 1.06 ** 5 : 1, 9);
     }
+  });
+
+  it('개조는 그 자리가 맡은 능력치에만 곱해지고, 옵션과 특성은 건드리지 않는다', () => {
+    for (const slot of SLOTS) for (const mod of MODS) {
+      const p = forge(slot, 'dawn', 'proto', 4, 1, rng(3));
+      const [bare, done] = [p, { ...p, mod }].map((q) => tune(outfit((s) => (s === slot ? q : issued(s)))));
+      for (const stat of STATS) {
+        // 달리는 속도와 회피 대기는 무게를 따라 움직인다
+        if (stat === 'boost' || stat === 'cool') continue;
+        expect(done![stat] / bare![stat]).toBeCloseTo(stat === SLOT[slot].main ? MOD[mod].power : 1, 9);
+      }
+      expect(done!.traits).toEqual(bare!.traits);
+    }
+  });
+
+  it('무기의 피해는 그것을 단 자리의 부품이 정한다', () => {
+    const { kit } = tune(outfit((s) => part(s, { level: { arms: 3, shoulders: 5, back: 8 }[s as string] ?? 0, line: s === 'back' ? 'after' : 'mute' })));
+    expect(kit.gun).toEqual({ line: 'mute', power: power(part('arms', { level: 3 })) });
+    expect(kit.pod).toEqual({ line: 'mute', power: power(part('shoulders', { level: 5 })) });
+    expect(kit.cannon.line).toBe('after');
+    expect(kit.cannon.power).toBeCloseTo(power(part('back', { level: 8 })), 9);
+    // 등의 포는 포격 옵션까지 받는다
+    const tuned = tune(outfit((s) => (s === 'legs' ? part(s, { bonuses: [{ stat: 'cannon', value: 9 }] }) : issued(s))));
+    expect(tuned.kit.cannon.power).toBeCloseTo(1.09, 9);
   });
 
   it('같은 계열을 셋 달아야 세트 효과가 켜지고, 기본 부품은 세지 않는다', () => {
@@ -86,9 +130,29 @@ describe('성능 합산', () => {
     expect([...wear(3, 'dawn')]).toEqual(['mend']);
   });
 
-  it('시제품은 자리마다 다른 특성을 준다', () => {
+  it('일곱 자리라 두 계열을 함께 맞출 수 있고, 맞춘 것은 모두 켜진다', () => {
+    const lines: readonly Line[] = ['mute', 'mute', 'mute', 'after', 'after', 'after', 'dawn'];
+    const wear = (order: readonly (Line | null)[]) => outfit((s) => { const line = order[SLOTS.indexOf(s)]; return line ? part(s, { line }) : issued(s); });
+    const both = wear(lines);
+    expect(LINES.map((l) => count(both, l))).toEqual([1, 3, 3]);
+    expect(matched(both)).toEqual(['mute', 'after']);
+    expect(tune(both).traits).toEqual(new Set([LINE.mute.set, LINE.after.set]));
+    // 기본 부품으로 채운 자리는 여명을 맞춘 것이 아니다
+    expect(matched(wear(['mute', 'mute', 'mute', null, null, null, null]))).toEqual(['mute']);
+    expect(matched(wear(['dawn', 'dawn', 'dawn', 'mute', 'mute', 'mute', 'mute']))).toEqual(['dawn', 'mute']);
+    for (const p of SLOTS) expect(matched({ ...both, [p]: issued(p) }).length).toBe(p === 'core' ? 2 : 1);
+  });
+
+  it('유물은 자리마다 다른 특성을 준다', () => {
     const t = tune(outfit((s) => part(s, { grade: 'proto' })));
     for (const slot of SLOTS) expect(t.traits.has(SLOT[slot].trait)).toBe(true);
+    expect(new Set(SLOTS.map((s) => SLOT[s].trait)).size).toBe(SLOTS.length);
+  });
+
+  it('유물의 배율은 두 단계 위의 단조품과 비기고, 세 단계 위에는 진다', () => {
+    const relic = power(part('blade', { level: 5, grade: 'proto' }));
+    expect(relic / power(part('blade', { level: 7, grade: 'tuned' }))).toBeCloseTo(1, 1);
+    expect(relic).toBeLessThan(power(part('blade', { level: 8, grade: 'tuned' })));
   });
 
   it('조작감을 바꾸는 수치는 정한 선을 넘지 않는다', () => {
@@ -109,8 +173,8 @@ describe('창고', () => {
 
   it('떨어질 때마다 하나씩 들어오고, 단계는 그대로다', () => {
     const stock = filled();
-    expect(stock.shelf.map((p) => p.slot)).toEqual(['shoulders', 'legs', 'back', 'arms', 'blade']);
-    expect([stock.reached, stock.danger, stock.next]).toEqual([1, 1, 6]);
+    expect(stock.shelf.map((p) => p.slot)).toEqual([...ALL]);
+    expect([stock.reached, stock.danger, stock.next]).toEqual([1, 1, ALL.length + 1]);
   });
 
   it('가장 높은 단계를 이기면 다음 단계가 열리고, 낮은 단계나 마지막 단계에서는 열리지 않는다', () => {
@@ -158,7 +222,7 @@ describe('창고', () => {
     expect(choices(on, 'back').map((p) => p.id)).toEqual([best.id, 0]);
     const off = equip(on, 'back', 0);
     expect(off.worn.back).toEqual(issued('back'));
-    expect(off.shelf).toHaveLength(5);
+    expect(off.shelf).toHaveLength(ALL.length);
     expect(choices(off, 'back').map((p) => p.id)).toEqual([0, best.id]);
   });
 
@@ -168,7 +232,7 @@ describe('창고', () => {
     const random = rng(21);
     let dropped = 0;
     for (let i = 0; i < 20; i++) {
-      const [next, over] = stow(stock, roll('mute', 'blade', 1, true, stock.next, random));
+      const [next, over] = stow(stock, forge('blade', 'mute', GRADES[i % 3]!, 1, stock.next, random));
       const kept = Math.min(...shelved(next, 'blade').map(worth));
       for (const p of over) expect(worth(p)).toBeLessThanOrEqual(kept);
       dropped += over.length;
@@ -183,7 +247,7 @@ describe('창고', () => {
     const relic = part('blade', { grade: 'proto', id: 900 });
     const random = rng(8);
     let stock = stow(fresh(), relic)[0];
-    for (let i = 0; i < 40; i++) stock = stow(stock, { ...roll('mute', 'blade', 20, true, stock.next, random), grade: 'custom' })[0];
+    for (let i = 0; i < 40; i++) stock = stow(stock, forge('blade', 'mute', 'custom', 20, stock.next, random))[0];
     expect(shelved(stock, 'blade').at(-1)).toEqual(relic);
     expect(owned(stock, 'blade')).toBe(ROOM);
     // 유물만으로 자리가 차면 그 가운데 가장 약한 것이 나간다
@@ -198,7 +262,7 @@ describe('창고', () => {
     let stock = fresh();
     for (let i = 0; i < 400; i++) {
       const all = choices(stock, 'legs');
-      stock = random() < 0.4 ? stow(stock, roll('mute', 'legs', 1, false, stock.next, random))[0] : equip(stock, 'legs', all[Math.floor(random() * all.length)]!.id);
+      stock = random() < 0.4 ? stow(stock, forge('legs', LINES[i % 3]!, GRADES[i % 4]!, 1, stock.next, random))[0] : equip(stock, 'legs', all[Math.floor(random() * all.length)]!.id);
       expect(owned(stock, 'legs')).toBeLessThanOrEqual(ROOM);
     }
     expect(owned(stock, 'legs')).toBe(ROOM);
@@ -206,7 +270,7 @@ describe('창고', () => {
 
   it('버린 부품의 번호도 다시 쓰지 않는다', () => {
     const stock = { ...filled(), next: 40 };
-    expect(stow(stock, roll('mute', 'legs', 1, false, 40, rng(1)))[0].next).toBe(41);
+    expect(stow(stock, forge('legs', 'mute', 'tuned', 1, 40, rng(1)))[0].next).toBe(41);
     expect(read(JSON.parse(JSON.stringify(stock)))!.next).toBe(40);
   });
 });
@@ -222,15 +286,13 @@ describe('저장', () => {
 
   it('상대가 하나뿐이던 때의 저장도 멀쩡한 것으로 읽고, 새로 나타난 상대부터 만난다', () => {
     const { rival: _, ...old } = { ...stowAll(fresh(), torn(ALL)), reached: 5, danger: 4 };
-    const back = parse(JSON.stringify(old));
-    expect(back.intact).toBe(true);
-    expect(back.stock).toEqual({ ...old, rival: 'after' });
+    expect(parse(JSON.stringify(old))).toEqual({ stock: { ...old, rival: 'after' }, intact: true, older: false });
     expect(read({ ...old, reached: 1, danger: 1 })?.rival).toBe('mute');
   });
 
   it('임무가 없던 때의 저장도 멀쩡한 것으로 읽고, 임무부터 권한다', () => {
     const { sortie: _, ...old } = { ...stowAll(fresh(), torn(ALL)), reached: 5, danger: 4, rival: 'after' as const };
-    expect(parse(JSON.stringify(old))).toEqual({ stock: { ...old, sortie: 'raid' }, intact: true });
+    expect(parse(JSON.stringify(old))).toEqual({ stock: { ...old, sortie: 'raid' }, intact: true, older: false });
     expect(parse(JSON.stringify({ ...old, sortie: 'duel' })).stock?.sortie).toBe('duel');
     expect(parse(JSON.stringify({ ...old, sortie: 'race' })).intact).toBe(false);
   });
@@ -252,7 +314,7 @@ describe('저장', () => {
     broken.shelf.push(broken.shelf[0]);
     broken.danger = 50;
     const back = read(broken)!;
-    expect(back.shelf.map((p) => p.id)).toEqual([stock.shelf[0]!.id, stock.shelf[3]!.id, stock.shelf[4]!.id]);
+    expect(back.shelf.map((p) => p.id)).toEqual(stock.shelf.filter((_, i) => i !== 1 && i !== 2).map((p) => p.id));
     expect(back.danger).toBe(back.reached);
   });
 
@@ -432,7 +494,7 @@ describe('저장', () => {
         stock.shelf[0]!.level = -i;
         kept.set(KEY, JSON.stringify(stock));
         const tab = await open();
-        expect(tab.stock!.shelf).toHaveLength(4);
+        expect(tab.stock!.shelf).toHaveLength(ALL.length - 1);
         expect(aside()).toHaveLength(i - 1);
         await tab.store.save(tab.stock!);
         expect(aside()).toHaveLength(i);

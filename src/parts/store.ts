@@ -1,4 +1,4 @@
-import { fresh, mark, parse, type Stock } from './hangar';
+import { fresh, mark, parse, settle, type Stock } from './hangar';
 
 const SHELF = 'yeomyeong.stock';
 const PATH = '/__stock';
@@ -74,9 +74,9 @@ export class Store {
     const { text, mark } = await this.shelf.get();
     this.seen = [mark];
     if (text === null) return fresh();
-    const { stock } = parse(text);
+    const { stock, older } = parse(text);
     if (!stock) throw new Unreadable('저장된 부품이 망가져 읽을 수 없습니다.');
-    return stock;
+    return older ? settle(stock) : stock;
   }
 
   save(stock: Stock): Promise<void> {

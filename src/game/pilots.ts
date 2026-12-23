@@ -1,9 +1,11 @@
 // 사람 대신 싸우는 조종사. 소리 고르는 방의 싸움과 난이도 시험, 화면 확인에 쓴다.
 import { Vector3 } from 'three';
-import { clamp } from '../core/math';
+import { clamp, DEG, wrapAngle } from '../core/math';
+import type { TearSlot } from '../parts/catalog';
 import { HERO_RADIUS, IDLE, type Battle, type Intent } from './battle';
 import type { Mission } from './mission';
 import type { Prey } from './prey';
+import { wayTo } from './seams';
 
 /** 이번 화면의 조작을 정한다. dt는 지난 화면부터 흐른 시간(초). */
 export type Pilot = (b: Battle, dt: number) => Intent;
@@ -161,6 +163,63 @@ export function reader(random: () => number, wobble: number, { guns, blade }: Sk
   });
 }
 
+/** 무너진 상대를 어떻게 뜯나. */
+export interface Quarry {
+  /** 노리는 자리. 앞의 것부터 뜯는다. 비면 가까운 것을 가른다. */
+  aim: readonly TearSlot[];
+  /** 모아치기로 온전히, 잇달아 쳐서 빨리, 또는 뜯지 않고 쏘기만. */
+  how: 'clean' | 'break' | 'none';
+  /** 떨어진 것을 싸우는 도중에 박나. */
+  graft: boolean;
+  /** 무너진 것을 보고 움직이기까지(초). */
+  react: number;
+}
+
+/** reader처럼 싸우다가, 상대가 무너지면 노린 쪽으로 돌아가 뜯고 떨어진 것을 박는다. */
+export function hunter(random: () => number, wobble: number, { aim, how, graft, react }: Quarry): Pilot {
+  const fight = reader(random, wobble);
+  const tap = tapper();
+  let seen = 0;
+  let done = false;
+  return keyed((b, dt) => {
+    const slash = tap(dt);
+    const base = fight(b, dt);
+    if (b.foe.mode === 'drop') return base;
+    const a = b.heroActor.position;
+    const calm = !b.foeAlive || (b.incoming?.left ?? 9) > 0.5;
+    const drop = graft && calm && b.foe.mode !== 'stagger' ? b.drops.list.find((d) => d.age >= d.flight && d.at.distanceTo(a) < 45) : undefined;
+    if (b.foe.mode !== 'stagger') {
+      seen = 0;
+      done = false;
+      if (!drop || b.alarm < 0.35) return base;
+      const near = drop.at.distanceTo(a) < 7;
+      const d = Math.max(Math.hypot(drop.at.x - a.x, drop.at.z - a.z), 0.01);
+      return { ...IDLE, mx: near ? 0 : (drop.at.x - a.x) / d, mz: near ? 0 : (drop.at.z - a.z) / d, graft: near, fire: true, pod: b.readiness('pod') === 1, mend: base.mend };
+    }
+    if (how === 'none') return { ...base, slash: false, charge: false, fire: true, pod: b.readiness('pod') === 1, cannon: b.readiness('cannon') === 1 };
+    seen += dt;
+    if (seen < react) return { ...base, slash: false, charge: false };
+    const want = aim.find((s) => !b.lost.has(s));
+    const { slot, held: gripped } = b.seam;
+    done ||= slot === null;
+    const there = !want || slot === want || gripped || done || seen > react + 0.75;
+    if (!there) {
+      // 노린 쪽으로 둘레를 돌아간다
+      const turn = wrapAngle((wayTo(want) - b.azimuth) * DEG);
+      const t = toward(b);
+      const side = turn > 0 ? -1 : 1;
+      const ahead = clamp((t.d - 15) / 10, -0.4, 0.7);
+      return { ...IDLE, mx: t.x * ahead + t.z * side, mz: t.z * ahead - t.x * side, dash: slash && Math.abs(turn) > 0.9 };
+    }
+    const t = toward(b);
+    if (how === 'clean' && !done) {
+      // 휘두르던 칼이 끝나기를 기다리며 누르고 있다가, 다 모이면 놓는다
+      return { ...IDLE, mx: t.x, mz: t.z, charge: !b.hero.ready && !b.flashing };
+    }
+    return { ...IDLE, mx: t.x, mz: t.z, slash };
+  });
+}
+
 /** 잡졸을 상대로 지키는 거리. */
 const RAID = 34;
 
@@ -198,7 +257,7 @@ export function raider(mission: () => Mission, random: () => number, wobble: num
       side = random() < 0.5 ? -1 : 1;
     }
     if (b.energy.left < 6) spent = true;
-    else if (b.energy.left > 85) spent = false;
+    else if (b.energy.left > Math.min(85, b.energy.full * 0.85)) spent = false;
     stuck = target && !sees && !spent ? stuck + dt : 0;
     if (stuck > 1.6) {
       climb = 1;

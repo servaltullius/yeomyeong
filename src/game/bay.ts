@@ -1,22 +1,44 @@
 import type { Vector3 } from 'three';
+import { object } from '../core/words';
+import { frame, hang, type Look } from '../ui/portrait';
 import { LORE } from '../lore';
-import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, SLOT, SLOTS, SPOILS, STATS, TRAIT, type Line, type Main, type Slot, type Stat } from '../parts/catalog';
-import { choices, met, shelved, SORTIES, type Sortie, type Stock } from '../parts/hangar';
+import { EVEN } from '../parts/build';
+import { BONUS, ENEMY, GRADE, LINE, LINES, MAIN, MOD, MODS, SLOT, SLOTS, TRAIT, type Line, type Main, type Mod, type Slot, type TearSlot } from '../parts/catalog';
+import { choices, dress, met, owned, shelved, SORTIES, type Plan, type Stock } from '../parts/hangar';
 import { count, name, power, threat, tune, worth, type Outfit, type Part } from '../parts/part';
-import { gear } from './arms';
-import type { Mount } from './events';
-import { FOES, type FoeKind, type Tune } from './tune';
+import { wounded, type Rigging } from '../parts/rigging';
+import { CARRIES, gear } from './arms';
+import { seared } from './relics';
+import { wayTo } from './seams';
+import { FOES, type Tune } from './tune';
+import { FACE } from '../ui/casts';
 
 export interface BayHost {
   stock(): Stock;
   equip(part: Part): void;
+  /** 부품을 뜯어고친다. 이미 한 개조를 다시 고르면 원래대로 돌아간다. */
+  refit(part: Part, mod: Mod): void;
+  /** 지금 차림을 at번째 설계도에 적는다. */
+  draft(at: number): void;
+  /** at번째 설계도대로 갈아입는다. */
+  dress(at: number): void;
+  /** 이 차림으로 시운전을 나간다. */
+  drill(): void;
+  /** 할 수 없는 일을 눌렀다. */
+  deny(): void;
+  /** 상대의 오늘 차림과, 임무라면 문지기 거상의 짐. */
+  rig(): { worn: Rigging; cargo: Part | null };
   /** 싸울 상대와 위험 단계, 출격하는 방식을 바꾼다. */
   aim(plan: Partial<Pick<Stock, 'rival' | 'danger' | 'sortie'>>): void;
   /** 이 차림을 입어 본다. */
   wear(worn: Outfit): void;
-  /** 카메라가 볼 자리. null이면 온몸을 본다. */
-  look(slot: Slot | null): void;
-  /** 자리가 화면의 어디에 있나. 0~1이고, 보이지 않으면 null이다. */
+  /** 카메라가 볼 자리. null이면 온몸을 본다. foe면 상대의 몸을 비춘다. */
+  look(slot: Slot | null, foe?: boolean): void;
+  /** 지금 비추는 몸에서 그 자리의 둘레에 선을 두른다. null이면 걷는다. */
+  hint(slot: Slot | null): void;
+  /** 부품의 사진을 into에 건다. */
+  portray(look: Look, into: HTMLCanvasElement): void;
+  /** 지금 비추는 몸에서 그 자리가 화면의 어디에 있나. 0~1이고, 보이지 않으면 null이다. */
   spot(slot: Slot): Vector3 | null;
   /** 이대로 나가면 이어서 설 수 있는 문. 없으면 0이다. */
   gate(): number;
@@ -26,76 +48,223 @@ export interface BayHost {
 }
 
 const MAINS = Object.keys(MAIN) as Main[];
-/** 오각형에 없는 나머지 수치. */
-const REST = STATS.filter((s) => !(MAINS as Stat[]).includes(s));
+/** 누른 채 이만큼(px) 넘게 움직이면 누른 것이 아니라 끈 것이다. */
+const PRESS = 6;
 
 const whole = (v: number): string => `${Math.round(v * 100)}`;
-const signed = (v: number): string => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
-/** 수치가 오른 만큼. 줄어드는 것이 좋은 수치는 줄어야 좋아진 것이다. */
-const better = (stat: Stat, by: number): boolean => by > 0 === BONUS[stat].range[1] > 0;
-const delta = (now: number, next: number, good = next > now): string => {
-  const by = Math.round(next * 100) - Math.round(now * 100);
-  return by === 0 ? '' : `<em class="${good ? 'up' : 'down'}">${signed(by)}</em>`;
+const tidy = (v: number): number => Math.round(v * 10) / 10;
+const change = (by: number, good: boolean): string => (by === 0 ? '' : `<em class="${good ? 'up' : 'down'}">${by > 0 ? '+' : '−'}${Math.abs(by)}</em>`);
+/** 백분율이 달라진 만큼. */
+const delta = (now: number, next: number, good = next > now): string => change(Math.round(next * 100) - Math.round(now * 100), good);
+/** 추진기와 화로의 계열이 정하는 버릇. 수치는 parts/build.ts에 있다. */
+const TEMPER: Readonly<Record<'jets' | 'core', Readonly<Record<Line, string>>>> = {
+  jets: { dawn: '밀고 피하는 힘이 고르다', mute: '세게 밀고 돌격에 덜 들지만, 회피가 늦게 찬다', after: '멀리 자주 피하지만, 돌격에 많이 든다' },
+  core: { dawn: '담는 양과 차는 빠르기가 고르다', mute: '많이 담지만, 쓰고 나면 늦게 차기 시작한다', after: '적게 담지만, 쓰자마자 다시 차기 시작한다' },
 };
-/** 무기가 실리는 자리. 나머지 자리는 움직임의 버릇만 바뀐다. */
-const MOUNT: Readonly<Record<Exclude<Slot, 'legs' | 'blade'>, Mount>> = { arms: 'gun', shoulders: 'pod', back: 'cannon' };
 /** 자리와 계열이 정하는 무기나 버릇 한 줄. */
 const habit = (slot: Slot, line: Line): string => {
-  if (slot === 'legs' || slot === 'blade') return gear(slot, line);
-  const { name, what } = LORE.weapons[MOUNT[slot]][line];
+  if (slot === 'jets' || slot === 'core') return TEMPER[slot][line];
+  const mount = CARRIES[slot];
+  if (!mount) return gear(slot as 'legs' | 'blade', line);
+  const { name, what } = LORE.weapons[mount][line];
   return `<b>${name}</b>${what}`;
 };
 export const title = (p: Part): string => `<b class="g-${p.grade}">${name(p)}</b>`;
+/** 이름 뒤에 개조와, 장착 중인 것이면 그렇다는 말을 붙인다. */
+const label = (p: Part, on = false): string => `<span class="name">${title(p)}${p.mod ? `<strong>${MOD[p.mod].name}</strong>` : ''}${on ? '<strong>장착 중</strong>' : ''}</span>`;
 
 /** 부품이 어디서 온 것인가. 신의 도구는 계열과 유래가 다르다. */
 const origin = (p: Part): string => (p.grade === 'proto' && LORE.relics?.[p.line]?.[p.slot]) || LINE[p.line].from;
 
-/** 뜯어낼 수 있는 때. */
-const source = (slot: Slot, rival: string): string => {
-  const order = SPOILS.indexOf(slot);
-  return order === SPOILS.length - 1 ? `${rival}을 쓰러뜨리면 나옵니다.` : `${rival}의 장갑판을 ${['첫', '두', '세', '네'][order]} 번째로 뜯어내면 나옵니다.`;
+const kind = (p: Part): string => `${LINE[p.line].name} ${GRADE[p.grade].name}`;
+/** 실리는 무기의 이름. 무기가 없는 자리면 비어 있다. */
+const arm = (p: Part): string => {
+  const mount = CARRIES[p.slot];
+  return mount ? `<b>${LORE.weapons[mount][p.line].name}</b>` : '';
+};
+const extras = (p: Part): string => (p.bonuses.length ? `<small class="extras">${p.bonuses.map((b) => `<span>${BONUS[b.stat].name} ${b.value > 0 ? '+' : '−'}${Math.abs(b.value)}%</span>`).join('')}</small>` : '');
+/** 부품이 하는 일. 무기나 버릇, 유물의 특성을 한 줄씩 적는다. */
+const deeds = (p: Part): string => {
+  const trait = TRAIT[SLOT[p.slot].trait];
+  return `<small class="gear">${habit(p.slot, p.line)}</small>${p.grade === 'proto' ? `<small class="gear g-proto"><b>${trait.name}</b>${trait.what}</small>` : ''}`;
 };
 
-/** 오각형을 두르는 눈금 고리. */
-const DIAL = Array.from({ length: 60 }, (_, i) => {
-  const a = (i * 6 * Math.PI) / 180;
-  const [c, s, from] = [Math.cos(a), Math.sin(a), i % 12 === 9 ? 62 : i % 3 ? 65 : 63.5];
-  return `M${(c * from).toFixed(1)} ${(s * from).toFixed(1)}L${(c * 67).toFixed(1)} ${(s * 67).toFixed(1)}`;
-}).join('');
+/** 이 부품을 단 차림에서 유물의 값이 어떻게 되나. 유물은 막히는지 바래는지를, 팔은 얼마나 막아 주는지를 적는다. */
+export function toll(p: Part, worn: Outfit): string {
+  const wear: Outfit = { ...worn, [p.slot]: p };
+  const sear = seared(wear);
+  const relics = SLOTS.filter((s) => wear[s].grade === 'proto').length;
+  const kept = relics - sear.size;
+  if (sear.has(p.slot)) return '<small class="down">쓸 때마다 AP가 바랜다. 상대를 무너뜨리면 돌아온다</small>';
+  if (p.slot === 'arms') return kept === 0 ? '' : `<small class="up">${sear.size ? `유물 ${relics}개 가운데 ${kept}개는 써도 AP가 바래지 않는다` : '유물을 써도 AP가 바래지 않게 모두 막아 준다'}</small>`;
+  return p.grade === 'proto' ? '<small class="up">팔이 막아 주어, 써도 AP가 바래지 않는다</small>' : '';
+}
 
-/** 주 능력치 다섯을 오각형으로. next가 있으면 바꿔 달았을 때를 겹쳐 그린다. */
-function star(now: Tune, next: Tune): string {
-  const all = MAINS.flatMap((m) => [now[m], next[m]]);
-  const low = Math.min(...all) * 0.55;
-  const high = Math.max(...all);
-  const at = (i: number, r: number): [number, number] => {
-    const a = ((i * 72 - 90) * Math.PI) / 180;
-    return [Math.cos(a) * r, Math.sin(a) * r];
+/** 상대에게서 뜯어낼 것 하나. */
+export interface Quarry {
+  /** 달린 자리. 갈비 안에 꽂힌 칼처럼 부품의 자리와 다를 수 있다. cargo는 문지기 거상의 짐이다. */
+  site: Slot | 'cargo';
+  part: Part;
+  /** 온전한 것을 가져 보지 못한 유물. 무엇인지 알려 주지 않는다. */
+  secret: boolean;
+  /** 이미 뜯어 가서 메운 자리다. */
+  patched: boolean;
+}
+
+/** 오늘 상대에게서 뜯어낼 수 있는 것들. 몸의 자리가 먼저이고 짐이 마지막이다. */
+export function quarries(stock: Stock, { worn, cargo }: ReturnType<BayHost['rig']>): Quarry[] {
+  const mine = owned(stock);
+  const see = (site: Quarry['site'], part: Part): Quarry => ({
+    site, part, patched: site !== 'blade' && wounded(stock.hunts[stock.rival], stock.danger, site),
+    secret: part.grade === 'proto' && !mine.some((p) => p.grade === 'proto' && p.slot === part.slot && p.line === part.line),
+  });
+  return [...SLOTS.map((s) => see(s, worn[s])), ...(cargo ? [see('cargo', cargo)] : [])];
+}
+
+/** 그 자리를 가르려면 서야 하는 쪽. 왼쪽과 오른쪽은 상대의 것이다. */
+export const side = (site: TearSlot): string => {
+  const way = wayTo(site);
+  if (Math.abs(way) < 45) return '정면';
+  return Math.abs(way) > 135 ? '등 뒤' : way > 0 ? '왼쪽' : '오른쪽';
+};
+/** 처음에는 가려 있는 자리가 열리는 때. */
+const BEHIND: Readonly<Partial<Record<Quarry['site'], string>>> = { jets: `${SLOT.back.name} 다음에`, core: `${SLOT.legs.name} 다음에, 상대가 힘을 다 풀면` };
+const place = ({ site }: Quarry): string => (site === 'cargo' ? LORE.troops.bastion.name : SLOT[site].name);
+/** 서야 하는 쪽을 말로. 마주 보고 싸우므로, 왼쪽과 오른쪽은 누구의 것인지 밝혀야 반대로 돌지 않는다. */
+const flank = (site: TearSlot): string => {
+  const at = side(site);
+  return at === '왼쪽' || at === '오른쪽' ? `상대의 ${at}` : at;
+};
+const stance = ({ site }: Quarry): string => (site === 'blade' ? '쓰러뜨리면' : site === 'cargo' ? '부수면' : flank(site));
+const veiled = ({ part, secret }: Quarry): string => (secret ? '<b class="g-proto">처음 보는 유물</b>' : title(part));
+/** 이름 밑의 한마디. 다른 자리의 부품이면 무엇인지 밝힌다. */
+const remark = ({ site, part, secret, patched }: Quarry): string => {
+  if (patched) return '메운 것';
+  if (secret) return '';
+  return part.slot !== site ? `${GRADE[part.grade].name} ${SLOT[part.slot].name}` : GRADE[part.grade].name;
+};
+
+/** 개조마다 하는 일. */
+const CRAFT = `<dl class="craft">${MODS.map((m) => `<div><dt>${MOD[m].name}</dt><dd>${MOD[m].what}</dd></div>`).join('')}</dl>`;
+const GLOW = '상대를 울려 무너뜨리면, 내가 선 쪽의 자리가 빛납니다.';
+const CUT = '모아치기로 가르면 온전히, 잇달아 베면 한 등급 깨진 채로 떨어집니다.';
+/** 이 자리의 부품을 얻는 법. */
+const lesson = (slot: Slot): string => {
+  if (slot === 'blade') return '상대를 쓰러뜨리면 떨어집니다. 마지막이 모아치기면 온전하고, 아니면 한 등급 깨집니다.';
+  const behind = BEHIND[slot];
+  return `상대를 울려 무너뜨리고 ${flank(slot)}에 서세요. ${CUT}${behind ? ` 이 자리는 ${behind} 열립니다.` : ''}`;
+};
+
+/** 설계도가 지금 차림과 같은가, 그리고 이제 없는 부품의 자리들. 없는 자리는 지금 것이 남으므로 견주지 않는다. */
+export function sheet(stock: Stock, plan: Plan): { same: boolean; gone: Slot[] } {
+  const ids = new Set(owned(stock).map((p) => p.id));
+  const gone = SLOTS.filter((s) => plan[s] !== 0 && !ids.has(plan[s]));
+  return { gone, same: SLOTS.every((s) => gone.includes(s) || plan[s] === stock.worn[s].id) };
+}
+/** 설계도에 적힌 것을 한마디로. 칸이 좁아 가장 많이 단 계열만 적는다. */
+function gist(stock: Stock, plan: Plan, gone: readonly Slot[]): string {
+  if (gone.length > 0) return gone.length > 2 ? `부품 ${gone.length}개 없음` : `${gone.map((s) => SLOT[s].name).join(', ')} 부품 없음`;
+  const parts = owned(stock).filter((p) => plan[p.slot] === p.id);
+  const [most] = LINES.map((l) => [LINE[l].name, parts.filter((p) => p.line === l).length] as const).sort(([, a], [, b]) => b - a);
+  return most![1] > 0 ? `${most![0]} ${most![1]}개` : '기본 부품';
+}
+
+/** 막대에서 기본 부품의 값(1)이 서는 자리. */
+const BASE = 0.35;
+/** 능력치를 막대의 자리로. 기본에서 벗어난 만큼을 크게 벌려 보인다. 아무리 커져도 막대를 넘지 않는다. */
+const span = (v: number): string => `${((v < 1 ? BASE * v ** 2.5 : BASE + (1 - BASE) * (1 - 1 / (1 + (v - 1) * 1.8))) * 100).toFixed(1)}%`;
+/** 달라진 값. 옛 값에서 새 값으로 간다. */
+const moved = (now: number, next: number, good: boolean): string => (whole(now) === whole(next) ? `<b>${whole(next)}</b>` : `<s>${whole(now)}</s><b class="${good ? 'up' : 'down'}">${whole(next)}</b>`);
+/** 주 능력치 일곱. next가 다르면 바꿔 달았을 때 늘고 줄 몫을 막대에 겹친다. */
+const spec = (now: Tune, next: Tune): string => `<ul class="spec" style="--base:${BASE * 100}%">${MAINS.map((m) => {
+  const [a, b] = [now[m], next[m]];
+  const by = Math.sign(Math.round(b * 100) - Math.round(a * 100));
+  return `<li><span>${MAIN[m].name}</span><i class="${by > 0 ? 'up' : by < 0 ? 'down' : ''}" style="--from:${span(Math.min(a, b))};--to:${span(Math.max(a, b))}"></i>${moved(a, b, by > 0)}</li>`;
+}).join('')}</ul>`;
+
+/** 싸우며 몸으로 느끼는 것. 기본 부품만 달면 1이다. */
+interface Feel {
+  name: string;
+  of: (t: Tune) => number;
+  /** 줄어야 좋은 것이다. */
+  less?: boolean;
+}
+const LOAD: readonly Feel[] = [
+  { name: '달리기', of: (t) => t.boost },
+  { name: '회피 대기', of: (t) => t.cool, less: true },
+  { name: '버티는 힘', of: (t) => t.body.firm },
+];
+const POWER: readonly Feel[] = [
+  { name: '추진 에너지', of: (t) => t.body.capacity / EVEN.capacity },
+  { name: '에너지 회복', of: (t) => t.body.regen },
+  { name: '무기 장전', of: (t) => t.body.reload },
+];
+/** 옵션으로만 바뀌는 것. */
+const EXTRA: readonly Feel[] = (['charge', 'haste', 'punish'] as const).map((s) => ({ name: BONUS[s].name, of: (t) => t[s], less: BONUS[s].range[1] < 0 }));
+/** 기본과 다른 것만 적는다. 기본보다 나은지 못한지는 빛깔로 가른다. */
+const feels = (list: readonly Feel[], now: Tune, next: Tune): string => {
+  const lines = list.map(({ name, of, less = false }) => [name, of(now), of(next), less] as const).filter(([, a, b]) => whole(a) !== '100' || whole(b) !== '100');
+  return lines.length ? `<ul class="feels">${lines.map(([name, a, b, less]) => `<li><span>${name}</span>${moved(a, b, b > a !== less)}</li>`).join('')}</ul>` : '';
+};
+
+/** 압력계의 바늘이 도는 처음 각도와 온 각도, 그 가운데 한도가 서는 몫. 넘은 몫은 그 오른쪽의 붉은 칸에 든다. 얼굴은 구워 둔 그림이다. */
+const DIAL = { from: 150, sweep: 240, brim: 0.72, r: FACE.r, half: FACE.half };
+const on = (share: number, r: number): string => {
+  const a = ((DIAL.from + DIAL.sweep * share) * Math.PI) / 180;
+  return `${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`;
+};
+const bow = (from: number, to: number, r: number): string => `M${on(from, r)}A${r} ${r} 0 ${(to - from) * DIAL.sweep > 180 ? 1 : 0} 1 ${on(to, r)}`;
+/** 무게나 전력의 압력계. 쓰는 양과 한도의 짝을 지금 것과 바꿔 달았을 때의 것으로 받는다. drafts는 설계도마다의 짝이고, 적어 두지 않았거나 지금과 같으면 null이다. */
+function gauge(name: string, now: readonly [number, number], next: readonly [number, number], drafts: readonly (readonly [number, number] | null)[], woe: string): string {
+  const at = ([used, limit]: readonly [number, number]): number => Math.min((used / limit) * DIAL.brim, 1);
+  const over = next[0] > next[1];
+  const [used, limit] = next.map(tidy) as [number, number];
+  const by = (i: 0 | 1): number => tidy(tidy(next[i]) - tidy(now[i]));
+  const turned = Math.abs(at(next) - at(now)) > 0.002;
+  const hand = (share: number, cls: string): string => `<path class="${cls}" d="M${on(share, DIAL.r - 9)}L${on(share, 19)}"/>`;
+  const other = (pair: readonly [number, number] | null, i: number): string => {
+    if (!pair) return '';
+    const [x, y] = on(at(pair), DIAL.r - 27).split(' ');
+    return `<path class="draft" d="M${on(at(pair), DIAL.r - 7)}L${on(at(pair), DIAL.r - 19)}"/><text class="draft" x="${x}" y="${Number(y) + 4}">${i + 1}</text>`;
   };
-  const ring = (r: (i: number) => number): string => MAINS.map((_, i) => at(i, r(i)).map((v) => v.toFixed(1)).join()).join(' ');
-  const shape = (t: Tune): string => ring((i) => (60 * (t[MAINS[i]!] - low)) / (high - low));
-  const labels = MAINS.map((m, i) => {
-    const [x, y] = at(i, 85);
-    const by = Math.round(next[m] * 100) - Math.round(now[m] * 100);
-    return `<text x="${x.toFixed(1)}" y="${(y - 3).toFixed(1)}">${MAIN[m].name}</text><text class="n ${by > 0 ? 'up' : by < 0 ? 'down' : ''}" x="${x.toFixed(1)}" y="${(y + 12).toFixed(1)}">${whole(next[m])}</text>`;
-  }).join('');
-  const spokes = MAINS.map((_, i) => `M0 0L${at(i, 60).map((v) => v.toFixed(1)).join(' ')}`).join('');
-  return `<svg class="star" viewBox="-112 -100 224 194" role="img" aria-label="${MAINS.map((m) => `${MAIN[m].name} ${whole(next[m])}`).join(', ')}"><circle class="rim" r="67"/><path class="rim" d="${DIAL}"/><polygon class="web" points="${ring(() => 60)}"/><polygon class="web" points="${ring(() => 30)}"/><path class="web" d="${spokes}"/><polygon class="now" points="${shape(now)}"/>${next === now ? '' : `<polygon class="next" points="${shape(next)}"/>`}${labels}</svg>`;
+  return `<div class="gauge${over ? ' over' : ''}" role="meter" aria-label="${name}" aria-valuemin="0" aria-valuemax="${limit}" aria-valuenow="${Math.min(used, limit)}" aria-valuetext="한도 ${limit} 가운데 ${used}"><svg viewBox="${-DIAL.half} ${-DIAL.half} ${DIAL.half * 2} ${DIAL.half * 2}" aria-hidden="true"><path class="brim" d="${bow(DIAL.brim, 1, DIAL.r - 4)}"/>${drafts.map(other).join('')}${turned ? hand(at(now), 'was') : ''}${hand(at(next), 'hand')}<text y="9">${used}</text><text class="most" y="44">/ ${limit}</text></svg><p>${name}</p><p>${by(0) || by(1) ? `${change(by(0), by(0) < 0)}${by(1) ? ` 한도 ${change(by(1), by(1) > 0)}` : ''}` : ''}</p>${over ? `<p class="woe">${woe}</p>` : ''}</div>`;
+}
+
+/** 눌러도 되지 않는 것을 한 번 흔들거나, 방금 된 것을 한 번 비춘다. */
+function flash(e: Element | null | undefined, cls: 'no' | 'wrote'): void {
+  if (!e) return;
+  e.classList.remove(cls);
+  void (e as HTMLElement).offsetWidth;
+  e.classList.add(cls);
 }
 
 /** 황동 공방. 뜯어 온 부품을 골라 여명에 단다. */
 export class Bay {
   private readonly root = document.createElement('div');
   private readonly rack = document.createElement('section');
-  private readonly frame = document.createElement('aside');
+  private readonly board = document.createElement('aside');
   private readonly foot = document.createElement('footer');
-  private readonly tags = new Map<Slot, HTMLButtonElement>();
+  /** 보고 있는 줄에서 몸의 그 자리까지 잇는 선. */
+  private readonly lead = document.createElement('div');
+  /** 선을 이을 자리. */
+  private lit: Slot | null = null;
   private host: BayHost | null = null;
   private slot: Slot | null = null;
+  /** 상대를 보는 동안, 그 몸에서 보는 자리와 돌아왔을 때 초점을 둘 단추. */
+  private scout: { site: Slot | null; back: string | undefined } | null = null;
   /** 이 자리의 줄 순서(부품 번호). 바꿔 달아도 줄이 움직이지 않게, 들어올 때 한 번만 정한다. */
   private order: number[] = [];
+  /** 보고 있는 줄의 부품 번호. 초점이 다른 단추로 옮겨 가도 남는다. */
+  private seen = 0;
   /** 지금 입어 보는 부품. */
   private trying: Part | null = null;
+  /** 다른 차림이 적혀 있어, 덮어쓸지 한 번 더 묻고 있는 설계도. */
+  private asked: number | null = null;
+  /** 목록을 마지막으로 굴린 것이 휠인가. */
+  private wheeled = false;
+  /** 몸에서 커서가 가리키는 자리와, 단추를 누른 곳. 끌면 몸을 돌리는 것이라 열지 않는다. */
+  private pointed: Slot | null = null;
+  private pressed: readonly [number, number] | null = null;
 
   constructor(parent: HTMLElement) {
     this.root.className = 'bay';
@@ -103,222 +272,441 @@ export class Bay {
     this.root.setAttribute('aria-label', LORE.bay);
     this.root.hidden = true;
     this.rack.className = 'rack';
-    this.frame.className = 'frame';
+    this.board.className = 'board';
     this.foot.className = 'sortie';
-    for (const slot of SLOTS) {
-      const tag = document.createElement('button');
-      tag.type = 'button';
-      tag.className = 'tag';
-      tag.tabIndex = -1;
-      tag.addEventListener('click', () => this.show(slot));
-      this.tags.set(slot, tag);
-    }
-    this.root.append(...this.tags.values(), this.rack, this.frame, this.foot);
+    this.rack.addEventListener('wheel', () => { this.wheeled = true; }, { passive: true });
+    this.lead.className = 'lead';
+    this.lead.innerHTML = '<svg aria-hidden="true"><path/><path class="gem"/></svg>';
+    this.root.append(this.lead, this.rack, this.board, this.foot);
     parent.append(this.root);
     window.addEventListener('keydown', (e) => this.key(e));
-    // 여명을 돌려 보거나 성능을 읽으려고 빈 곳을 눌러도, 입어 보던 줄을 놓치지 않는다
+    // 여명을 돌려 보거나 성능을 읽으려고 빈 곳을 눌러도, 입어 보던 줄을 놓치지 않는다. 개조 단추도 그 줄에 딸린 것이다
     window.addEventListener('mousedown', (e) => {
-      if (this.host && !(e.target as Element).closest('button')) e.preventDefault();
+      const at = e.target as Element;
+      if (this.host && (!at.closest('button') || at.closest('.mods'))) e.preventDefault();
+      this.pressed = this.bare(e) ? [e.clientX, e.clientY] : null;
+    });
+    // 몸을 바로 가리켜도 고를 수 있다
+    window.addEventListener('mousemove', (e) => {
+      if (!this.host) return;
+      if (e.buttons === 0) this.point(this.bare(e) ? this.under(e) : null);
+      // 멀리 끌었으면 돌려 본 것이다. 누른 자리로 돌아와 떼도 누른 것으로 치지 않는다
+      else if (this.pressed && Math.hypot(e.clientX - this.pressed[0], e.clientY - this.pressed[1]) > PRESS) this.pressed = null;
+    });
+    window.addEventListener('mouseup', (e) => {
+      const { pressed } = this;
+      this.pressed = null;
+      if (!this.host || !pressed || e.button !== 0 || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > PRESS) return;
+      const slot = this.under(e);
+      if (slot && this.scout) this.peek(slot);
+      else if (slot && slot !== this.slot) this.show(slot);
     });
   }
 
   open(host: BayHost): void {
     this.host = host;
     this.root.hidden = false;
+    this.slot = null;
     this.show(null);
-    this.aim(0);
+    this.muster();
   }
 
   close(): void {
+    this.point(null);
+    this.mark(null);
     this.host = null;
     this.root.hidden = true;
   }
 
-  /** 자리 이름표를 여명 위에 맞춘다. 매 프레임 부른다. */
+  /** 몸의 한 자리에 선을 두르고, 그 줄에서 그리로 선을 잇는다. */
+  private mark(slot: Slot | null): void {
+    this.lit = slot;
+    this.host?.hint(slot);
+  }
+
+  /** 카메라가 움직인 다음에 부른다. 이은 선이 몸을 따라간다. */
   follow(): void {
-    const { host, root } = this;
-    if (!host) return;
-    const { clientWidth: w, clientHeight: h } = root;
-    for (const [slot, tag] of this.tags) {
-      const p = this.slot ? null : host.spot(slot);
-      tag.classList.toggle('on', p !== null);
-      if (p) tag.style.transform = `translate(${(p.x * w).toFixed(1)}px, ${(p.y * h).toFixed(1)}px)`;
+    const { lead, host, rack } = this;
+    const slot = this.scout ? this.scout.site : (this.slot ?? this.lit);
+    const row = slot && (this.slot || this.scout ? rack.querySelector('.here') : rack.querySelector(`.choice[data-slot="${slot}"]`));
+    const at = slot && row ? host?.spot(slot) : null;
+    lead.hidden = !at;
+    if (!at || !row) return;
+    const { innerWidth: w, innerHeight: h } = window;
+    const list = rack.querySelector('.parts')!.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const [x, y] = [at.x * w, at.y * h];
+    const from = Math.min(Math.max((box.top + box.bottom) / 2, list.top), list.bottom);
+    const edge = rack.getBoundingClientRect().right;
+    const unit = h / 900;
+    // 자에서 곧게 나와 한 번만 꺾는다. 끝의 보석에 닿기 전에 멈춘다
+    const bend = Math.max(edge + 22 * unit, Math.min(x - Math.abs(y - from), x - 40 * unit));
+    const [dx, dy] = [x - bend, y - from];
+    const short = 1 - (9 * unit) / Math.max(Math.hypot(dx, dy), 9 * unit);
+    const [line, gem] = lead.querySelectorAll('path');
+    line!.setAttribute('d', `M${edge} ${from}H${bend}L${bend + dx * short} ${from + dy * short}`);
+    const r = 7 * unit;
+    gem!.setAttribute('d', `M${x - r} ${y}L${x} ${y - r}L${x + r} ${y}L${x} ${y + r}Z`);
+  }
+
+  /** 판이 아닌 곳, 곧 몸이 보이는 곳인가. */
+  private bare(e: MouseEvent): boolean {
+    return !this.root.contains(e.target as Node);
+  }
+
+  /** 커서 밑의 자리. 온몸을 볼 때만 찾는다. */
+  private under(e: MouseEvent): Slot | null {
+    const { host } = this;
+    if (!host || (this.scout ? this.scout.site : this.slot)) return null;
+    const { innerWidth: w, innerHeight: h } = window;
+    let best: Slot | null = null;
+    let least = h * 0.09;
+    for (const slot of SLOTS) {
+      const p = host.spot(slot);
+      const away = p ? Math.hypot(p.x * w - e.clientX, p.y * h - e.clientY) : Infinity;
+      if (away < least) [best, least] = [slot, away];
     }
+    return best;
+  }
+
+  /** 가리키는 자리를 몸과 목록에서 함께 밝힌다. */
+  private point(slot: Slot | null): void {
+    // 끌어 돌리다 판의 줄을 지나면 밝힌 자리만 바뀌어 있다
+    if (slot === this.pointed && (!slot || slot === this.lit)) return;
+    this.pointed = slot;
+    document.body.style.cursor = slot ? 'pointer' : '';
+    this.mark(slot ?? (this.scout ? this.scout.site : this.slot));
+    for (const row of this.rack.querySelectorAll<HTMLElement>('.choice[data-slot]')) row.classList.toggle('near', row.dataset.slot === slot);
   }
 
   private key(e: KeyboardEvent): void {
     const { host } = this;
     if (!host || e.ctrlKey || e.altKey || e.metaKey) return;
+    this.wheeled = false;
+    const digit = /^Digit([1-9])$/.exec(e.code);
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') this.step(e.code === 'ArrowDown' ? 1 : -1);
     else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') this.turn(e.code === 'ArrowRight' ? 1 : -1);
     else if (e.code === 'KeyQ' || e.code === 'KeyE') this.aim(e.code === 'KeyE' ? 1 : -1);
     else if (e.code === 'KeyF') this.swap();
     else if (e.code === 'KeyT') this.plan();
+    // 누르고 있어서 되풀이해 온 것은 아래의 일을 다시 하지 않는다
+    else if (e.repeat) return;
     else if (e.code === 'Escape') this.back();
+    else if (e.code === 'KeyG') this.alter();
+    else if (e.code === 'KeyV') host.drill();
+    else if (e.code === 'KeyX') this.spy();
+    else if (digit) this.sheets(Number(digit[1]) - 1, e.shiftKey);
     else return;
     e.preventDefault();
   }
 
   private back(): void {
-    if (this.slot) this.show(null);
+    if (this.scout) this.spy();
+    else if (this.slot) this.show(null);
     else this.host?.leave();
   }
 
-  /** 줄 사이를 오간다. */
+  /** 줄 사이를 오간다. 초점이 다른 곳에 있으면 보고 있던 줄에서 이어 간다. */
   private step(by: number): void {
     const rows = [...this.rack.querySelectorAll<HTMLElement>('.part')];
     if (rows.length === 0) return;
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    rows[at < 0 ? 0 : (at + by + rows.length) % rows.length]!.focus();
+    const at = [document.activeElement, this.rack.querySelector('.here')].map((e) => rows.findIndex((r) => r.parentElement!.contains(e))).find((i) => i >= 0);
+    const next = at === undefined ? 0 : (at + by + rows.length) % rows.length;
+    rows[next]!.focus();
+    if (this.scout) this.peek(SLOTS[next]!);
   }
 
-  /** 온몸과 다섯 자리를 차례로 돈다. */
+  /** 온몸과 일곱 자리를 차례로 돈다. */
   private turn(by: number): void {
     const round = [null, ...SLOTS];
-    this.show(round[(round.indexOf(this.slot) + by + round.length) % round.length]!);
+    const next = round[(round.indexOf(this.scout ? this.scout.site : this.slot) + by + round.length) % round.length]!;
+    if (!this.scout) return this.show(next);
+    this.peek(next);
+    if (next) this.focus(`site-${next}`);
   }
 
-  /** 만날 수 있는 다음 상대로 바꾼다. */
-  private swap(): void {
+  /** 만날 수 있는 다른 상대로 바꾼다. */
+  private swap(by = 1): void {
     const { host } = this;
     if (!host) return;
     const stock = host.stock();
     const list = met(stock);
-    this.pit(list[(list.indexOf(stock.rival) + 1) % list.length]!);
-  }
-
-  private pit(rival: FoeKind): void {
-    const { host } = this;
-    if (!host) return;
-    const { rival: now, worn } = host.stock();
-    if (rival !== now) {
-      host.aim({ rival });
-      // 빈 자리에 적힌 '누구를 쓰러뜨리면 나오는지'도 따라 바뀐다
-      if (this.slot) this.list(this.slot, (this.trying ?? worn[this.slot]).id);
-    }
+    const rival = list[(list.indexOf(stock.rival) + by + list.length) % list.length]!;
+    if (rival !== stock.rival) host.aim({ rival });
     this.aim(0);
   }
 
   /** 임무와 결투를 바꾼다. */
-  private plan(sortie?: Sortie): void {
+  private plan(): void {
     const { host } = this;
     if (!host) return;
     const now = host.stock().sortie;
-    host.aim({ sortie: sortie ?? SORTIES[(SORTIES.indexOf(now) + 1) % SORTIES.length]! });
+    host.aim({ sortie: SORTIES[(SORTIES.indexOf(now) + 1) % SORTIES.length]! });
     this.aim(0);
   }
 
+  /** 위험 단계를 by만큼 바꾸고, 상대와 출격에 딸린 글을 모두 새로 적는다. */
   private aim(by: number): void {
     const { host } = this;
     if (!host) return;
-    const stock = host.stock();
-    const { danger, reached, rival, sortie } = stock;
+    const { danger, reached } = host.stock();
     const next = Math.min(Math.max(danger + by, 1), reached);
     if (next !== danger) host.aim({ danger: next });
-    const t = threat(next);
-    const gate = host.gate();
-    const open = met(stock);
-    const foes = FOES.map((f) => {
-      const { name, what, meet, lines } = ENEMY[f];
-      const line = LINES.reduce((a, b) => (lines[b] > lines[a] ? b : a));
-      const known = open.includes(f);
-      return `<button type="button" class="rival" data-foe="${f}" aria-pressed="${f === rival}"${known ? '' : ' disabled'}><b>${known ? name : '???'}</b>${(known ? [what, `${LINE[line].name} 부품이 많음`] : ['아직 만나지 못함', `위험 ${meet - 1}을 이기면 나타남`]).map((t) => `<small>${t}</small>`).join('')}</button>`;
-    }).join('');
-    const plans = SORTIES.map((s) => `<button type="button" class="plan" data-plan="${s}" aria-pressed="${s === sortie}"><b>${LORE.sorties[s].name}</b><small>${LORE.sorties[s].what}</small></button>`).join('');
-    this.foot.innerHTML = `<div class="match"><div class="plans" role="group" aria-label="출격하는 방식">${plans}</div><kbd>T</kbd><div class="rivals" role="group" aria-label="상대">${foes}${open.length > 1 ? '<kbd>F</kbd>' : ''}</div><div class="danger"><button type="button" class="less" aria-label="위험 단계 낮추기"${next <= 1 ? ' disabled' : ''}><kbd>Q</kbd>‹</button><p><b>위험 ${next}</b><span>내구 ${whole(t.hull)}% · 공격 ${whole(t.damage)}%</span></p><button type="button" class="more" aria-label="위험 단계 높이기"${next >= reached ? ' disabled' : ''}>›<kbd>E</kbd></button></div></div><div class="depart">${gate ? '<button type="button" class="anew">처음부터</button>' : ''}<button type="button" class="go">${gate ? `<small>${gate}번째 문에서</small>` : ''}출격 <kbd>R</kbd></button></div>`;
-    const on = (at: string, run: () => void): void => this.foot.querySelector(at)!.addEventListener('click', run);
-    for (const f of FOES) on(`[data-foe="${f}"]`, () => this.pit(f));
-    for (const s of SORTIES) on(`[data-plan="${s}"]`, () => this.plan(s));
-    on('.less', () => this.aim(-1));
-    on('.more', () => this.aim(1));
-    on('.go', () => this.host?.sortie(gate));
-    if (gate) on('.anew', () => this.host?.sortie(0));
+    this.muster();
+    this.draw();
   }
 
+  /** 아래의 출격하는 곳. */
+  private muster(): void {
+    const host = this.host!;
+    const { danger, reached, rival, sortie } = host.stock();
+    const t = threat(danger);
+    const gate = host.gate();
+    const others = met(host.stock()).length > 1;
+    const next = FOES.find((f) => ENEMY[f].meet > reached);
+    const spin = (id: string, name: string, value: string, what: string, keys: string, down: boolean, up: boolean): string =>
+      `<div class="spin" role="group" aria-label="${name}"><span>${name}</span><button type="button" class="less" data-do="${id}-less" aria-label="${name} 앞으로" aria-disabled="${!down}"></button><p><b>${value}</b><small>${what}</small></p><button type="button" class="more" data-do="${id}-more" aria-label="${name} 뒤로" aria-disabled="${!up}"></button>${keys}</div>`;
+    this.paint(this.foot, `${spin('plan', '임무', LORE.sorties[sortie].name, LORE.sorties[sortie].what, '<kbd>T</kbd>', true, true)}${spin('foe', '상대', ENEMY[rival].name, others || !next ? ENEMY[rival].what : `${object(`위험 ${ENEMY[next].meet - 1}`)} 이기면 다음 상대`, others ? '<kbd>F</kbd>' : '', others, others)}${spin('risk', '위험', `${danger}`, `AP ${whole(t.hull)}% 공격 ${whole(t.damage)}%`, '<kbd>Q</kbd><kbd>E</kbd>', danger > 1, danger < reached)}<button type="button" class="side" data-do="spy" aria-pressed="${this.scout !== null}">상대 보기<kbd>X</kbd></button><button type="button" class="side" data-do="drill">시운전<kbd>V</kbd></button>${gate ? '<button type="button" class="side" data-do="anew">처음부터</button>' : ''}<button type="button" class="go" data-do="go">${gate ? `${gate}번째 문에서 출격` : '출격'}<kbd>R</kbd></button>`, {
+      'plan-less': () => this.plan(),
+      'plan-more': () => this.plan(),
+      'foe-less': () => this.swap(-1),
+      'foe-more': () => this.swap(),
+      'risk-less': () => this.aim(-1),
+      'risk-more': () => this.aim(1),
+      spy: () => this.spy(),
+      go: () => host.sortie(gate),
+      anew: () => host.sortie(0),
+      drill: () => host.drill(),
+    });
+  }
+
+  /** 글을 새로 그리고 단추마다 할 일을 잇는다. 초점이 있던 단추는 새로 그려도 초점을 지킨다. */
+  private paint(at: HTMLElement, html: string, acts: Readonly<Record<string, () => void>>): void {
+    const { activeElement } = document;
+    const held = at.contains(activeElement) ? (activeElement as HTMLElement).dataset.do : undefined;
+    at.innerHTML = html;
+    hang(at, this.host!.portray);
+    for (const button of at.querySelectorAll<HTMLElement>('[data-do]')) {
+      const act = acts[button.dataset.do!]!;
+      // 왼쪽은 누르면 줄이 새로 깔린다. 잇달아 누른 것이 같은 자리에 온 다른 단추에 떨어지지 않게 처음 것만 받는다
+      button.addEventListener('click', (e) => { if (at !== this.rack || e.detail < 2) act(); });
+    }
+    if (held) this.focus(held);
+  }
+
+  private focus(key: string): void {
+    this.root.querySelector<HTMLElement>(`[data-do="${key}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** 여명의 한 자리를 연다. null이면 온몸이다. */
   private show(slot: Slot | null): void {
     const { host } = this;
     if (!host) return;
     const from = this.slot;
+    this.scout = null;
+    this.asked = null;
     this.slot = slot;
     this.try(null);
     host.look(slot);
-    if (!slot) return this.overview(from);
-    const stock = host.stock();
-    this.order = choices(stock, slot).map((p) => p.id);
-    this.list(slot, stock.worn[slot].id);
+    if (slot) {
+      const stock = host.stock();
+      this.order = choices(stock, slot).map((p) => p.id);
+      this.seen = stock.worn[slot].id;
+    }
+    this.draw();
+    if (slot) {
+      this.focus(`row-${this.seen}`);
+      this.reveal();
+    } else if (from) this.focus(`slot-${from}`);
   }
 
-  /** 온몸. 자리마다 지금 단 부품을 보여 준다. from은 방금 보고 나온 자리다. */
-  private overview(from: Slot | null): void {
-    const stock = this.host!.stock();
-    this.rack.innerHTML = `<header><button type="button" class="leave"><kbd>Esc</kbd>돌아가기</button><h2>${LORE.bay}</h2></header>`;
-    this.rack.querySelector('.leave')!.addEventListener('click', () => this.back());
-    const list = document.createElement('div');
-    list.className = 'parts';
-    for (const slot of SLOTS) {
-      const p = stock.worn[slot];
+  /** 보고 있는 줄이 접힌 데 있으면 보이게 굴린다. */
+  private reveal(): void {
+    this.rack.querySelector('.here')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** 왼쪽을 지금 보는 것에 맞춰 그린다. */
+  private draw(): void {
+    this.root.dataset.view = this.scout ? 'foe' : this.slot ? 'slot' : 'whole';
+    const quarry = quarries(this.host!.stock(), this.host!.rig());
+    if (this.scout) this.foe(quarry);
+    else if (this.slot) this.list(this.slot, quarry);
+    else this.overview(quarry);
+  }
+
+  /** 온몸. 자리마다 지금 단 부품과, 상대가 오늘 그 자리에 입은 것을 나란히 보여 준다. */
+  private overview(quarry: readonly Quarry[]): void {
+    const { host } = this;
+    const stock = host!.stock();
+    const { worn, rival, plans } = stock;
+    const sear = seared(worn);
+    const rows = SLOTS.map((slot, i) => {
+      const p = worn[slot];
+      const q = quarry[i]!;
       const spare = shelved(stock, slot);
       const rises = spare.some((s) => worth(s) > worth(p));
-      const row = this.row(`<i>${SLOT[slot].name}</i>${title(p)}<span class="n">${whole(power(p))}</span><small>${rises ? '<em class="up">더 좋은 부품이 있음</em>' : spare.length ? `창고에 ${spare.length}개` : ''}</small>`, () => this.show(slot));
-      list.append(row);
-      if (slot === from) row.focus({ preventScroll: true });
-      const tag = this.tags.get(slot)!;
-      tag.innerHTML = `<i></i><span>${SLOT[slot].name}</span>`;
-      tag.className = `tag g-${p.grade}${rises ? ' rises' : ''}`;
+      const notes = `${sear.has(slot) ? '<em class="down">쓰면 바램</em>' : ''}${rises ? '<em class="up">더 좋은 것 있음</em>' : ''}`;
+      const better = !q.secret && !q.patched && worth(q.part) > worth(worn[q.part.slot]);
+      return `<div class="choice" data-slot="${slot}"><button type="button" class="part" data-do="slot-${slot}">${frame(p)}<i>${SLOT[slot].name}${notes}</i>${label(p)}<span class="n">${whole(power(p))}</span></button><button type="button" class="theirs${q.secret ? ' secret' : ''}${q.patched ? ' patched' : ''}" data-do="site-${slot}" tabindex="-1" aria-label="${ENEMY[rival].name}의 ${SLOT[slot].name} 보기">${frame(q.part)}<span class="${better ? 'up' : ''}">${q.patched ? '메운 것' : q.secret ? '처음 보는 유물' : GRADE[q.part.grade].name}</span></button></div>`;
+    });
+    const cells = plans.map((plan, i) => {
+      const state = plan && sheet(stock, plan);
+      return `<div class="sheet${!state ? ' void' : `${state.same ? ' same' : ''}${state.gone.length ? ' gone' : ''}`}"><button type="button" data-do="dress-${i}"${plan ? '' : ' disabled'}><kbd>${i + 1}</kbd><b>${!state ? '빈 설계도' : state.same ? '지금 차림' : '갈아입기'}</b><small>${plan ? gist(stock, plan, state!.gone) : `Shift+${i + 1}로 적기`}</small></button><button type="button" class="pen${this.asked === i ? ' ask' : ''}" data-do="draft-${i}" aria-label="지금 차림을 설계도 ${i + 1}에 ${this.asked === i ? '덮어쓰기' : '적기'}" title="Shift+${i + 1}">${this.asked === i ? '덮어쓰기' : '적기'}</button></div>`;
+    });
+    this.paint(this.rack, `<header><h2 class="sign"><span class="cast">${LORE.bay}</span></h2><button type="button" class="leave" data-do="leave">돌아가기<kbd>Esc</kbd></button></header><div class="sheets" role="group" aria-label="설계도">${cells.join('')}</div><p class="heads"><span>${LORE.hero}</span><span>${ENEMY[rival].name}의 오늘 차림</span></p><div class="parts">${rows.join('')}</div>`, {
+      leave: () => this.back(),
+      ...Object.fromEntries(SLOTS.flatMap((s) => [[`slot-${s}`, () => this.show(s)], [`site-${s}`, () => this.spy(s)]])),
+      ...Object.fromEntries(plans.flatMap((_, i) => [[`dress-${i}`, () => this.sheets(i, false)], [`draft-${i}`, () => this.sheets(i, true)]])),
+    });
+    for (const row of this.rack.querySelectorAll<HTMLElement>('.choice')) {
+      const slot = row.dataset.slot as Slot;
+      row.addEventListener('pointerenter', () => this.mark(slot));
+      row.addEventListener('pointerleave', () => this.mark(null));
+      row.querySelector('.part')!.addEventListener('focus', () => this.mark(slot));
     }
-    this.rack.append(list);
-    if (stock.shelf.length === 0 && SLOTS.every((s) => stock.worn[s].id === 0)) this.rack.insertAdjacentHTML('beforeend', '<p class="empty">아직 뜯어 온 부품이 없습니다. 적의 장갑판을 부수면 떨어지고, 지더라도 떨어진 것은 가져옵니다. 모아치기로 뜯으면 좋은 것이 더 자주 나옵니다.</p>');
+    this.measure();
   }
 
-  /** 한 자리에 달 수 있는 것을 늘어놓고, 번호가 focus인 줄에 초점을 둔다. */
-  private list(slot: Slot, focus: number): void {
+  /** 한 자리에 달 수 있는 것을 늘어놓는다. */
+  private list(slot: Slot, quarry: readonly Quarry[]): void {
     const stock = this.host!.stock();
-    const worn = stock.worn[slot];
+    const { worn, rival } = stock;
+    const on = worn[slot];
     const { main } = SLOT[slot];
-    const scrolled = this.rack.querySelector('.parts')?.scrollTop ?? 0;
-    this.rack.innerHTML = `<header><button type="button" class="leave"><kbd>Esc</kbd>온몸 보기</button><h2>${SLOT[slot].name}</h2><p>${MAIN[main].name} · ${MAIN[main].what}</p></header>`;
-    this.rack.querySelector('.leave')!.addEventListener('click', () => this.back());
-    const list = document.createElement('div');
-    list.className = 'parts';
     const parts = choices(stock, slot).sort((a, b) => this.order.indexOf(a.id) - this.order.indexOf(b.id));
-    let here: HTMLElement | null = null;
-    for (const p of parts) {
-      const on = p === worn;
-      const notes = p.bonuses.map((b) => `${BONUS[b.stat].name} ${signed(b.value)}%`);
-      const kind = p.level === 0 ? '처음부터 단 부품' : `${LINE[p.line].name} ${GRADE[p.grade].name} · 위험 ${p.level}`;
-      const row = this.row(`${title(p)}<span class="n">${whole(power(p))}${on ? '' : delta(power(worn), power(p))}</span><small>${on ? '<strong>장착 중</strong> · ' : ''}${kind}</small><small class="gear">${habit(slot, p.line)}</small>${p.grade === 'proto' ? `<small class="g-proto">${TRAIT[SLOT[slot].trait].name}: ${TRAIT[SLOT[slot].trait].what}</small>` : ''}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`, () => this.put(p));
-      row.classList.toggle('on', on);
-      row.setAttribute('aria-current', String(on));
-      row.addEventListener('focus', () => this.try(p));
+    const rows = parts.map((p) => {
+      const mine = p.id === on.id;
+      const mods = MODS.map((m) => `<button type="button" data-do="mod-${p.id}-${m}" aria-pressed="${p.mod === m}" title="${MOD[m].what}">${MOD[m].name}</button>`).join('');
+      // 보고 있는 줄의 개조 단추는 처음부터 보여야, 그것에 있던 초점이 돌아올 수 있다
+      return `<div class="choice${mine ? ' on' : ''}${p.id === this.seen ? ' here' : ''}" data-id="${p.id}"><button type="button" class="part" data-do="row-${p.id}" aria-current="${mine}">${frame(p)}${label(p, mine)}<small>${arm(p)}${p.id === 0 ? '기본 부품' : kind(p)}</small>${extras(p)}<span class="n">${whole(power(p))}${mine ? '' : delta(power(on), power(p))}</span></button>${p.id === 0 ? '' : `<div class="mods" role="group" aria-label="개조">${mods}</div>`}</div>`;
+    });
+    // 다른 자리에 꽂혀 있거나 거상이 진 것도 이 자리의 부품이면 함께 알린다
+    const prey = quarry.filter((q) => q.site === slot || (q.part.slot === slot && !q.secret)).map((q) => {
+      const text = `${frame(q.part)}<i>${q.site === 'cargo' ? '' : `${ENEMY[rival].name}의 `}${place(q)}</i>${veiled(q)}<small>${[remark(q), stance(q)].filter(Boolean).join(', ')}</small>`;
+      return q.site === 'cargo' ? `<p class="prey${q.secret ? ' secret' : ''}">${text}</p>` : `<button type="button" class="prey${q.secret ? ' secret' : ''}${q.patched ? ' patched' : ''}" data-do="site-${q.site}">${text}</button>`;
+    });
+    const scrolled = this.rack.querySelector('.parts')?.scrollTop ?? 0;
+    this.paint(this.rack, `<header><h2>${SLOT[slot].name}</h2><button type="button" class="leave" data-do="leave">온몸 보기<kbd>Esc</kbd></button><p>${MAIN[main].name}: ${MAIN[main].what}</p></header><div class="parts">${rows.join('')}</div><div class="below">${shelved(stock, slot).length ? `${CRAFT}<p class="hint">커서를 올리면 입어 보고, 누르면 답니다. 개조는<kbd>G</kbd></p>` : `<p class="empty">창고에 이 자리의 부품이 없습니다. ${lesson(slot)}</p>`}${prey.join('')}</div>`, {
+      leave: () => this.back(),
+      ...Object.fromEntries(parts.flatMap((p) => [[`row-${p.id}`, () => this.put(p)], ...MODS.map((m) => [`mod-${p.id}-${m}`, () => this.alter(m)] as const)])),
+      ...Object.fromEntries(SLOTS.map((s) => [`site-${s}`, () => this.spy(s)])),
+    });
+    this.rack.querySelector('.parts')!.scrollTop = scrolled;
+    for (const row of this.rack.querySelectorAll<HTMLElement>('.choice')) {
+      const button = row.querySelector<HTMLElement>('.part')!;
+      button.addEventListener('focus', () => this.view(Number(row.dataset.id)));
       // 보고 있는 줄은 언제나 하나다. 올린 것과 Enter로 달리는 것이 다르지 않게, 마우스도 초점을 옮긴다.
-      // 방향키로 넘기다 목록이 굴러 커서 밑에 들어온 줄은 건드리지 않는다
-      row.addEventListener('pointermove', (e) => {
-        if ((e.movementX || e.movementY) && document.activeElement !== row) row.focus({ preventScroll: true });
-      });
-      list.append(row);
-      if (p.id === focus) here = row;
+      // 휠로 굴려 커서 밑에 온 줄도 보지만, 방향키로 넘기다 들어온 줄은 건드리지 않는다
+      const point = (e: PointerEvent): void => {
+        // 몸을 끌어 돌리다가 판 위를 지나는 것은 고르는 것이 아니다
+        if (e.buttons === 0 && (e.movementX || e.movementY || this.wheeled) && !row.contains(document.activeElement)) button.focus({ preventScroll: true });
+      };
+      row.addEventListener('pointermove', point);
+      row.addEventListener('pointerenter', point);
     }
-    this.rack.append(list);
-    this.rack.insertAdjacentHTML('beforeend', shelved(stock, slot).length ? '<p class="hint">올리면 입어 보고, 누르면 답니다 <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd></p>' : `<p class="empty">창고에 이 자리의 부품이 없습니다. ${source(slot, ENEMY[stock.rival].name)}</p>`);
-    list.scrollTop = scrolled;
-    here!.focus();
+    this.view(this.seen);
   }
 
-  private row(html: string, onClick: () => void): HTMLButtonElement {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'part';
-    row.innerHTML = html;
-    row.addEventListener('click', onClick);
-    return row;
+  /** 상대의 몸. 자리마다 오늘 입은 것과, 가르려면 서야 하는 쪽을 보여 준다. */
+  private foe(quarry: readonly Quarry[]): void {
+    const { worn, rival } = this.host!.stock();
+    const rows = quarry.map((q) => {
+      const { site, part, secret, patched } = q;
+      const about = secret ? `<small>온전한 것을 뜯어야 무엇인지 안다</small>` : `${worth(part) > worth(worn[part.slot]) && !patched ? '<small><em class="up">지금 것보다 좋음</em></small>' : ''}${deeds(part)}${extras(part)}`;
+      const look = `${secret ? ' secret' : ''}${patched ? ' patched' : ''}`;
+      const text = `${frame(part)}<i>${[place(q), remark(q)].filter(Boolean).join(', ')}</i><span class="name">${veiled(q)}</span><span class="stance">${stance(q)}</span>`;
+      if (site === 'cargo') return `<p class="cargo${look}">${text}</p>`;
+      return `<div class="choice${look}" data-site="${site}"><button type="button" class="part" data-do="site-${site}">${text}<span class="about">${about}${BEHIND[site] ? `<small>${BEHIND[site]} 열린다</small>` : ''}</span></button></div>`;
+    });
+    this.paint(this.rack, `<header><h2>${ENEMY[rival].name}</h2><button type="button" class="leave" data-do="leave">${LORE.hero} 보기<kbd>Esc</kbd></button><p>${ENEMY[rival].what}</p></header><div class="parts">${rows.join('')}</div><p class="hint">${GLOW} ${CUT}</p>`, {
+      leave: () => this.back(),
+      ...Object.fromEntries(SLOTS.map((s) => [`site-${s}`, () => this.peek(this.scout?.site === s ? null : s)])),
+    });
+    this.peek(this.scout!.site);
+  }
+
+  /** 상대를 보러 가거나 여명에게 돌아온다. */
+  private spy(site: Slot | null = this.slot): void {
+    const { host, scout } = this;
+    if (!host) return;
+    const { activeElement } = document;
+    if (scout) {
+      this.scout = null;
+      host.look(this.slot);
+    } else this.scout = { site, back: this.rack.contains(activeElement) ? (activeElement as HTMLElement).dataset.do : undefined };
+    this.muster();
+    this.draw();
+    const at = scout ? scout.back : this.scout?.back && this.scout.site && `site-${this.scout.site}`;
+    if (at) this.focus(at);
+    this.reveal();
+  }
+
+  /** 상대의 몸에서 이 자리를 본다. null이면 온몸이다. */
+  private peek(site: Slot | null): void {
+    const { host, scout } = this;
+    if (!host || !scout) return;
+    scout.site = site;
+    host.look(site, true);
+    this.lit = site;
+    for (const row of this.rack.querySelectorAll<HTMLElement>('.choice')) row.classList.toggle('here', row.dataset.site === site);
+    this.reveal();
   }
 
   private put(p: Part): void {
     const { host } = this;
     if (!host || host.stock().worn[p.slot].id === p.id) return;
     this.trying = null;
+    this.seen = p.id;
     host.equip(p);
-    this.list(p.slot, p.id);
+    this.draw();
+  }
+
+  /** 보고 있는 부품을 뜯어고친다. mod를 고르지 않으면 경량, 절전, 강화, 원래대로를 차례로 돈다. */
+  private alter(mod?: Mod): void {
+    const { host, slot, seen } = this;
+    if (!host || !slot || this.scout) return;
+    const part = choices(host.stock(), slot).find((p) => p.id === seen)!;
+    if (seen === 0) return this.refuse(this.rack.querySelector('.here'));
+    // 마지막 개조를 다시 고르면 원래대로 돌아간다
+    host.refit(part, mod ?? MODS[part.mod ? MODS.indexOf(part.mod) + 1 : 0] ?? part.mod!);
+    // 고치면 여명이 단 것으로 돌아가 있으므로, 입어 보던 것을 다시 입힌다
+    this.trying = null;
+    this.draw();
+  }
+
+  /** at번째 설계도로 갈아입거나, 지금 차림을 거기에 적는다. 다른 차림이 적혀 있으면 한 번 더 눌러야 덮어쓴다. 온몸을 볼 때만 한다. */
+  private sheets(at: number, write: boolean): void {
+    const { host } = this;
+    if (!host || this.slot || this.scout) return;
+    const stock = host.stock();
+    const plan = stock.plans[at];
+    const cell = (): Element | undefined => this.rack.querySelectorAll('.sheet')[at];
+    if (plan === undefined) return;
+    if (!write && !plan) return this.refuse(cell());
+    const ask = write && plan !== null && !sheet(stock, plan).same && this.asked !== at;
+    this.asked = ask ? at : null;
+    if (!ask) {
+      if (write) host.draft(at);
+      else host.dress(at);
+    }
+    this.draw();
+    if (!ask) flash(cell(), 'wrote');
+  }
+
+  /** 할 수 없는 일이라고 알린다. */
+  private refuse(at: Element | null | undefined): void {
+    this.host?.deny();
+    flash(at, 'no');
+  }
+
+  /** 이 번호의 줄을 본다. 달지 않은 것이면 입어 본다. */
+  private view(id: number): void {
+    const { host, slot } = this;
+    if (!host || !slot) return;
+    this.seen = id;
+    for (const row of this.rack.querySelectorAll<HTMLElement>('.choice')) row.classList.toggle('here', Number(row.dataset.id) === id);
+    this.try(choices(host.stock(), slot).find((p) => p.id === id)!);
+    this.measure();
   }
 
   /** 부품을 입어 본다. null이면 단 것으로 돌아온다. */
@@ -329,24 +717,29 @@ export class Bay {
     const next = p && worn[p.slot].id !== p.id ? p : null;
     if (next?.id !== this.trying?.id) host.wear(next ? { ...worn, [next.slot]: next } : worn);
     this.trying = next;
-    this.measure();
   }
 
-  /** 오른쪽의 성능. 입어 보는 동안에는 달라지는 만큼을 함께 보여 준다. */
+  /** 오른쪽의 성능. 온몸을 볼 때는 지금 차림을 모두 적고, 자리를 볼 때는 보고 있는 부품과 그것이 바꾸는 것만 적는다. */
   private measure(): void {
-    const { worn } = this.host!.stock();
-    const wear: Outfit = this.trying ? { ...worn, [this.trying.slot]: this.trying } : worn;
+    const { slot, trying } = this;
+    const stock = this.host!.stock();
+    const { worn, shelf } = stock;
+    const wear: Outfit = trying ? { ...worn, [trying.slot]: trying } : worn;
     const now = tune(worn);
-    const next = this.trying ? tune(wear) : now;
-    const rest = REST.filter((s) => Math.round(next[s] * 100) !== 100 || Math.round(now[s] * 100) !== 100)
-      .map((s) => `<li>${BONUS[s].name}<span>${whole(next[s])}%${delta(now[s], next[s], better(s, next[s] - now[s]))}</span></li>`);
-    const traits = [...new Set([...now.traits, ...next.traits])].map((t) => {
-      const mark = !now.traits.has(t) ? 'gain' : !next.traits.has(t) ? 'lose' : '';
-      return `<li class="${mark}"><b>${TRAIT[t].name}</b>${TRAIT[t].what}</li>`;
-    });
-    const sets = LINES.map((l) => [l, count(wear, l)] as const).filter(([, n]) => n > 0 && n < 3)
-      .map(([l, n]) => `<li class="dim"><b>${LINE[l].name} ${n}/3</b>셋을 맞추면 ${TRAIT[LINE[l].set].name}: ${TRAIT[LINE[l].set].what}</li>`);
-    const about = this.trying ?? (this.slot && worn[this.slot].level > 0 ? worn[this.slot] : null);
-    this.frame.innerHTML = `${star(now, next)}${rest.length ? `<ul class="rest">${rest.join('')}</ul>` : ''}${traits.length + sets.length ? `<ul class="traits">${traits.join('')}${sets.join('')}</ul>` : ''}${about ? `<p class="from">${origin(about)}</p>` : ''}`;
+    const next = trying ? tune(wear) : now;
+    const [a, b] = [now.body, next.body];
+    const about = trying ?? (slot && worn[slot]);
+    const own = about?.grade === 'proto' ? SLOT[about.slot].trait : null;
+    const traits = [...new Set([...now.traits, ...next.traits])].filter((t) => t !== own && (!slot || now.traits.has(t) !== next.traits.has(t)))
+      .map((t) => `<li><b>${TRAIT[t].name}${!slot ? '' : next.traits.has(t) ? '<em class="up">얻음</em>' : '<em class="down">잃음</em>'}</b>${TRAIT[t].what}</li>`);
+    const sets = LINES.filter((l) => count(wear, l) === 2 && (!slot || count(worn, l) < 2)).map((l) => `<li class="dim"><b>${LINE[l].name} 2/3</b>하나 더 달면 ${TRAIT[LINE[l].set].name}: ${TRAIT[LINE[l].set].what}</li>`);
+    // 온몸의 줄에는 바래는 유물마다 표시가 있으므로 뜻만 적는다. 자리를 볼 때는, 팔이 막아 주는 것이 바뀌어 새로 바래는 다른 자리를 알린다
+    const burnt = (t: Tune): string => SLOTS.filter((s) => s !== slot && t.sear.has(s)).map((s) => SLOT[s].name).join(', ');
+    const pale = !slot ? (now.sear.size ? '유물을 쓸 때마다 AP가 바랜다. 상대를 무너뜨리면 돌아온다' : '') : burnt(next) && burnt(now) !== burnt(next) ? `<b>${burnt(next)} 유물</b>쓰면 AP가 바랜다` : '';
+    const notes = `${pale ? `<p class="burnt">${pale}</p>` : ''}${traits.length + sets.length ? `<ul class="traits">${traits.join('')}${sets.join('')}</ul>` : ''}`;
+    // 적어 둔 다른 차림의 바늘. 온몸을 볼 때 한 계기 위에서 견준다
+    const drafts = stock.plans.map((plan) => (slot || !plan || sheet(stock, plan).same ? null : tune(dress(stock, plan).worn).body));
+    const bare = !slot && shelf.length === 0 && SLOTS.every((s) => worn[s].id === 0);
+    this.board.innerHTML = `${about ? `<div class="fact"><p>${title(about)}<small>${trying ? '입어 보는 중' : '장착 중'}</small></p>${deeds(about)}${toll(about, worn)}</div>` : ''}${slot ? notes : ''}${spec(now, next)}<div class="gauges">${gauge('무게', [a.load, a.limit], [b.load, b.limit], drafts.map((d) => d && [d.load, d.limit]), '느려지고, 내려앉을 때 굳는다')}${gauge('전력', [a.use, a.supply], [b.use, b.supply], drafts.map((d) => d && [d.use, d.supply]), '무기와 추진 에너지가 늦게 찬다')}</div>${feels([...LOAD, ...POWER, ...EXTRA], now, next)}${slot ? '' : notes}${about && about.level > 0 ? `<p class="from">위험 ${about.level}의 부품. ${origin(about)}</p>` : bare ? `<p class="empty">아직 뜯어 온 부품이 없습니다. ${GLOW} ${CUT}</p>` : ''}`;
   }
 }

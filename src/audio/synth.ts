@@ -1,7 +1,7 @@
 import { BEDS, type BedId, type BedTake, type Lever } from './beds';
 import { takeOf, type Cue, type CueId, type Picks } from './catalog';
 import { SHOTS, type Shot, type ShotId, type Take } from './cues';
-import { Desk, Voice } from './desk';
+import { Desk, Voice, type Spot } from './desk';
 import type { Materials } from './materials';
 import { loadTapes } from './tapes';
 import { rng } from '../core/math';
@@ -15,14 +15,15 @@ interface Running {
 const tapesOf = (take: Take | BedTake): readonly string[] => ('tapes' in take && take.tapes) || [];
 
 /** 소리 하나를 악보에 얹는다. 게임과 파형 그리기, 크기 재기가 모두 이것을 쓴다. */
-export function perform(desk: Desk, cue: Cue, take: Take | BedTake, at: number, power?: number): Voice {
-  const voice = new Voice(desk, at, take.trim);
+export function perform(desk: Desk, cue: Cue, take: Take | BedTake, at: number, power?: number, spot?: Spot): Voice {
+  const voice = new Voice(desk, at, take.trim, cue.lane, spot);
   if (cue.kind === 'shot') {
     (take as Take).play(voice, power ?? cue.power);
     return voice;
   }
   const set = (take as BedTake).build(voice);
   for (let t = 0; t < cue.seconds; t += 0.05) set(cue.rehearse(t), at + t);
+  set(0, at + cue.seconds);
   return voice;
 }
 
@@ -41,12 +42,18 @@ export class Synth {
   readonly loaded: Promise<boolean>;
   private readonly loading: ReadonlyMap<string, Promise<boolean>>;
   private readonly beds = new Map<BedId, Running>();
-  private levels: Record<BedId, number> = { jet: 0, charge: 0, wind: 1 };
+  private levels: Record<BedId, number> = { jet: 0, charge: 0, wind: 1, hum: 0, bore: 0 };
+  /** 이어지는 소리가 끊긴 채 기다리는 때. 지나면 처음부터 다시 돈다. */
+  private readonly gaps = new Map<BedId, number>();
   /** 지금 들어 보는 안. 고르기 전에도 싸움에 잠깐 얹어 본다. */
   private trial: Picks = {};
   private sample: Voice | null = null;
   /** 녹음 읽기가 모두 끝났나. 그 전에는 못 내는 안도 곧 낼 수 있을지 모른다. */
   private settled = false;
+  /** 앞날에 걸어 둔 소리와 그것이 날 때. */
+  private ahead: { readonly at: number; readonly voice: Voice }[] = [];
+  /** 장치가 켜지기를 기다리는 소리. 하나씩만 걸어, 켜지는 순간 한꺼번에 터지지 않게 한다. */
+  private readonly stalled = new Set<ShotId>();
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -68,12 +75,43 @@ export class Synth {
     return { ...this.picks, ...this.trial };
   }
 
-  play(id: ShotId, power?: number): void {
+  /** 소리 하나를 낸다. spot은 난 자리이고, 적지 않으면 내 몸에서 난 것이다. after초 뒤에 나게 미리 걸어 둘 수 있다. */
+  play(id: ShotId, power = SHOTS[id].power, spot?: Spot, after = 0): void {
     const cue: Shot = SHOTS[id];
     const want = takeOf(cue, this.using);
     // 고른 녹음을 읽지 못했으면 낼 수 있는 다른 안으로 대신한다
     const take = this.playable(want) ? want : cue.takes.find((t) => this.playable(t));
-    if (take) perform(this.desk, cue, take, this.ctx.currentTime, power);
+    if (!take) return;
+    if (this.ctx.state !== 'suspended') this.stalled.clear();
+    else if (this.stalled.has(id)) return;
+    else this.stalled.add(id);
+    const at = this.ctx.currentTime + after;
+    const near = Math.max(spot?.near ?? 1, cue.carry ?? 0);
+    // 멀리서 난 것까지 비켜 주면 바닥이 까닭 없이 꺼진다
+    const [depth, seconds] = cue.stir?.(power) ?? [0, 0];
+    if (depth * near > 1) this.desk.yield(depth * near, at, seconds);
+    if (cue.hush) {
+      const [far, tone, long] = cue.hush;
+      this.desk.hush(far, tone, at, long);
+    }
+    const voice = perform(this.desk, cue, take, at, power, spot && { ...spot, near });
+    if (after > 0) this.ahead = [...this.ahead.filter((a) => a.at > this.ctx.currentTime), { at, voice }];
+  }
+
+  /** 걸어 두고 아직 나지 않은 소리를 거둔다. 화면이 바뀐 뒤에 지난 싸움의 소리가 나지 않게 한다. */
+  recall(): void {
+    for (const { at, voice } of this.ahead) if (at > this.ctx.currentTime) voice.fade(0);
+    this.ahead = [];
+  }
+
+  /** after초 뒤 seconds초 동안 아무 소리도 나지 않는다. */
+  still(after: number, seconds: number): void {
+    this.desk.still(this.ctx.currentTime + after, seconds);
+  }
+
+  /** 정적을 곧바로 깬다. */
+  breathe(): void {
+    this.desk.breathe(this.ctx.currentTime);
   }
 
   /** 지금 이 안을 낼 수 있나. 녹음을 쓰는 안은 읽은 뒤에야 난다. */
@@ -101,10 +139,22 @@ export class Synth {
     return cue.takes.find((t) => this.playable(t));
   }
 
-  /** 분사와 모으기의 세기(0~1)를 매 프레임 알린다. */
-  drive(jet: number, charge: number): void {
-    this.levels = { ...this.levels, jet, charge };
-    for (const id of ['jet', 'charge'] as const) this.beds.get(id)?.set(this.levels[id], this.ctx.currentTime);
+  /** 이어지는 소리들의 세기(0~1)를 매 프레임 알린다. 적지 않은 것은 그대로 둔다. */
+  drive(levels: Partial<Record<BedId, number>>): void {
+    this.levels = { ...this.levels, ...levels };
+    const now = this.ctx.currentTime;
+    for (const id of Object.keys(levels) as BedId[]) {
+      if (now < (this.gaps.get(id) ?? 0)) continue;
+      this.gaps.delete(id);
+      this.beds.get(id)?.set(this.levels[id], now);
+    }
+  }
+
+  /** 이어지는 소리를 끊었다가 seconds초 뒤에 처음부터 다시 돌린다. */
+  skip(id: BedId, seconds: number): void {
+    const now = this.ctx.currentTime;
+    this.gaps.set(id, now + seconds);
+    this.beds.get(id)?.set(0, now);
   }
 
   /** 소리 하나를 고르거나 되돌린 뒤에 부른다. 들어 보던 안이 고른 것을 가리지 않게 거둔다. */
@@ -123,7 +173,7 @@ export class Synth {
       const take = this.playable(want) ? want : spare ?? want;
       if (old?.take === take) continue;
       old?.voice.fade(0.3);
-      const voice = new Voice(this.desk, this.ctx.currentTime, take.trim);
+      const voice = new Voice(this.desk, this.ctx.currentTime, take.trim, bed.lane);
       const set = take.build(voice);
       set(this.levels[bed.id], this.ctx.currentTime);
       this.beds.set(bed.id, { take, voice, set });

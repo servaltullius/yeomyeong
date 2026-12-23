@@ -1,4 +1,6 @@
-/** 에너지의 크기와 쓰임. 단위는 백분율과 초다. */
+import type { Build } from '../parts/build';
+
+/** 에너지의 쓰임. 여명의 화로가 담는 양이 100이고, 시간은 초다. */
 export const ENERGY = {
   dash: 15, rise: 21, assault: 17, spool: 5, chase: 9,
   /** 1초에 차는 양. 땅을 밟고 있으면 훨씬 빠르다. */
@@ -19,11 +21,24 @@ export const FLIGHT = {
 
 /** 추진기가 나눠 쓰는 에너지. 남아 있기만 하면 모자라도 한 번은 쓸 수 있고, 그러면 바닥난다. */
 export class Energy {
+  /** 화로가 담는 양. 여명의 것이 100이다. */
+  full = 100;
   left = 100;
   private wait = 0;
+  /** 차는 빠르기와, 다시 차기까지 기다리는 시간의 배율. */
+  private flow = 1;
+  private pause = 1;
+
+  /** 단 화로에 맞춘다. 남은 양은 담는 양에 대한 비율을 지킨다. */
+  fit({ capacity, regen, wait }: Pick<Build, 'capacity' | 'regen' | 'wait'>): void {
+    this.left *= capacity / this.full;
+    this.full = capacity;
+    this.flow = regen;
+    this.pause = wait;
+  }
 
   reset(): void {
-    this.left = 100;
+    this.left = this.full;
     this.wait = 0;
   }
 
@@ -36,13 +51,13 @@ export class Energy {
   spend(amount: number): boolean {
     if (this.dry) return false;
     this.left = Math.max(0, this.left - amount);
-    this.wait = Math.max(this.wait, this.dry ? ENERGY.dry : ENERGY.wait);
+    this.wait = Math.max(this.wait, (this.dry ? ENERGY.dry : ENERGY.wait) * this.pause);
     return true;
   }
 
   rest(dt: number, grounded: boolean): void {
     this.wait -= dt;
     if (this.wait > 0) return;
-    this.left = Math.min(100, this.left + (grounded ? ENERGY.ground : ENERGY.air) * dt);
+    this.left = Math.min(this.full, this.left + (grounded ? ENERGY.ground : ENERGY.air) * this.flow * dt);
   }
 }

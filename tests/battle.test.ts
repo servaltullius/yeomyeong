@@ -51,6 +51,26 @@ describe('전투 규칙', () => {
     expect(min).toBeGreaterThan(6.5);
   });
 
+  it('스친 뒤 터질 때까지 남은 시간을 미리 안다. 간파해 느려진 동안에도 맞다', () => {
+    for (const wait of [null, 0, 0.3]) {
+      const g = calm();
+      if (wait === null) g.stand(20);
+      else {
+        dodge(g);
+        g.run(wait);
+      }
+      const armed = () => ({ charge: g.battle.hero.mode !== 'attack' && !g.battle.hero.ready && g.count('graze') === 0 });
+      g.run(2, armed, () => g.count('graze') > 0);
+      const told = g.battle.omen!;
+      const from = g.battle['clock'];
+      expect(told).toBeGreaterThanOrEqual(0.4);
+      g.run(2, () => ({}), () => g.events.some((e) => e.type === 'hit' && e.move === 'flash'));
+      expect(Math.abs(g.battle['clock'] - from - told)).toBeLessThan(0.03);
+      expect(g.battle.omen).toBeNull();
+      if (wait === 0) expect(told).toBeGreaterThan(0.6);
+    }
+  });
+
   it('덜 모으고 떼면 그냥 베고, 다 모으고 떼면 뒤로 지나간 뒤 한 박자 늦게 터진다', () => {
     const g = calm();
     g.stand(20);
@@ -70,14 +90,47 @@ describe('전투 규칙', () => {
     expect(g.count('hit')).toBe(1);
   });
 
-  it('적의 장갑은 네 번에 나눠 뜯기고, 내구가 바닥나면 무너진 뒤 폭발한다', () => {
+  it('모으려고 든 칼은 휘두르는 소리를 내지 않는다. 그냥 베면 맞기 전에 한 번 낸다', () => {
+    // 팔이 빠르면 모으기로 넘어가기 전에 휘두를 때가 먼저 온다
+    for (const fps of [30, 60, 144]) for (const haste of [1, 1.2]) {
+      const g = calm();
+      g.battle.fit({ ...PLAIN, haste }, FIRST);
+      // 적이 내려선 충격으로 멈춘 화면이 풀린 뒤에 누른다
+      g.run(0.5);
+      g.stand(20);
+      g.events.length = 0;
+      g.run(0.5, (t) => ({ slash: t === 0, charge: true }), () => false, fps);
+      expect([fps, haste, g.count('charging'), g.count('swing')]).toEqual([fps, haste, 1, 0]);
+      const h = calm();
+      h.battle.fit({ ...PLAIN, haste }, FIRST);
+      h.run(0.5);
+      h.stand(10);
+      h.events.length = 0;
+      h.run(1, (t) => ({ slash: t === 0 }), () => h.count('hit') > 0, fps);
+      expect([fps, ...h.events.flatMap((e) => (e.type === 'swing' || e.type === 'hit' ? [e.type] : []))]).toEqual([fps, 'swing', 'hit']);
+    }
+  });
+
+  it('몸으로 받는 공격은 휘두르는 소리를 내지 않는다', () => {
+    for (const [move, times] of [['rush', 0], ['slam', 1]] as const) {
+      const g = calm();
+      g.events.length = 0;
+      g.send(move, 24);
+      g.run(3, () => ({}), () => g.battle.foe.mode === 'stalk');
+      expect([move, g.events.filter((e) => e.type === 'swing' && e.who === 'foe').length]).toEqual([move, times]);
+    }
+  });
+
+  it('내구만 깎아서는 아무것도 뜯기지 않고, 바닥나면 무너진 뒤 폭발하며 무기가 떨어진다', () => {
     const g = make();
-    g.battle.fit({ ...PLAIN, attack: 4, hull: 1e4 }, FIRST);
+    g.battle.fit({ ...PLAIN, hull: 1e4, crush: 0 }, FIRST);
     g.battle.reset();
     g.battle.engage();
-    g.run(120, (t) => ({ slash: Math.floor(t * 60) % 7 === 0 }), () => g.battle.foe.mode === 'gone');
-    expect(g.count('break')).toBe(4);
+    g.run(300, () => ({ fire: true, pod: true, cannon: true }), () => g.battle.foe.hp <= 0);
+    expect([g.battle.foe.mode, g.count('stagger'), g.count('tear')]).toEqual(['fall', 0, 0]);
+    g.run(5, () => ({}), () => g.battle.foe.mode === 'gone');
     expect(g.count('explode')).toBe(1);
+    expect(g.events.flatMap((e) => (e.type === 'tear' ? [e.site] : []))).toEqual(['blade']);
     expect(g.battle.foeAlive).toBe(false);
   });
 

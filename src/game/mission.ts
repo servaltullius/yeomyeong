@@ -67,6 +67,8 @@ export class Mission {
         this.passed = state.nth + 1;
         // 살아서 넘은 사람이 쓰러졌다 여기서 다시 선 사람보다 불리하지 않게 다 채워 준다
         battle.supply();
+        // 문 뒤에 두고 온 것은 이미 창고에 있다
+        battle.drops.clear();
         this.emit({ type: 'checkpoint', nth: this.passed });
       }
       const next = STAGES[state.nth + 1];

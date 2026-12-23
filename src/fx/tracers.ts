@@ -10,12 +10,13 @@ type Rgb = readonly [number, number, number];
  * 줄기 하나가 어떻게 보이나. long은 꼬리(초), wide는 굵기, glow는 머리에 맺힌 빛의 크기.
  * body는 함께 날아가는 황동 몸이고 big은 그 크기다. 음조의 빛줄기로 나갈 때는 몸을 그리지 않는다.
  */
+type Body = 'arrow' | 'orb' | 'chunk';
 interface Look {
   long: number;
   wide: number;
   glow: number;
   heat: number;
-  body?: 'arrow' | 'orb';
+  body?: Body;
   big?: number;
 }
 const LOOKS: Readonly<Record<RoundKind, Look | null>> = {
@@ -27,6 +28,7 @@ const LOOKS: Readonly<Record<RoundKind, Look | null>> = {
   shell: { long: 0.034, wide: 0.4, glow: 2.2, heat: 1.1, body: 'orb', big: 1.2 },
   rail: { long: 0.05, wide: 0.6, glow: 2.6, heat: 1.2 },
   crescent: null,
+  scrap: { long: 0.01, wide: 0.12, glow: 0.3, heat: 0.4, body: 'chunk', big: 1.9 },
 };
 /** 음조로 쏜 것인가. 꿰뚫는 포와 여명의 어깨 포가 그렇다. 몸 대신 떨리는 빛줄기로 날아간다. */
 export const sung = (from: Round['from'], kind: RoundKind): boolean => kind === 'rail' || (kind === 'shell' && from === 'hero');
@@ -36,6 +38,7 @@ const WAVES = 0.17;
 const BEAMS = 360;
 const ARROWS = 120;
 const ORBS = 56;
+const CHUNKS = 12;
 const ARCS = 8;
 const PLUMES = 56;
 /** 자취 한 줄의 마디 수와, 마디 사이의 시간(초), 사라지기까지. */
@@ -61,7 +64,7 @@ interface Plume {
 export class Tracers {
   readonly meshes: Mesh[];
   /** 갑옷과 같은 재질로 그리는 몸체들. 그림자를 드리운다. */
-  readonly solids: readonly [arrow: InstancedMesh, orb: InstancedMesh];
+  readonly solids: Readonly<Record<Body, InstancedMesh>>;
   private readonly beams: { mesh: Mesh; geometry: InstancedBufferGeometry; a: Float32Array; b: Float32Array; c: Float32Array };
   private readonly arcs: { mesh: Mesh; geometry: InstancedBufferGeometry; a: Float32Array; b: Float32Array; c: Float32Array };
   private readonly smoke: { mesh: Mesh; geometry: BufferGeometry; pos: Float32Array; side: Float32Array; info: Float32Array; tint: Float32Array };
@@ -115,7 +118,11 @@ void main(){
     this.meshes = [this.smoke.mesh, this.beams.mesh, this.arcs.mesh];
     this.pulses(shared);
 
-    this.solids = [this.cast(arrow(plate, trim, hot), material, ARROWS), this.cast(orb(plate, trim, hot), material, ORBS)];
+    this.solids = {
+      arrow: this.cast(arrow(plate, trim, hot), material, ARROWS),
+      orb: this.cast(orb(plate, trim, hot), material, ORBS),
+      chunk: this.cast(chunk(plate, trim, hot), material, CHUNKS),
+    };
   }
 
   private cast(s: Sink, material: Material, capacity: number): InstancedMesh {
@@ -284,7 +291,7 @@ void main(){
       p.of = null;
       p.points.length = 0;
     }
-    for (const mesh of this.solids) mesh.count = 0;
+    for (const mesh of Object.values(this.solids)) mesh.count = 0;
     this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = 0;
     this.smoke.geometry.setDrawRange(0, 0);
     for (const w of this.walls) w.mesh.visible = false;
@@ -332,10 +339,10 @@ void main(){
   }
 
   private shine(rounds: Rounds, color: (round: Round) => Rgb): void {
-    const { beams, arcs, solids: [arrows, orbs], tmp: { m, q, roll, d, s, p } } = this;
+    const { beams, arcs, solids, tmp: { m, q, roll, d, s, p } } = this;
     let n = 0;
     let arc = 0;
-    arrows.count = orbs.count = 0;
+    for (const mesh of Object.values(solids)) mesh.count = 0;
     const beam = (tail: Vector3, head: Vector3, wide: number, how: 'tail' | 'glow' | 'song', c: Rgb, k: number): void => {
       if (n >= BEAMS) return;
       beams.a.set([head.x, head.y, head.z, wide], n * 4);
@@ -360,16 +367,18 @@ void main(){
       d.copy(r.v).divideScalar(speed || 1);
       p.copy(r.at);
       if (look.body) {
-        const mesh = look.body === 'arrow' ? arrows : orbs;
+        const mesh = solids[look.body];
         const big = look.big ?? 1;
-        // 날아가는 축으로 돌며 간다
-        q.setFromUnitVectors(s.set(0, 1, 0), d).multiply(roll.setFromAxisAngle(s, r.age * 15));
+        // 날아가는 축으로 돌며 간다. 쳐 날린 조각은 앞으로 구른다
+        q.setFromUnitVectors(s.set(0, 1, 0), d);
+        if (look.body === 'chunk') q.multiply(roll.setFromAxisAngle(s.set(0.92, 0.2, 0.34).normalize(), r.age * 11));
+        else q.multiply(roll.setFromAxisAngle(s, r.age * 15));
         if (mesh.count < mesh.instanceMatrix.count) {
           mesh.setColorAt(mesh.count, r.from === 'hero' ? COAT.mine : COAT.theirs);
           mesh.setMatrixAt(mesh.count++, m.compose(r.at, q, s.set(big, big, big)));
         }
-        // 화살은 촉이, 구는 꽁무니의 구멍이 달아 있다
-        p.addScaledVector(d, look.body === 'arrow' ? big : -big * 0.62);
+        // 화살은 촉이, 구는 꽁무니의 구멍이 달아 있다. 조각은 온몸이 구르므로 한가운데에 둔다
+        if (look.body !== 'chunk') p.addScaledVector(d, look.body === 'arrow' ? big : -big * 0.62);
       }
       // 막 나온 줄기의 꼬리가 총구 뒤로 삐져나오지 않게 한다
       const tail = s.copy(p).addScaledVector(d, -speed * Math.min(look.long, r.age + 0.004) - look.wide);
@@ -378,7 +387,7 @@ void main(){
     }
     beams.geometry.instanceCount = n;
     arcs.geometry.instanceCount = arc;
-    for (const mesh of this.solids) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    for (const mesh of Object.values(solids)) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     for (const g of [n > 0 ? beams.geometry : null, arc > 0 ? arcs.geometry : null]) if (g) for (const name of ['aA', 'aB', 'aC']) g.attributes[name]!.needsUpdate = true;
   }
 
@@ -419,7 +428,7 @@ void main(){
   /** 첫 발을 쏠 때 재질을 만드느라 멈칫하지 않게, 하나씩 켜 둔다. */
   warm(on: boolean): void {
     this.beams.geometry.instanceCount = this.arcs.geometry.instanceCount = on ? 1 : 0;
-    for (const mesh of this.solids) {
+    for (const mesh of Object.values(this.solids)) {
       mesh.count = on ? 1 : 0;
       mesh.setMatrixAt(0, new Matrix4().makeScale(0, 0, 0));
     }
@@ -451,5 +460,23 @@ function orb(plate: Paint, trim: Paint, hot: Paint): Sink {
     const a = (i / 10) * Math.PI * 2;
     s.box({ size: [0.16, 0.13, 0.12], at: [Math.sin(a) * 0.66, 0, Math.cos(a) * 0.66], rot: [0, (a * 180) / Math.PI, 0], bevel: 0.02, paint: trim });
   }
+  return s;
+}
+
+/** 몸에서 떨어진 황동 덩어리. 휜 장갑판 두 장 사이에 부러진 톱니바퀴와 끊긴 관이 물려 있고, 끊긴 자리가 아직 달아 있다. */
+function chunk(plate: Paint, trim: Paint, hot: Paint): Sink {
+  const s = new Sink();
+  s.box({ size: [1.1, 0.16, 0.86], at: [0, -0.2, 0], rot: [8, 0, 14], top: [0.82, 0.9], shift: [0.06, 0.04], bevel: 0.04, paint: plate });
+  s.box({ size: [0.74, 0.14, 0.66], at: [-0.2, 0.26, 0.08], rot: [-22, 18, -30], top: [0.7, 0.86], shift: [-0.05, 0], bevel: 0.035, paint: plate });
+  s.box({ size: [0.2, 0.62, 0.2], at: [0.34, 0.08, -0.22], rot: [0, 12, -24], bevel: 0.03, paint: trim });
+  // 톱니바퀴는 반만 남았다
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 11) * Math.PI * 2 - 0.5;
+    s.box({ size: [0.3, 0.2, 0.17], at: [Math.cos(a) * 0.5 + 0.12, Math.sin(a) * 0.5 + 0.04, 0.42], rot: [0, 0, (a * 180) / Math.PI], bevel: 0.02, paint: trim });
+    s.box({ size: [0.13, 0.13, 0.12], at: [Math.cos(a) * 0.7 + 0.12, Math.sin(a) * 0.7 + 0.04, 0.42], rot: [0, 0, (a * 180) / Math.PI], bevel: 0.015, paint: trim });
+  }
+  // 끊긴 자리
+  s.box({ size: [0.12, 0.1, 0.5], at: [0.52, -0.14, 0.04], rot: [8, 0, 14], bevel: 0.01, paint: hot });
+  s.box({ size: [0.15, 0.06, 0.15], at: [0.22, 0.36, -0.28], rot: [0, 12, -24], bevel: 0.01, paint: hot });
   return s;
 }

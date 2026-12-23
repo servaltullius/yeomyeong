@@ -1,6 +1,8 @@
 import type { Vector3 } from 'three';
 import type { FoeMove } from '../mech/foeMotions';
-import type { BoneName, Side } from '../mech/skeleton';
+import type { Side } from '../mech/skeleton';
+import type { Site, Slot, TearSlot } from '../parts/catalog';
+import type { Part } from '../parts/part';
 import type { RoundKind } from './rounds';
 import type { TroopKind } from './troops';
 import type { Trait } from './tune';
@@ -25,6 +27,8 @@ export interface Intent {
   pod: boolean;
   cannon: boolean;
   mend: boolean;
+  /** 떨어진 부품을 몸에 박으려고 누르고 있나. */
+  graft: boolean;
   /** 카메라가 보는 방향. 이 앞에 있는 것을 겨눈다. 모르면 null이고, 여명이 보는 쪽으로 친다. */
   look: number | null;
   /** 겨누던 것을 붙잡거나 놓는다. 누른 순간에만 참이다. */
@@ -34,7 +38,7 @@ export interface Intent {
 }
 
 /** 아무것도 누르지 않은 조종. */
-export const IDLE: Readonly<Intent> = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, look: null, hold: false, swap: 0 };
+export const IDLE: Readonly<Intent> = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, graft: false, look: null, hold: false, swap: 0 };
 
 export type Strike = 'rise' | 'sweep' | 'crash' | 'flash';
 /** 여명, 맞서는 상대, 잡졸. */
@@ -59,9 +63,25 @@ export type BattleEvent =
   | { type: 'charging' }
   | { type: 'charged' }
   | { type: 'release' }
-  | { type: 'break'; bones: readonly BoneName[]; dir: Vector3 }
-  /** 적에게서 쓸 만한 부품이 떨어져 나왔다. order는 몇 번째인지, clean은 모아 베기로 떼어 냈는지다. */
-  | { type: 'spoil'; order: number; clean: boolean; at: Vector3; dir: Vector3 }
+  // ---- 뜯고 박기 ----
+  /** 빛나는 이음매가 바뀌었다. lit이 거짓이면 무너지기 전에 어렴풋이 비치는 것이다. */
+  | { type: 'seam'; slot: TearSlot | null; lit: boolean }
+  /** 이음매에 금이 갔다. full은 갈라지기까지의 비율이다. */
+  | { type: 'crack'; slot: TearSlot; full: number; at: Vector3 }
+  /** 부품이 떨어져 나왔다. site는 달려 있던 자리이고, part는 온전한지에 따라 등급이 정해진 것이다. */
+  | { type: 'tear'; site: Site | 'blade'; part: Part; clean: boolean; at: Vector3; dir: Vector3 }
+  /** 떨어진 것이 땅에 닿았다. */
+  | { type: 'settle'; id: number; at: Vector3 }
+  | { type: 'regrow'; slot: TearSlot }
+  /** 떨어진 것을 몸에 대기 시작했고, 떼었다. hurt면 맞아서 놓친 것이다. */
+  | { type: 'grip'; id: number }
+  | { type: 'slack'; hurt: boolean }
+  /** 몸에 박혔다. was는 벗겨져 나간 것이다. */
+  | { type: 'graft'; part: Part; was: Part }
+  /** 유물이 쥔 자를 태웠다. cost는 하얗게 바랜 내구다. */
+  | { type: 'sear'; slot: Slot; cost: number }
+  /** 바랜 내구가 돌아왔다. */
+  | { type: 'absolve'; amount: number }
   /** 특성이 힘을 냈다. */
   | { type: 'trait'; trait: Trait }
   | { type: 'stagger' }
@@ -118,7 +138,7 @@ export type BattleEvent =
   | { type: 'edge' }
   /** 잡졸이 나타나고, 쏘려고 겨누고, 균형을 잃고, 부서졌다. */
   | { type: 'deploy'; kind: TroopKind; at: Vector3 }
-  | { type: 'warn'; kind: TroopKind; at: Vector3; heavy: boolean }
+  | { type: 'warn'; kind: TroopKind; at: Vector3; heavy: boolean; /** 쏘는 것이 아니라 땅을 구르려고 앞발을 들었나. */ rears?: true }
   | { type: 'topple'; kind: TroopKind; at: Vector3 }
   | { type: 'wreck'; kind: TroopKind; id: number; at: Vector3; dir: Vector3; clean: boolean; /** 여명이 부쉈나. 신호가 끊겨 스스로 부서진 것이면 false. */ own: boolean }
   /** 겨누던 것을 붙잡거나 놓았다. */

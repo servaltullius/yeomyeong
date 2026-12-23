@@ -69,6 +69,9 @@ export class Chase {
   private readonly pushY = new Spring(210, 19);
   private readonly roll = new Spring(170, 17);
   private readonly zoom = new Spring(150, 17);
+  /** 떨어진 것을 몸에 대는 동안 화면을 얼마나 조일까(0~1). */
+  close = 0;
+  private closing = 0;
   private bank = 0;
   /** 적과 겹치는 쪽으로 달릴 때 미리 더 돌아 나가 있는 각도. */
   private aside = 0;
@@ -234,7 +237,8 @@ export class Chase {
     const side = speed.x * -Math.cos(this.yaw) + speed.z * Math.sin(this.yaw);
     this.bank += (clamp(side / 42, -1.3, 1.3) * 2.8 - this.bank) * follow(4, dt);
     c.rotateZ((this.roll.step(0, dt) - (this.shot || calm() ? 0 : this.bank)) * 0.0175);
-    c.fov = clamp(fov + this.zoom.step(0, dt), 18, 80);
+    this.closing += (this.close - this.closing) * follow(7, dt);
+    c.fov = clamp(fov + this.zoom.step(0, dt) - (this.shot || calm() ? 0 : this.closing * 8), 18, 80);
     c.updateProjectionMatrix();
   }
 

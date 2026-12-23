@@ -39,7 +39,8 @@ export class Input {
       this.keys.add(e.code);
       const tap = KEYS[e.code];
       if (tap) this.taps.add(tap);
-      if (e.code === 'KeyR') this.restart = true;
+      // Ctrl+R은 새로 고침이다
+      if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) this.restart = true;
       // 붙잡은 동안의 Esc는 브라우저가 가져가고 pointerlockchange로 온다
       if (e.code === 'Escape') this.letGo();
     });
@@ -96,7 +97,7 @@ export class Input {
 
   /** 싸우는 손만 내려놓는다. 누르고 있는 이동은 그대로 둔다. */
   drop(): void {
-    for (const code of Object.keys(KEYS)) this.keys.delete(code);
+    for (const code of [...Object.keys(KEYS), 'KeyF']) this.keys.delete(code);
     this.buttons.clear();
     this.taps.clear();
     this.rolled = 0;
@@ -122,6 +123,7 @@ export class Input {
       pod: this.taps.has('pod'),
       cannon: this.taps.has('cannon'),
       mend: this.taps.has('mend'),
+      graft: k.has('KeyF'),
       look,
       hold: this.taps.has('hold'),
       swap: this.rolled > NOTCH ? 1 : this.rolled < -NOTCH ? -1 : 0,

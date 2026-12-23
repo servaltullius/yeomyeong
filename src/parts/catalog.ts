@@ -1,8 +1,14 @@
 import type { FoeKind, Trait, Tune } from '../game/tune';
 import { LORE } from '../lore';
 
-export const SLOTS = ['blade', 'arms', 'shoulders', 'legs', 'back'] as const;
+/** 부품을 다는 자리. 저장되는 글의 차례가 여기서 나오므로, 새 자리는 언제나 끝에 더한다. */
+export const SLOTS = ['blade', 'arms', 'shoulders', 'legs', 'back', 'jets', 'core'] as const;
 export type Slot = (typeof SLOTS)[number];
+/** 싸우는 도중에 뜯어낼 수 있는 자리. 무기는 쓰러뜨려야 떨어진다. */
+export type TearSlot = Exclude<Slot, 'blade'>;
+/** 이미 뜯어 갔는지 적어 두는 곳. cargo는 문지기 거상의 짐이다. */
+export const SITES = ['arms', 'shoulders', 'legs', 'back', 'jets', 'core', 'cargo'] as const satisfies readonly (TearSlot | 'cargo')[];
+export type Site = (typeof SITES)[number];
 
 export const LINES = ['dawn', 'mute', 'after'] as const;
 export type Line = (typeof LINES)[number];
@@ -10,16 +16,29 @@ export type Line = (typeof LINES)[number];
 export const GRADES = ['stock', 'tuned', 'custom', 'proto'] as const;
 export type Grade = (typeof GRADES)[number];
 
-/** 부품이 올리는 수치. 앞의 다섯은 자리마다 하나씩 맡는 주 능력치다. */
-export type Stat = Exclude<keyof Tune, 'traits' | 'kit'>;
-export type Main = 'attack' | 'crush' | 'armor' | 'hull' | 'output';
+/** 직접 뜯어고치는 법 셋. 가볍게, 전력을 아끼게, 무겁고 세게. */
+export const MODS = ['light', 'save', 'over'] as const;
+export type Mod = (typeof MODS)[number];
+
+/** 개조마다의 이름과 하는 일, 주 능력치에 곱하는 값. 무게와 전력의 몫은 build.ts에 있다. */
+export const MOD: Record<Mod, { name: string; what: string; power: number }> = {
+  light: { name: '경량', what: '깎아 내 가볍게', power: 0.94 },
+  save: { name: '절전', what: '전력을 아끼게', power: 0.94 },
+  over: { name: '강화', what: '덧대어 무겁고 세게', power: 1.07 },
+};
+
+/** 부품이 올리는 수치. 앞의 일곱은 자리마다 하나씩 맡는 주 능력치다. */
+export type Stat = Exclude<keyof Tune, 'traits' | 'kit' | 'body' | 'sear'>;
+export type Main = 'attack' | 'crush' | 'armor' | 'hull' | 'cannon' | 'drive' | 'output';
 
 export const SLOT: Record<Slot, { name: string; main: Main; trait: Trait }> = {
   blade: { name: LORE.slots.blade, main: 'attack', trait: 'echo' },
   arms: { name: LORE.slots.arms, main: 'crush', trait: 'quake' },
   shoulders: { name: LORE.slots.shoulders, main: 'armor', trait: 'stand' },
   legs: { name: LORE.slots.legs, main: 'hull', trait: 'ram' },
-  back: { name: LORE.slots.back, main: 'output', trait: 'twice' },
+  back: { name: LORE.slots.back, main: 'cannon', trait: 'twice' },
+  jets: { name: LORE.slots.jets, main: 'drive', trait: 'gust' },
+  core: { name: LORE.slots.core, main: 'output', trait: 'linger' },
 };
 
 /** 주 능력치의 이름과, 무엇이 달라지는지. */
@@ -27,7 +46,9 @@ export const MAIN: Record<Main, { name: string; what: string }> = {
   attack: { name: '공격', what: '연격 피해' },
   crush: { name: LORE.poise.name, what: LORE.poise.force },
   armor: { name: '장갑', what: '받는 피해를 줄임' },
-  hull: { name: '내구', what: '버티는 양' },
+  hull: { name: 'AP', what: '버티는 양' },
+  cannon: { name: '포격', what: '어깨 포 피해' },
+  drive: { name: '돌진', what: '걷어차기와, 돌격하며 쏘는 힘' },
   output: { name: LORE.surge, what: '모아치기 피해' },
 };
 
@@ -42,8 +63,8 @@ interface LineInfo {
 
 export const LINE: Record<Line, LineInfo> = {
   dawn: { ...LORE.lines.dawn, lean: {}, set: 'mend' },
-  mute: { ...LORE.lines.mute, lean: { armor: 0.03, boost: -0.015 }, set: 'steady' },
-  after: { ...LORE.lines.after, lean: { boost: 0.02, cool: -0.02, hull: -0.02 }, set: 'wake' },
+  mute: { ...LORE.lines.mute, lean: { armor: 0.02 }, set: 'steady' },
+  after: { ...LORE.lines.after, lean: { hull: -0.015 }, set: 'wake' },
 };
 
 interface EnemyInfo {
@@ -51,14 +72,12 @@ interface EnemyInfo {
   what: string;
   /** 이 단계까지 가야 만난다. */
   meet: number;
-  /** 뜯어낸 부품의 계열이 나올 가중치. */
-  lines: Record<Line, number>;
 }
 
-/** 맞서는 상대. 뜯어내려는 계열에 맞춰 고르게, 저마다 제 계열이 가장 많이 나온다. */
+/** 맞서는 상대. 무엇을 달고 나오는지는 rigging.ts가 정한다. */
 export const ENEMY: Record<FoeKind, EnemyInfo> = {
-  mute: { ...LORE.foes.mute, meet: 1, lines: { dawn: 25, mute: 45, after: 30 } },
-  after: { ...LORE.foes.after, meet: 2, lines: { dawn: 25, mute: 18, after: 57 } },
+  mute: { ...LORE.foes.mute, meet: 1 },
+  after: { ...LORE.foes.after, meet: 2 },
 };
 
 interface GradeInfo {
@@ -67,16 +86,15 @@ interface GradeInfo {
   power: number;
   /** 붙는 옵션 수의 범위. */
   bonuses: readonly [number, number];
-  /** 나올 가중치. 모아 베기로 뜯으면 clean을 쓴다. */
+  /** 상대가 이 등급을 달고 나올 가중치. */
   weight: number;
-  clean: number;
 }
 
 export const GRADE: Record<Grade, GradeInfo> = {
-  stock: { name: LORE.grades.stock, power: 1, bonuses: [0, 0], weight: 52, clean: 22 },
-  tuned: { name: LORE.grades.tuned, power: 1.04, bonuses: [1, 2], weight: 33, clean: 45 },
-  custom: { name: LORE.grades.custom, power: 1.09, bonuses: [3, 3], weight: 12.5, clean: 25 },
-  proto: { name: LORE.grades.proto, power: 1.15, bonuses: [3, 3], weight: 2.5, clean: 8 },
+  stock: { name: LORE.grades.stock, power: 1, bonuses: [0, 0], weight: 22 },
+  tuned: { name: LORE.grades.tuned, power: 1.04, bonuses: [1, 2], weight: 45 },
+  custom: { name: LORE.grades.custom, power: 1.09, bonuses: [3, 3], weight: 25 },
+  proto: { name: LORE.grades.proto, power: 1.22, bonuses: [3, 3], weight: 8 },
 };
 
 interface BonusInfo {
@@ -89,7 +107,9 @@ export const BONUS: Record<Stat, BonusInfo> = {
   attack: { name: '연격 피해', range: [3, 7] },
   crush: { name: LORE.poise.force, range: [3, 7] },
   armor: { name: '장갑', range: [3, 7] },
-  hull: { name: '내구', range: [3, 7] },
+  hull: { name: 'AP', range: [3, 7] },
+  cannon: { name: '어깨 포 피해', range: [4, 9] },
+  drive: { name: '돌진', range: [3, 7] },
   output: { name: '모아치기 피해', range: [4, 9] },
   charge: { name: '모으는 시간', range: [-4, -9] },
   cool: { name: '회피 대기', range: [-4, -9] },
@@ -112,9 +132,6 @@ export const GROWTH = 1.06;
 export const RIVAL = { hull: 1.08, damage: 1.15, guard: 1.08 } as const;
 /** 단계마다 공격 사이가 이만큼씩 짧아지고, 이 선에서 멈춘다. */
 export const TEMPO = { step: 0.05, most: 2 } as const;
-
-/** 뜯어낸 순서마다 나오는 자리. 마지막은 쓰러뜨렸을 때다. */
-export const SPOILS: readonly Slot[] = ['shoulders', 'legs', 'back', 'arms', 'blade'];
 
 /** 한 자리에 가질 수 있는 수. 단 것까지 센다. */
 export const ROOM = 13;

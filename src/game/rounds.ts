@@ -11,8 +11,8 @@ export type RoundKind =
   | 'missile' | 'torpedo'
   /** 어깨 포. 터지는 것과 꿰뚫는 것. */
   | 'shell' | 'rail'
-  /** 칼이 날려 보낸 초승달. */
-  | 'crescent';
+  /** 칼이 날려 보낸 초승달과, 철퇴로 쳐 날린 황동 조각. */
+  | 'crescent' | 'scrap';
 
 export interface RoundSpec {
   kind: RoundKind;
@@ -108,8 +108,10 @@ const MISS = 1.75;
 const SWING = 1.1;
 /** 쫓던 것이 사라진 유도탄이 다음 것을 찾는 거리. */
 const NEXT = 70;
+/** 하늘로 넘긴 것은 표적의 몸에서 이만큼(m) 안쪽에 떨어질 때만 닿는다고 알린다. */
+const FALL_NEAR = 3;
 /** 벽에 닿은 것으로 치는 굵기는 몸에 맞는 굵기보다 가늘다. 모서리를 스친 총알이 허공에서 막히지 않는다. */
-const SLIM = 0.4;
+export const SLIM = 0.4;
 const UP = new Vector3(0, 1, 0);
 
 /** 쏜 쪽에서 볼 때 맞혀도 되는 상대인가. 여명 말고는 모두 한편이다. */
@@ -163,10 +165,15 @@ export class Rounds {
   }
 
   /** mark에게 날아오는 것 가운데 가장 먼저 닿을 것. counts는 셈에 넣을 종류를 고른다. */
-  nearest(mark: Mark, counts: (kind: RoundKind) => boolean): Inbound | null {
+  nearest(mark: Mark, counts: (spec: RoundSpec) => boolean): Inbound | null {
     let soon: Inbound | null = null;
     for (const r of this.live) {
-      if (!hostile(r.from, mark.who) || r.lost || !counts(r.spec.kind)) continue;
+      if (!hostile(r.from, mark.who) || r.lost || !counts(r.spec)) continue;
+      if (r.spec.drop) {
+        const left = this.falls(r, r.spec.drop, mark);
+        if (left !== null && (!soon || left < soon.left)) soon = { kind: r.spec.kind, left };
+        continue;
+      }
       this.want.copy(mark.at).setY(mark.at.y + mark.heart).sub(r.at);
       const away = this.want.length();
       const closing = (r.v.dot(this.want) - mark.v.dot(this.want)) / (away || 1);
@@ -175,6 +182,27 @@ export class Rounds {
       if (!soon || left < soon.left) soon = { kind: r.spec.kind, left };
     }
     return soon;
+  }
+
+  /** 하늘로 넘긴 것이 표적의 몸에 닿을 때까지 남은 시간(초). 곁에도 떨어지지 않거나 이미 지나쳤으면 null. */
+  private falls(r: Round, drop: number, mark: Mark): number | null {
+    // 정수리의 높이까지 내려온 때부터 발밑으로 빠지는 때까지가 맞을 수 있는 동안이다
+    const at = (y: number): number => {
+      const reach = r.v.y * r.v.y - 2 * drop * (y - r.at.y);
+      return reach < 0 ? 0 : (r.v.y + Math.sqrt(reach)) / drop;
+    };
+    const [top, bottom] = [at(mark.at.y + mark.hi + r.spec.girth), at(mark.at.y + mark.lo - r.spec.girth)];
+    // 그동안 옆으로도 몸의 굵기 안에 들어오는 때. 스치지도 않으면 가장 가까워지는 때로 친다
+    const [x, z] = [mark.at.x - r.at.x, mark.at.z - r.at.z];
+    const [vx, vz] = [r.v.x - mark.v.x, r.v.z - mark.v.z];
+    const speed = vx * vx + vz * vz || 1e-6;
+    const abeam = (x * vx + z * vz) / speed;
+    const wide = mark.girth + r.spec.girth;
+    const miss = Math.hypot(vx * abeam - x, vz * abeam - z);
+    const half = Math.sqrt(Math.max(wide * wide - miss * miss, 0) / speed);
+    const left = Math.max(top, abeam - half, 0);
+    if (left >= bottom || abeam + half < 0) return null;
+    return Math.hypot(vx * left - x, vz * left - z) < wide + FALL_NEAR ? left : null;
   }
 
   /** marks는 지금 맞을 수 있는 몸들이다. */

@@ -185,24 +185,25 @@ describe('회피와 상승', () => {
 });
 
 describe('적이 쏘는 것과 맞는 것', () => {
-  const strip = (g: Ring, below: number): void => {
-    g.battle.foe.hp = g.battle.foe.max * below + 1;
-    g.battle['wound']({ damage: 2, impact: 0, at: g.foe.position.clone(), dir: g.foe.position.clone().set(0, 0, 1), push: g.foe.position.clone().set(0, 0, 1), clean: false });
-  };
+  const strip = (g: Ring): void => g.battle['tear']('back', true, g.foe.position.clone(), g.foe.position.clone().set(0, 0, 1));
 
-  it('묵언의 발사대가 하나 남으면 남은 쪽만 쏘고 그때도 알리며, 다 뜯기면 유도탄을 고르지 않는다', () => {
+  it('묵언의 등을 쏘는 도중에 뜯으면 남은 구체가 나오지 않고, 그 뒤로는 고르지 않는다', () => {
+    const fired = (torn: boolean): number => {
+      const g = calm(70);
+      g.send('swarm', 70);
+      const shots = (): number => g.events.filter((e) => e.type === 'shot' && e.who === 'foe').length;
+      g.run(3, () => ({}), () => shots() >= 4);
+      expect(g.count('locked')).toBe(1);
+      if (torn) strip(g);
+      g.run(2);
+      return shots();
+    };
+    expect(fired(true)).toBe(4);
+    expect(fired(false)).toBeGreaterThan(10);
     const g = calm(70);
-    strip(g, 0.36);
-    g.events.length = 0;
-    g.send('swarm', 70);
-    g.run(1.6);
-    const fired = g.events.filter((e) => e.type === 'shot' && e.who === 'foe').length;
-    expect(fired).toBeGreaterThan(3);
-    expect(fired).toBeLessThan(14);
-    expect(g.count('locked')).toBe(1);
-    strip(g, 0.18);
+    strip(g);
     for (const [distance, above] of [[75, 0], [40, 0], [40, 20], [75, 20]] as const) for (const last of [null, 'leap', 'rush'] as const) for (let i = 0; i < 12; i++) {
-      const move = FOE.mute.choose({ distance, above, facing: true, lost: false, last, raged: false, since: 0, random: () => i / 12, armed: (m) => g.battle['armed'](m) });
+      const move = FOE.mute.choose({ distance, above, facing: true, lost: false, last, raged: false, since: 0, random: () => i / 12, armed: (m) => g.battle['armed'](m), torn: 1, waited: 1, walled: false, open: () => true, loft: () => true, held: false });
       expect(move).not.toBe('swarm');
     }
   });

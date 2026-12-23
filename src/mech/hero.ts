@@ -132,19 +132,14 @@ function head(): Sink {
   return s;
 }
 
-/** 심장을 품은 가슴. 둥근 톱니 틀이 한가운데에 열려 있다. */
-function chest(): Sink {
+/** 화로가 박히는 자리(가슴뼈 기준)와 기운 각도. 어느 계열의 화로든 여기에 맞춘다. */
+export const CORE = { at: [0, 1.38, 1.5] as Vec3, lean: [-3, 0, 0] as Vec3 } as const;
+
+/** 가슴에 박은 화로: 팔각 틀, 톱니 고리, 눈금 고리, 어두운 우물, 네 발톱이 문 보석. */
+export function heroCore(): Sink {
   const s = new Sink();
-  const f = new Frame(s, [0, 0, 0]);
-  f.box([3.3, 3.0, 2.2], [0, 1.5, -0.2], BR.dark, { bevel: 0.06 });
-  f.box([3.1, 1.5, 2.5], [0, 0.72, 0.06], BR.brass, { top: [1.32, 1.24], cut: oct(0.8), bevel: 0.08 });
-  f.box([4.5, 1.5, 3.1], [0, 2.02, 0.06], BR.brass, { top: [0.9, 0.7], shift: [0, -0.26], cut: [...oct(0.8), [1, 1, 0, 0.92], [-1, 1, 0, 0.92]], bevel: 0.09 });
-  // 배를 두르는 띠
-  f.box([3.16, 0.46, 2.6], [0, 0.18, 0.04], BR.bronze, { cut: oct(0.8), bevel: 0.05 });
-  new Frame(s, [0, 0.18, 1.35]).fret(1.9, 0.3, [0, 0, 0], 5, BR.gold, 0.045, 0.035);
-  // 심장: 팔각 틀, 톱니 고리, 눈금 고리, 어두운 우물, 네 발톱이 문 보석
-  const core = new Frame(s, [0, 1.38, 1.5], [-3, 0, 0]);
-  core.lathe([0, 0, -0.2], [[1.42, 0], [1.42, 0.24], [1.34, 0.32], [1.2, 0.32], [1.2, 0.44], [1.13, 0.5], [0.98, 0.5], [0.98, 0.1]], BR.bronze, { rot: [90, 22.5, 0], seg: 8, paints: { 1: BR.gold, 3: BR.brass, 4: BR.gold, 5: BR.brass, 6: BR.dark } });
+  const core = new Frame(s, CORE.at, CORE.lean);
+  core.lathe([0, 0, -0.2], [[1.42, 0], [1.42, 0.24], [1.34, 0.32], [1.2, 0.32], [1.2, 0.44], [1.13, 0.5], [0.98, 0.5], [0.98, 0.1]], BR.bronze, { rot: [90, 22.5, 0], seg: 8, paints: { 1: BR.gold, 3: BR.brass, 4: BR.gold, 6: BR.dark } });
   core.gear([0, 0, 0.36], 0.93, 0.7, 0.24, BR.gold, 0);
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
@@ -156,6 +151,21 @@ function chest(): Sink {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     core.box([0.17, 0.5, 0.2], [Math.sin(a) * 0.62, Math.cos(a) * 0.62, 0.5], BR.gold, { rot: [16, 0, -a / DEG], top: [1.3, 1], bevel: 0.03 });
   }
+  return s;
+}
+
+/** 화로를 품은 가슴. 둥근 자리가 한가운데에 열려 있다. */
+function chest(): Sink {
+  const s = new Sink();
+  const f = new Frame(s, [0, 0, 0]);
+  f.box([3.3, 3.0, 2.2], [0, 1.5, -0.2], BR.dark, { bevel: 0.06 });
+  f.box([3.1, 1.5, 2.5], [0, 0.72, 0.06], BR.brass, { top: [1.32, 1.24], cut: oct(0.8), bevel: 0.08 });
+  f.box([4.5, 1.5, 3.1], [0, 2.02, 0.06], BR.brass, { top: [0.9, 0.7], shift: [0, -0.26], cut: [...oct(0.8), [1, 1, 0, 0.92], [-1, 1, 0, 0.92]], bevel: 0.09 });
+  // 배를 두르는 띠
+  f.box([3.16, 0.46, 2.6], [0, 0.18, 0.04], BR.bronze, { cut: oct(0.8), bevel: 0.05 });
+  new Frame(s, [0, 0.18, 1.35]).fret(1.9, 0.3, [0, 0, 0], 5, BR.gold, 0.045, 0.035);
+  // 화로가 박히는 어두운 자리. 화로를 뽑으면 드러난다
+  new Frame(s, CORE.at, CORE.lean).lathe([0, 0, -0.24], [[1.24, 0], [1.24, 0.16], [1.1, 0.2], [0.94, 0.06], [0, 0.04]], BR.iron, { rot: [90, 0, 0], seg: 24, paints: { 2: BR.dark, 3: BR.dark } });
   sym(s, (k) => {
     // 심장에서 어깨로 뻗는 층진 가슴판
     const p = new Frame(k.s, [1.44, 2.3, 1.26], [-20, 17, 9]);
@@ -462,7 +472,7 @@ export interface BladeParts {
 }
 
 export const BLADE = { tip: 14.6, base: 3.2, edge: 0.98, back: -0.85, offGrip: -1.35 } as const;
-export const HERO_RIG: RigSpec = { offGrip: BLADE.offGrip, wing: [34, 38], tail: [24, 22] };
+export const HERO_RIG: RigSpec = { offGrip: BLADE.offGrip, wing: [34, 38], fore: 6, tail: [24, 22] };
 
 /** 수정 칼. 황동 손잡이에 물린, 음조로 벼린 수정 날. */
 export function heroBlade(): BladeParts {
@@ -509,6 +519,7 @@ export function heroParts(): PartSet {
   const out: Record<string, ReturnType<Sink['toGeometry']>> = {
     head: head().toGeometry(),
     chest: chest().toGeometry(),
+    core: heroCore().toGeometry(),
     waist: waist().toGeometry(),
     hips: hips().toGeometry(),
     pack: pack().toGeometry(),

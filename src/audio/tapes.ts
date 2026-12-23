@@ -5,8 +5,8 @@ export type Tapes = Map<string, readonly AudioBuffer[]>;
 
 /** recorded는 겹쳐 만든 것, originals는 전문가가 완성한 것을 잘라 내기만 한 것이다. originals는 이용 약관 때문에 git에 올리지 않아 없을 수 있다. */
 const FILES = Object.keys(reels);
-/** 답이 없는 서버를 끝없이 기다리지 않는다. 배포본의 묶음(6MB쯤)을 느린 회선으로 받을 만큼은 준다. */
-const PATIENCE = 60000;
+/** 답이 없는 서버를 끝없이 기다리지 않는다. 배포본의 묶음(9MB쯤)을 1Mbps 회선으로도 받을 만큼은 준다. */
+const PATIENCE = 120000;
 
 /** 파일 이름 끝의 번호가 변형이다: hit_fist_01.ogg */
 const nameOf = (path: string): string | undefined => /([a-z_]+)_\d+\.ogg$/.exec(path)?.[1];

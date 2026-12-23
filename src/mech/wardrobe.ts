@@ -1,32 +1,76 @@
-import type { BufferGeometry, Mesh, Object3D } from 'three';
-import type { Mount } from '../game/events';
+import { Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
+import { CARRIES } from '../game/arms';
 import { repaint } from '../geo/repaint';
 import type { Sink } from '../geo/solid';
-import type { Line, Slot } from '../parts/catalog';
-import type { Outfit } from '../parts/part';
-import type { Armory } from './armory';
+import { LINES, SLOTS, type Line, type Slot, type TearSlot } from '../parts/catalog';
+import type { Outfit, Part } from '../parts/part';
+import { afterCore, afterJets } from './afterDrive';
+import { armAxis, armShapes, type Armory } from './armory';
 import { afterBlade, afterForeArm, afterPauldron, afterShin, afterWing } from './lineAfter';
 import { muteBlade, muteForeArm, mutePauldron, muteShin, muteWing } from './lineMute';
+import { muteCore, muteJets } from './muteDrive';
 import { PROTO } from './paints';
 import type { Body, BoneName } from './skeleton';
 
-/** 자리마다 바뀌는 뼈. 칼은 뼈가 아니라 손에 든 덩어리다. */
-const BONES: Record<Exclude<Slot, 'blade'>, readonly [BoneName, BoneName]> = {
+/** 자리마다 바뀌는 뼈. 짝이 있으면 왼쪽이 먼저다. 칼은 뼈가 아니라 손에 든 덩어리다. */
+export const BONES: Readonly<Record<TearSlot, readonly BoneName[]>> = {
   arms: ['foreL', 'foreR'],
   shoulders: ['pauldronL', 'pauldronR'],
   legs: ['shinL', 'shinR'],
   back: ['wingL', 'wingR'],
+  jets: ['pack', 'tailL', 'tailR'],
+  core: ['core'],
 };
 
-/** 자리마다 함께 바뀌는 무기. */
-const ARMS: Partial<Record<Slot, Mount>> = { arms: 'gun', shoulders: 'pod', back: 'cannon' };
+/** 가운데에 하나 달리는 것과, 왼쪽을 깎아 오른쪽에 뒤집어 다는 것. */
+export interface Cast {
+  one?: Sink;
+  pair?: Sink;
+}
+/** 뼈의 차례대로 늘어놓는다. */
+export const pour = ({ one, pair }: Cast): BufferGeometry[] => [...(one ? [one.toGeometry()] : []), ...(pair ? [pair.toGeometry(), pair.mirrored().toGeometry()] : [])];
 
-const SHAPES: Record<Exclude<Line, 'dawn'>, Record<Slot, () => Sink>> = {
-  mute: { blade: muteBlade, arms: muteForeArm, shoulders: mutePauldron, legs: muteShin, back: muteWing },
-  after: { blade: afterBlade, arms: afterForeArm, shoulders: afterPauldron, legs: afterShin, back: afterWing },
+const SHAPES: Readonly<Record<Exclude<Line, 'dawn'>, Readonly<Record<Slot, () => Cast>>>> = {
+  mute: {
+    blade: () => ({ one: muteBlade() }),
+    arms: () => ({ pair: muteForeArm() }),
+    shoulders: () => ({ pair: mutePauldron() }),
+    legs: () => ({ pair: muteShin() }),
+    back: () => ({ pair: muteWing() }),
+    jets: () => {
+      const { pack, tailL } = muteJets();
+      return { one: pack, pair: tailL };
+    },
+    core: () => ({ one: muteCore().core }),
+  },
+  after: {
+    blade: () => ({ one: afterBlade() }),
+    arms: () => ({ pair: afterForeArm() }),
+    shoulders: () => ({ pair: afterPauldron() }),
+    legs: () => ({ pair: afterShin() }),
+    back: () => ({ pair: afterWing() }),
+    jets: () => {
+      const { pack, tailL } = afterJets();
+      return { one: pack, pair: tailL };
+    },
+    core: () => ({ one: afterCore().core }),
+  },
 };
 
-/** 단 부품에 맞춰 여명의 모습을 바꾼다. 모양은 처음 달 때 한 번만 깎는다. */
+/** 새 부품이 날아오는 쪽. 왼쪽 부품 기준이고, 오른쪽은 뒤집는다. */
+const FROM: Readonly<Record<Slot, readonly [number, number, number]>> = { blade: [0, 7, 0], arms: [4.5, 0, 1], shoulders: [4.5, 2.5, 0], legs: [2.5, 0, 4], back: [1.5, 2, -5], jets: [2, -3, -4.5], core: [0, 0, 6] };
+
+/** 한 뼈에 함께 붙는 덩어리들. from은 붙기 전에 물러나 있는 자리다. */
+export interface Assembly {
+  readonly bone: Object3D;
+  readonly shapes: readonly { readonly geometry: BufferGeometry; readonly at: Vector3 }[];
+  readonly from: Vector3;
+}
+
+/** 부품의 모양을 정하는 것. 등급은 유물인지만 본다. */
+type Look = Pick<Part, 'slot' | 'line' | 'grade'>;
+
+/** 단 부품에 맞춰 여명의 모습을 바꾼다. 모양은 한 번만 깎는다. */
 export class Wardrobe {
   private readonly made = new Map<string, readonly BufferGeometry[]>();
 
@@ -35,47 +79,69 @@ export class Wardrobe {
     private readonly blade: Mesh,
     private readonly armory: Armory,
   ) {
-    for (const slot of ['blade', 'arms', 'shoulders', 'legs', 'back'] as const) this.made.set(`${slot}-dawn`, this.meshes(slot).map((m) => m.geometry));
+    for (const slot of SLOTS) this.made.set(`${slot}-dawn`, this.meshes(slot).map((m) => m.geometry));
   }
 
-  /** 이 자리를 이루는 덩어리들. 왼쪽이 먼저다. */
+  /** 모든 계열의 모양을 깎아 둔다. 싸우는 도중에 깎으면 화면이 끊긴다. */
+  prepare(): void {
+    for (const line of LINES) for (const slot of SLOTS) this.assemble({ slot, line, grade: 'stock' });
+  }
+
+  /** 이 자리를 이루는 덩어리들. */
   meshes(slot: Slot): readonly Mesh[] {
     return slot === 'blade' ? [this.blade] : BONES[slot].map((bone) => this.body.mesh(bone)!);
   }
 
-  /** 새 부품이 날아와 붙을 때 움직이는 것들과, 어느 쪽에서 오는지(1이면 왼쪽). */
-  movers(slot: Slot): readonly (readonly [Object3D, 1 | -1])[] {
-    const mount = ARMS[slot];
+  /** 새 부품이 날아와 붙을 때 움직이는 것들과, 날아오는 자리. */
+  movers(slot: Slot): readonly (readonly [Object3D, Vector3])[] {
+    const mount = CARRIES[slot];
     const weapon = mount && this.armory[mount];
-    return [...this.meshes(slot).map((m, i) => [m, i === 0 ? 1 : -1] as const), ...(weapon ? [[weapon.root, mount === 'cannon' ? -1 : 1] as const] : [])];
+    const [x, y, z] = FROM[slot];
+    const meshes = this.meshes(slot);
+    // 덩어리가 홀수면 첫째가 가운데의 것이다
+    const odd = meshes.length % 2;
+    const from = (side: number): Vector3 => new Vector3(x * side, y, z);
+    return [...meshes.map((m, i) => [m, from(i < odd ? 0 : (i - odd) % 2 ? -1 : 1)] as const), ...(weapon ? [[weapon.root, from(mount === 'cannon' ? -1 : 1)] as const] : [])];
   }
 
-  shape(slot: Slot, line: Line, proto: boolean): readonly BufferGeometry[] {
-    const key = `${slot}-${line}${proto ? '-proto' : ''}`;
+  /** 몸을 이루는 모양. 덩어리의 차례는 meshes와 같다. */
+  shape({ slot, line, grade }: Look): readonly BufferGeometry[] {
+    const relic = grade === 'proto';
+    const key = `${slot}-${line}${relic ? '-proto' : ''}`;
     let shape = this.made.get(key);
     if (!shape) {
-      if (proto) shape = this.shape(slot, line, false).map((g) => repaint(g, PROTO));
-      else {
-        const sink = SHAPES[line as Exclude<Line, 'dawn'>][slot]();
-        shape = slot === 'blade' ? [sink.toGeometry()] : [sink.toGeometry(), sink.mirrored().toGeometry()];
-      }
+      shape = relic ? this.shape({ slot, line, grade: 'stock' }).map((g) => repaint(g, PROTO)) : pour(SHAPES[line as Exclude<Line, 'dawn'>][slot]());
       this.made.set(key, shape);
     }
     return shape;
   }
 
+  /** 달기 전의 부품을 이루는 덩어리들. 함께 실려 오는 무기까지다. */
+  assemble(part: Look): readonly Assembly[] {
+    const { slot, line } = part;
+    const mount = CARRIES[slot];
+    const movers = this.movers(slot);
+    const origin = new Vector3();
+    const body = this.shape(part).map((geometry, i) => ({ bone: this.meshes(slot)[i]!.parent!, shapes: [{ geometry, at: origin }], from: movers[i]![1] }));
+    if (!mount) return body;
+    const axis = new Vector3(...armAxis(mount, line));
+    const arm = armShapes(mount, line, part.grade === 'proto').map((geometry, i) => ({ geometry, at: i === 0 ? origin : axis }));
+    // 팔의 포는 왼팔에 붙어 있고, 어깨의 것은 따로 논다
+    if (mount === 'gun') return body.map((a, i) => (i === 0 ? { ...a, shapes: [...a.shapes, ...arm] } : a));
+    return [...body, { bone: this.armory[mount].root.parent!, shapes: arm, from: movers.at(-1)![1] }];
+  }
+
   /** 바뀐 자리들을 돌려준다. */
   wear(worn: Outfit): Slot[] {
-    const changed: Slot[] = [];
-    for (const [slot, part] of Object.entries(worn) as [Slot, Outfit[Slot]][]) {
-      const shape = this.shape(slot, part.line, part.grade === 'proto');
+    return SLOTS.filter((slot) => {
+      const part = worn[slot];
+      const shape = this.shape(part);
       const meshes = this.meshes(slot);
-      if (meshes[0]!.geometry === shape[0]) continue;
+      if (meshes[0]!.geometry === shape[0]) return false;
       meshes.forEach((m, i) => { m.geometry = shape[i]!; });
-      const mount = ARMS[slot];
+      const mount = CARRIES[slot];
       if (mount) this.armory.fit(mount, part.line, part.grade === 'proto');
-      changed.push(slot);
-    }
-    return changed;
+      return true;
+    });
   }
 }

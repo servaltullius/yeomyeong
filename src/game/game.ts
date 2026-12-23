@@ -1,23 +1,30 @@
-import { Vector3 } from 'three';
+import { Line3, Vector3 } from 'three';
 import { Ballot } from '../audio/picks';
+import type { ShotId } from '../audio/cues';
 import { Synth } from '../audio/synth';
+import { calm } from '../core/calm';
 import { clamp, follow } from '../core/math';
 import { View } from '../gfx/renderer';
 import { LORE } from '../lore';
-import { ENEMY, SLOTS, SPOILS, type Slot } from '../parts/catalog';
-import { advance, equip, stow, type Stock } from '../parts/hangar';
-import { roll, threat, tune, worth, type Part } from '../parts/part';
+import { ENEMY, SLOTS, type Slot } from '../parts/catalog';
+import { advance, don, draft, dress, equip, felled, kept, owned, planned, refit, scar, stow, type Stock } from '../parts/hangar';
+import { alike, threat, tune, worth, type Outfit, type Part } from '../parts/part';
+import { burden, rigging, type Rigging } from '../parts/rigging';
 import type { Store } from '../parts/store';
+import type { Act } from '../ui/menu';
+import { listen } from '../ui/touch';
 import { Bay } from './bay';
 import { Battle, IDLE, type BattleEvent } from './battle';
 import { Chase } from './chase';
-import type { Act, Hud, Result } from './hud';
+import { trace, type Result } from './ending';
+import type { Hud } from './hud';
 import { Input } from './input';
-import { Mission } from './mission';
+import { Mission, type Goal } from './mission';
 import { reader, type Pilot } from './pilots';
 import { Room } from './room';
 import { Show } from './show';
-import { Tally } from './tally';
+import type { Eyes } from './sight';
+import { Tally, type Run } from './tally';
 import { FIRST, PLAIN, type FoeKind } from './tune';
 
 type Phase = 'title' | 'play' | 'pause' | 'result' | 'room' | 'bay' | 'broken';
@@ -45,7 +52,34 @@ const STOPS: Record<Slot, Stop> = {
   shoulders: { angle: 0.75, away: 15, up: 2, fov: 42 },
   legs: { angle: 0.6, away: 15, up: 0.5, fov: 42 },
   back: { angle: 2.5, away: 20, up: 2, fov: 44 },
+  jets: { angle: 2.85, away: 17, up: 0.5, fov: 42 },
+  core: { angle: 0.12, away: 13, up: 0.5, fov: 40 },
 };
+/** 공방에서 상대를 볼 때 상대가 서는 곳과, 큰 몸이라 물러서는 정도. */
+const RIVAL_AT = new Vector3(52, 0, -14);
+const RIVAL_AWAY = 1.15;
+/** 이긴 뒤 결과까지. 떨어진 무기를 박을 틈을 주고, 박으면 곧 넘어간다. */
+const AFTERGLOW = { win: 6, lose: 2.8, grafted: 1.2 };
+/** 한 번에 최대 내구의 이만큼 넘게 깎이면 결과 화면에 적어 둘 만큼 크게 맞은 것이다. */
+const DEEP = 0.06;
+/** 싸우지 않을 때 여명이 서는 곳. */
+const STAGE_Z = -14;
+/** 첫 화면. 카메라가 서는 각도와 거리, 보는 곳. 제목이 놓일 왼쪽을 비운다. */
+const COVER = { angle: Math.PI + 0.42, away: 29, up: 2.8, look: new Vector3(7.4, 9.6, 0), fov: 45 };
+/** 결과 화면에서 돌아온 몸을 비추는 자리. 여명의 앞쪽에서 가까이 본다. 벽에 가린 각도는 건너뛴다. */
+const RETURN = { angles: [0.6, -0.6, 1.2, -1.2, 2, -2, 2.7], berth: 13, away: 30, up: 3.4, look: 8.6, fallen: 4.5, fov: 42 };
+/** 결과의 글이 가리는 폭. 얻은 것을 늘어놓으면 더 넓다. */
+const RESULT_SHARE = { bare: 0.34, haul: 0.62 };
+/** 시운전 내내 왼쪽 위에 적어 둘 말. */
+const DRILL: Goal = { text: '시운전 중. Esc를 누르면 공방으로 돌아간다', count: null, to: null, target: null };
+/** 화면마다 내 태엽이 들리는 크기. 싸울 때는 멀리 깔린다. */
+const PURR: Record<Phase, number> = { title: 0.6, bay: 1, result: 0.4, play: 0.22, pause: 0, room: 0, broken: 0 };
+/** 출격하고 이만큼은 태엽이 또렷하다(초). */
+const WAKING = 2.4;
+/** 이어지는 소리를 모두 재운다. */
+const QUIET = { jet: 0, charge: 0, hum: 0, bore: 0 };
+/** 결과의 바늘이 기록을 훑기 시작하는 때(초). */
+const SWEEP = 0.35;
 /** 출격 장면에서 카메라가 서는 곳과 보는 곳. 여명을 기준으로 잡아, 바로 달려도 화면에 남는다. */
 const OPENING = { at: new Vector3(-13, 0, -30), look: new Vector3(0.5, 0, 10) };
 
@@ -65,6 +99,10 @@ export class Game {
   private synth: Synth | null = null;
   private audio: AudioContext | null = null;
   private clock = 0;
+  /** 출격한 때. */
+  private begunAt = -Infinity;
+  /** 이번 누름에 다른 소리를 이미 냈다고 단추의 소리에 알린다. */
+  private readonly rang: () => void;
   private readonly tally = new Tally();
   private ending = -1;
   /** 결과 화면에서 R이 하는 일. */
@@ -75,6 +113,14 @@ export class Game {
   /** 황동 공방에서 보는 자리와, 끌어서 돌린 각도. */
   private aimed: Slot | null = null;
   private spin = 0;
+  /** 공방에서 여명 대신 상대의 몸을 보고 있나. */
+  private spying = false;
+  /** 시운전 중인가. 얻은 것도 싸운 기록도 남기지 않는다. */
+  private trial = false;
+  /** 이번에 맞선 상대와 위험 단계. 이기면 다음으로 넘어가므로 나갈 때 적어 둔다. */
+  private met: Pick<Stock, 'rival' | 'danger'> = { rival: 'mute', danger: 1 };
+  /** 계기가 세계를 보는 눈. */
+  private readonly eyes: Eyes;
   private readonly stop = { ...WHOLE, look: new Vector3() };
   /** 소리 고르는 방과 결과 화면의 뒤편. 멈춘 싸움을 그대로 두거나, 여명이 서 있거나, 알아서 싸운다. */
   private backdrop: 'frozen' | 'stand' | 'spar' = 'stand';
@@ -94,16 +140,27 @@ export class Game {
     this.view = new View(canvas);
     this.chase = new Chase(this.view.camera);
     this.show = new Show(this.view, this.chase, hud, () => this.synth, () => this.clock);
+    this.eyes = { camera: this.view.camera, seam: (slot) => this.show.mark(slot), seat: (slot) => this.show.spot(slot) };
     this.battle = new Battle(this.show.hero, { kind: 'mute', actor: this.show.foe }, (e) => this.pending.push(e));
     this.input = new Input(canvas, () => this.phase === 'play');
     this.input.onRelease = () => {
-      if (this.phase === 'play') this.pause();
+      if (this.phase !== 'play') return;
+      if (this.trial) this.enter();
+      else this.pause();
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.phase === 'play') this.pause();
+      if (document.hidden && this.phase === 'play') {
+        if (this.trial) this.enter();
+        else this.pause();
+      }
       // 다른 창을 보는 동안에는 소리도 쉰다
-      if (this.phase === 'room' || this.phase === 'bay') this.synth?.mute(document.hidden);
+      if (this.phase !== 'play' && this.phase !== 'pause' && this.phase !== 'broken') this.synth?.mute(document.hidden);
     });
+    this.rang = listen(ui, '.room', (id) => this.synth?.play(id));
+    // 브라우저는 처음 누르기 전까지 소리를 막는다. 첫 화면에서 아무 데나 눌러도 켜지게 한다
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => {
+      if (this.phase === 'title' && this.audio?.state !== 'running') this.wake();
+    }, { capture: true });
     canvas.addEventListener('webglcontextlost', () => {
       this.room.close();
       this.bay.close();
@@ -119,13 +176,29 @@ export class Game {
   private lobby(): void {
     this.stand();
     this.view.aside(0);
-    this.synth?.mute(true);
+    this.synth?.mute(document.hidden);
     this.phase = 'title';
+    // 화면이 바뀌며 옮겨 간 초점에는 눈금 소리를 겹치지 않는다
+    this.rang();
+    this.greet();
+    if (!calm()) this.synth?.play('rent');
+  }
+
+  /** 단추를 누른 것에 어울리는 소리를 대신 낸다. */
+  private chime(id: ShotId): void {
+    this.synth?.play(id);
+    this.rang();
+  }
+
+  /** 첫 화면의 글과 고를 것들을 편다. */
+  greet(): void {
     const gate = this.tally.gate(this.stock);
     this.hud.title([
       ...(gate > 0 ? [{ label: `${gate}번째 문에서 출격`, run: () => this.start(gate) }, { label: '처음부터', run: () => this.start() }] : [{ label: '출격', run: () => this.start() }]),
-      this.toBay, this.toRoom,
-    ]);
+      this.toBay,
+      // 소리 고르기는 만드는 사람의 일이다. 배포본에서는 멈춤 화면에만 둔다
+      ...(import.meta.env.DEV ? [this.toRoom] : []),
+    ], this.stock.days);
   }
 
   private readonly toBay: Act = { label: LORE.bay, run: () => this.enter() };
@@ -138,6 +211,7 @@ export class Game {
   }
 
   private stand(): void {
+    this.synth?.recall();
     this.meet(this.stock.rival);
     this.clear();
     this.battle.fit(PLAIN, FIRST);
@@ -146,7 +220,7 @@ export class Game {
     this.pending.length = 0;
     this.chase.cancel();
     this.show.dress(this.stock.worn);
-    this.show.hero.place(0, -14, Math.PI);
+    this.show.hero.place(0, STAGE_Z, Math.PI);
   }
 
   /** 임무를 걷고 신의 광장으로 되돌린다. */
@@ -162,12 +236,30 @@ export class Game {
     void this.store.save(stock);
   }
 
+  /** 다음에 나가면 상대가 입고 나올 것과, 임무라면 문지기가 지고 올 짐. */
+  private get issue(): { rig: Rigging; cargo: Part | null } {
+    const { stock } = this;
+    const hunt = stock.hunts[stock.rival];
+    return {
+      rig: rigging(stock.rival, stock.danger, hunt, owned(stock), stock.next),
+      cargo: stock.sortie === 'raid' ? burden(stock.rival, stock.danger, hunt, stock.next) : null,
+    };
+  }
+
+  /** 공방에서 고쳐 저장하고 곧바로 입어 본다. */
+  private suit(stock: Stock): void {
+    this.keep(stock);
+    this.show.dress(stock.worn);
+  }
+
   /** 황동 공방에 들어간다. */
   private enter(): void {
     this.wake();
     this.hud.close();
     this.hud.show(false);
-    this.synth?.drive(0, 0);
+    this.synth?.drive(QUIET);
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.trial = this.spying = false;
     this.stand();
     this.phase = 'bay';
     this.view.aside(BAY_SHARE);
@@ -178,18 +270,55 @@ export class Game {
     this.bay.open({
       stock: () => this.stock,
       equip: (part) => {
-        this.keep(equip(this.stock, part.slot, part.id));
-        this.show.dress(this.stock.worn);
+        this.rang();
+        this.suit(equip(this.stock, part.slot, part.id));
         this.show.mount(part.slot);
       },
-      aim: (plan) => this.keep({ ...this.stock, ...plan }),
+      refit: (part, mod) => {
+        this.chime('refit');
+        this.suit(refit(this.stock, part.id, mod));
+      },
+      draft: (at) => {
+        this.chime('seat');
+        this.keep(draft(this.stock, at));
+      },
+      dress: (at) => {
+        const plan = this.stock.plans[at];
+        if (!plan) return;
+        this.chime('mount');
+        this.suit(dress(this.stock, plan));
+      },
+      deny: () => this.chime('empty'),
+      drill: () => {
+        this.chime('seat');
+        this.trial = true;
+        this.sortie(0);
+      },
+      rig: () => {
+        const { rig, cargo } = this.issue;
+        return { worn: rig, cargo };
+      },
+      aim: (plan) => {
+        this.chime('seat');
+        this.keep({ ...this.stock, ...plan });
+        this.meet(this.stock.rival);
+        this.show.present(this.spying ? this.issue.rig : null, RIVAL_AT);
+      },
       wear: (worn) => this.show.dress(worn),
-      look: (slot) => {
+      look: (slot, foe = false) => {
         this.aimed = slot;
         this.spin = 0;
+        if (foe !== this.spying) {
+          this.chime('seat');
+          this.spying = foe;
+          this.show.present(foe ? this.issue.rig : null, RIVAL_AT);
+        }
+        this.show.outline(slot, foe);
       },
+      hint: (slot) => this.show.outline(slot, this.spying),
+      portray: this.show.portraits.hang,
       spot: (slot) => {
-        const p = this.show.spot(slot).project(this.view.camera);
+        const p = (this.spying ? this.show.mark(slot) : this.show.spot(slot)).project(this.view.camera);
         return p.z < 1 ? p.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5, 0) : null;
       },
       gate: () => this.tally.gate(this.stock),
@@ -203,6 +332,7 @@ export class Game {
 
   /** 황동 공방의 카메라가 바라볼 곳. */
   private gaze(slot: Slot | null): Vector3 {
+    if (this.spying) return slot ? this.show.mark(slot) : RIVAL_AT.clone().setY(9);
     return slot ? this.show.spot(slot) : this.show.hero.position.clone().setY(9.6);
   }
 
@@ -212,7 +342,8 @@ export class Game {
     const want = this.aimed ? STOPS[this.aimed] : WHOLE;
     this.spin -= turn * 2.4;
     const k = follow(5.5, dt);
-    for (const key of ['away', 'up', 'fov'] as const) stop[key] += (want[key] - stop[key]) * k;
+    const away = want.away * (this.spying ? RIVAL_AWAY : 1);
+    for (const [key, to] of [['away', away], ['up', want.up], ['fov', want.fov]] as const) stop[key] += (to - stop[key]) * k;
     stop.angle += (want.angle + this.spin + Math.sin(this.clock * 0.24) * 0.05 - stop.angle) * k;
     stop.look.lerp(this.gaze(this.aimed), k);
     const a = show.hero.yaw + stop.angle;
@@ -225,7 +356,8 @@ export class Game {
     this.wake();
     this.hud.close();
     this.hud.show(false);
-    this.synth?.drive(0, 0);
+    this.show.whole();
+    this.synth?.drive(QUIET);
     if (!midway) this.stand();
     this.backdrop = midway ? 'frozen' : 'stand';
     this.phase = 'room';
@@ -236,7 +368,7 @@ export class Game {
         this.stand();
         this.backdrop = on ? 'spar' : 'stand';
         this.view.aside(on ? ROOM_SHARE : STAND_SHARE);
-        this.synth?.drive(0, 0);
+        this.synth?.drive(QUIET);
         if (on) this.spar();
       },
       leave: () => {
@@ -258,25 +390,36 @@ export class Game {
 
   /** 출격한다. passed는 이미 넘은 문의 수. 임무에서 쓰러져 마지막 문에서 다시 설 때만 쓴다. */
   start(passed = 0): void {
-    const { stock, battle, show, chase, hud } = this;
+    this.trial = false;
+    this.sortie(passed);
+  }
+
+  private sortie(passed: number): void {
+    // 같은 날을 한 번 더 산다
+    if (!this.trial) this.keep({ ...this.stock, days: this.stock.days + 1 });
+    const { stock, battle, show, chase, hud, trial } = this;
     this.wake();
+    this.synth?.recall();
     void this.input.capture();
     this.bay.close();
     this.view.aside(0);
     this.hud.close();
     this.meet(stock.rival);
-    const raid = stock.sortie === 'raid';
-    hud.reset(stock.rival, stock.danger, raid, stock.worn.blade);
+    const raid = stock.sortie === 'raid' && !trial;
+    hud.reset(stock.rival, stock.danger, show.portraits.keep);
     hud.show(true);
     hud.fadeKeys(false);
-    this.tally.start(stock, passed);
-    battle.fit(tune(stock.worn), threat(stock.danger));
+    this.met = { rival: stock.rival, danger: stock.danger };
+    if (!trial) this.tally.start(stock, passed);
+    const gear = { ...this.issue, worn: stock.worn, drill: trial };
+    battle.fit(tune(stock.worn), threat(stock.danger), gear);
     this.clear();
     battle.reset();
     show.reset();
     show.dress(stock.worn);
     chase.cancel();
     this.pending.length = 0;
+    show.load(gear.rig, gear.cargo, () => this.view.render(0, this.clock));
     if (raid) {
       this.mission = new Mission(battle, (e) => this.pending.push(e));
       this.mission.begin(passed);
@@ -285,10 +428,12 @@ export class Game {
       battle.terrain.roofs = this.view.town.roofs;
     } else {
       battle.engage();
-      hud.announce(LORE.arena, `${ENEMY[stock.rival].name}, ${ENEMY[stock.rival].what}`);
+      if (trial) hud.announce('시운전', '상대는 맞기만 하고, 뜯긴 자리는 6초 뒤 다시 붙는다');
+      else hud.announce(LORE.arena, `${ENEMY[stock.rival].name}, ${ENEMY[stock.rival].what}`);
     }
     chase.snap(0, show.hero.position);
     this.phase = 'play';
+    this.begunAt = this.clock;
     this.ending = -1;
     this.input.drop();
     this.reveal();
@@ -330,6 +475,7 @@ export class Game {
       this.input.drop();
       this.phase = 'play';
     };
+    this.rang();
     this.hud.pause([
       { label: '이어서 싸우기', run: resume },
       { label: '그만두기', run: () => this.finish(this.verdict ?? 'quit') },
@@ -348,10 +494,39 @@ export class Game {
     this.battle.settle();
     this.backdrop = end === 'quit' ? 'frozen' : 'stand';
     this.hud.show(false);
+    // 멈춘 싸움을 뒤에 두면 세계를 다시 셈하지 않는다. 벌어져 있던 시간과 울리던 소리를 여기서 거둔다
+    this.show.whole();
+    this.synth?.recall();
+    this.synth?.drive(QUIET);
+    this.synth?.mute(document.hidden);
     if (document.pointerLockElement) document.exitPointerLock();
     const { mission, show, stock, tally } = this;
-    const { worn, rival } = stock;
     const run = tally.finish(stock, end, mission && mission.passed, show.hurtCount, show.best);
+    this.view.aside(run.got.gained.length > 0 ? RESULT_SHARE.haul : RESULT_SHARE.bare);
+    if (this.backdrop === 'stand') this.present();
+    this.report(end, run, stock.worn);
+  }
+
+  /** 돌아온 몸을 앞에서 비춘다. 쓰러졌으면 쓰러진 몸을 낮게 본다. */
+  private present(): void {
+    const { hero } = this.show;
+    const { angles, away, up, look, fallen, fov } = RETURN;
+    const from = (angle: number): Vector3 => new Vector3(Math.sin(hero.yaw + angle) * away, up, Math.cos(hero.yaw + angle) * away).add(hero.position);
+    const eye = hero.position.clone().setY(hero.position.y + look);
+    // 이긴 상대가 아직 서 있으면 그 몸도 앞을 가린다
+    const foe = this.battle.foe.mode === 'gone' ? null : this.show.foe.position.clone().setY(eye.y);
+    const clear = (at: Vector3): boolean => (this.chase.terrain?.seen(eye, at) ?? true) && (!foe || new Line3(eye, at).closestPointToPoint(foe, true, new Vector3()).distanceTo(foe) > RETURN.berth);
+    const angle = angles.find((a) => clear(from(a))) ?? angles[0]!;
+    const high = (): number => (this.battle.hero.mode === 'down' ? fallen : look);
+    this.chase.play({ at: () => from(angle + (calm() ? 0 : Math.sin(this.clock * 0.13) * 0.05)), look: () => hero.position.clone().setY(hero.position.y + high()), fov, in: 0, hold: Infinity, out: 1 });
+  }
+
+  /** 결과를 보여 준다. fused는 싸우다 박은 것까지 입은 차림이다. */
+  private report(end: Result['end'], run: Run, fused: Outfit): void {
+    const { mission, stock, tally } = this;
+    // 문에서 이어 서는 사이에 버려진 부품은 되돌릴 수 없다
+    const left = kept(stock, run.left, fused);
+    const { worn, rival } = stock;
     const { got } = run;
     const gate = tally.gate(stock);
     const again: Act = gate > 0
@@ -359,12 +534,24 @@ export class Game {
       : { label: got.opened ? `위험 ${got.opened} ${ENEMY[rival].name}에게 출격` : '다시 싸우기', key: 'R', run: () => this.start() };
     this.redo = again.run;
     // 더 좋은 것을 얻었으면 갈아 끼우러 가는 것이 먼저다. 다시 설 문이 있으면 그 문부터 권한다
-    const rises = gate === 0 && got.gained.some((p) => !got.dropped.includes(p) && worth(p) > worth(worn[p.slot]));
+    const rises = gate === 0 && got.gained.some((p) => !got.dropped.some((d) => d.id === p.id) && worth(p) > worth(worn[p.slot]));
     const acts = rises ? [this.toBay, again] : [again, this.toBay];
-    this.hud.result({
-      end, seconds: run.seconds, hurt: run.hurt, best: run.best, haul: got, worn, rival,
-      raid: mission && { wrecks: run.wrecks, retries: run.retries, prized: run.prized, passed: mission.passed },
-    }, [...acts, this.toRoom]);
+    // 싸우다 박은 것이 마음에 들지 않으면 나갈 때 차림으로 되돌린다. 되돌린 것도 다시 되돌릴 수 있다
+    if (!alike(left, fused)) {
+      const back = alike(worn, left);
+      acts.push({
+        label: back ? '싸우다 박은 차림으로' : '나갈 때 차림으로',
+        run: () => {
+          this.suit(dress(this.stock, planned(back ? fused : left)));
+          this.report(end, run, fused);
+        },
+      });
+    }
+    if (!calm()) {
+      this.synth?.play('rent');
+      if (trace({ end, run })) this.synth?.play('trace', 1, undefined, SWEEP);
+    }
+    this.hud.result({ end, run, worn, ...this.met, passed: mission && mission.passed }, acts, this.show.portraits.hang);
   }
 
   /** 실제 시간 real초만큼 나아가고 한 장 그린다. */
@@ -376,13 +563,15 @@ export class Game {
     const { battle, show, chase, hud, input, view } = this;
     if (input.restart) {
       input.restart = false;
-      if (this.phase === 'result') this.redo();
+      // 쓰러지며 두드리던 수리가 결과를 넘겨 버리지 않게 한다
+      if (this.phase === 'result' && hud.hears) this.redo();
       else if (this.phase === 'bay') this.start(this.tally.gate(this.stock));
     }
     const [lookX, lookY] = input.takeLook();
     const typed = input.read(chase.steer, chase.yaw);
     const spar = this.phase === 'room' && this.backdrop === 'spar';
     if (this.phase === 'pause' || ((this.phase === 'room' || this.phase === 'result') && this.backdrop === 'frozen')) {
+      if (this.phase === 'result') show.portraits.step();
       view.render(0, this.clock);
       return;
     }
@@ -398,17 +587,17 @@ export class Game {
     });
     this.flush();
     if (playing) {
-      if (battle.foe.mode !== 'drop' && this.ending < 0) this.tally.run.seconds += dt;
-      hud.fadeKeys(this.tally.run.seconds > 12);
+      if (!this.trial && battle.foe.mode !== 'drop' && this.ending < 0) this.tally.pass(dt, battle.hero.hp / battle.hero.max);
+      hud.fadeKeys(!this.trial && this.tally.run.seconds > 12);
     }
     if (playing || spar) this.endCheck(dt);
     const heroAt = show.hero.position;
     if (this.phase === 'title' || (this.phase === 'room' && !spar)) {
       // 해를 등지고 선 모습. 눈과 홈의 빛, 젖은 바닥의 반사가 먼저 보인다.
       show.hero.yaw = Math.PI;
-      const a = Math.PI + 0.42 + Math.sin(this.clock * 0.11) * 0.22;
-      const r = 25;
-      chase.play({ at: new Vector3(heroAt.x + Math.sin(a) * r, 2.6, heroAt.z + Math.cos(a) * r), look: new Vector3(heroAt.x + 6.5, 11, heroAt.z), fov: 45, in: 0, hold: 9, out: 1 });
+      const { angle, away, up, look, fov } = COVER;
+      const a = angle + Math.sin(this.clock * 0.11) * 0.035;
+      chase.play({ at: new Vector3(heroAt.x + Math.sin(a) * away, up, heroAt.z + Math.cos(a) * away), look: look.clone().add(heroAt), fov, in: 0, hold: 9, out: 1 });
     }
     if (this.phase === 'bay') {
       show.hero.yaw = Math.PI;
@@ -423,9 +612,12 @@ export class Game {
     view.unveil(chase.sight, chase.veil, chase.shells, chase.perch);
     // 연출이 이번 프레임의 카메라로 자리를 잡게, 먼저 행렬을 맞춘다
     view.camera.updateMatrixWorld();
+    if (this.phase === 'bay') this.bay.follow();
+    show.purr = playing && this.clock - this.begunAt < WAKING ? 1 : PURR[spar ? 'play' : this.phase];
     show.frame(dt, stepped, battle);
-    hud.update(dt, battle, view.camera, playing ? (this.mission?.goal ?? null) : null);
-    this.bay.follow();
+    hud.update(dt, battle, this.eyes, this.trial ? DRILL : (this.mission?.goal ?? null));
+    // 공방과 결과 화면에 걸 부품 사진을 틈틈이 찍는다
+    if (!playing) show.portraits.step();
     view.render(dt, this.clock);
   }
 
@@ -442,44 +634,56 @@ export class Game {
     return this.battle.freeze > 0;
   }
 
-  /** 떨어진 부품은 그 자리에서 정해지고 저장된다. 싸우다 창이 닫혀도 잃지 않는다. 마지막 것은 적이 터질 때 보여 준다. */
+  /** 뜯은 것과 박은 것은 그 순간 저장된다. 싸우다 창이 닫혀도 잃지 않는다. 무기는 쓰러뜨린 순간 들어오고, 적이 터질 때 보여 준다. */
   private collect(e: BattleEvent): void {
-    if (e.type === 'spoil') {
-      const last = e.order === SPOILS.length - 1;
-      const part = this.gain(SPOILS[e.order]!, e.clean);
-      if (last) {
-        const [stock, opened] = advance(this.stock);
-        this.tally.run.got = { ...this.tally.run.got, opened };
-        this.keep(stock);
-        return;
-      }
-      this.show.drop(part.grade);
-      this.hud.loot(part);
-    } else if (e.type === 'explode') {
-      const part = this.tally.run.got.gained.at(-1);
-      if (!part) return;
-      this.show.drop(part.grade);
-      this.hud.loot(part);
-    } else if (e.type === 'wreck') {
-      if (e.own) this.tally.run.wrecks++;
-      if (e.kind !== 'bastion' || this.tally.run.prized) return;
-      // 관문을 지키던 것은 어느 자리든 하나를 내놓는다. 모아 베기로 뜯은 것만큼 좋은 것이 나온다
-      this.tally.run.prized = true;
-      const part = this.gain(SLOTS[Math.floor(Math.random() * SLOTS.length)]!, true);
-      this.show.drop(part.grade);
-      this.hud.loot(part);
+    const { battle, tally } = this;
+    if (this.trial) {
+      if (e.type === 'tear') this.hud.loot(e.part);
+      return;
     }
+    if (e.type === 'tear') {
+      if (e.site !== 'blade') {
+        if (e.site === 'cargo') tally.run.prized = true;
+        this.gain(scar(this.stock, battle.kind, e.site), e.part, e.clean);
+        tally.note('tear', e.part);
+      }
+      this.hud.loot(e.part);
+    } else if (e.type === 'fall' && e.who === 'foe') {
+      const [stock, opened] = advance(felled(this.stock, battle.kind));
+      this.gain(stock, battle.prize, battle.prize === battle.rig.blade);
+      tally.run.got = { ...tally.run.got, opened };
+    } else if (e.type === 'graft') {
+      tally.note('graft', e.part);
+      const [stock, over] = don(this.stock, e.part, this.borne);
+      // 자리가 없어 버렸던 것도 박으면 다시 내 것이다
+      tally.run.got = { ...tally.run.got, dropped: tally.run.got.dropped.filter((p) => p.id !== e.part.id) };
+      this.note(over);
+      this.keep(stock);
+      if (this.ending >= 0) this.ending = Math.max(this.ending, AFTERGLOW.win - AFTERGLOW.grafted);
+    } else if (e.type === 'wreck' && e.own) tally.run.wrecks++;
+    else if (e.type === 'mend') tally.note('mend');
+    else if ((e.type === 'hurt' || e.type === 'scour' || (e.type === 'bite' && e.who === 'hero')) && e.damage > battle.hero.max * DEEP) tally.note('hurt');
   }
 
-  /** 뜯어낸 부품 하나를 정해 들여놓는다. */
-  private gain(slot: Slot, clean: boolean): Part {
-    const { danger, next } = this.stock;
-    const part = roll(this.battle.kind, slot, danger, clean, next, Math.random);
-    const [stock, over] = stow(this.stock, part);
+  /** 뜯어낸 부품 하나를 들여놓는다. */
+  private gain(from: Stock, part: Part, clean: boolean): void {
     const { got } = this.tally.run;
-    this.tally.run.got = { ...got, gained: [...got.gained, part], dropped: [...got.dropped, ...over] };
+    this.tally.run.got = { ...got, gained: [...got.gained, part], broken: clean ? got.broken : [...got.broken, part.id] };
+    const [stock, over] = stow(from, part, this.borne);
+    this.note(over);
     this.keep(stock);
-    return part;
+  }
+
+  /** 자리가 모자라 버린 것을 적어 둔다. */
+  private note(over: readonly Part[]): void {
+    const { got } = this.tally.run;
+    this.tally.run.got = { ...got, dropped: [...got.dropped, ...over] };
+  }
+
+  /** 나갈 때 입은 것은 창고가 넘쳐도 가장 나중에 버린다. 결과 화면에서 그 차림으로 되돌릴 수 있어야 한다. */
+  private get borne(): ReadonlySet<number> {
+    const { left } = this.tally.run;
+    return new Set(SLOTS.map((s) => left[s].id));
   }
 
   /** 카메라가 자리를 바꾸는 순간들. */
@@ -519,10 +723,11 @@ export class Game {
     // 이겼으면 적이 터져 사라질 때까지 보여 준다
     if (!verdict || (verdict === 'win' && this.battle.foe.mode !== 'gone')) return;
     this.ending = Math.max(this.ending, 0) + dt;
-    if (this.ending <= (verdict === 'win' ? 3.4 : 2.8)) return;
+    if (this.ending <= AFTERGLOW[verdict]) return;
     // 쓰러지기 전에 쏜 것이 아직 날아가고 있으면 끝까지 본다. 그것이 적을 쓰러뜨리면 이긴 것이다
     if (verdict === 'lose' && this.battle.unsettled) return;
-    if (this.phase === 'room') this.spar();
-    else this.finish(verdict);
+    if (this.phase === 'room') return this.spar();
+    this.rang();
+    this.finish(verdict);
   }
 }

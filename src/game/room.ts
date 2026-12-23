@@ -1,5 +1,5 @@
-import { CUES, GROUPS, NONE, type Cue, type CueId } from '../audio/catalog';
-import type { Ballot } from '../audio/picks';
+import { CUES, GROUPS, NONE, type Cue, type CueId, type Picks } from '../audio/catalog';
+import { aside, FORMER, lay, prior, type Ballot } from '../audio/picks';
 import { render, type Synth } from '../audio/synth';
 
 export interface RoomHost {
@@ -21,7 +21,7 @@ const button = (cls: string, html: string, onClick: () => void): HTMLButtonEleme
 /** 파형 그림의 칸 수. */
 const BARS = 150;
 
-/** 소리 고르는 방. 자리마다 서너 가지를 들어 보고 하나를 고른다. */
+/** 소리 고르는 방. 자리마다 황동 거신의 소리와 앞서 쓰던 것들을 견주어 하나를 고른다. */
 export class Room {
   private readonly root = document.createElement('div');
   private readonly main = document.createElement('section');
@@ -75,7 +75,7 @@ export class Room {
 
   private key(e: KeyboardEvent): void {
     if (!this.host || e.ctrlKey || e.altKey || e.metaKey) return;
-    const n = /^(?:Digit|Numpad)([0-4])$/.exec(e.code)?.[1];
+    const n = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
     // 숫자를 꾹 눌러도 한 번만 한다
     if (n && e.repeat) return;
     if (n === '0') this.pick(NONE);
@@ -160,6 +160,54 @@ export class Room {
     });
   }
 
+  /** 앞서 골라 둔 소리를 모두 쓰고 있나. */
+  private get reverted(): boolean {
+    return (Object.keys(FORMER) as CueId[]).every((id) => this.ballot.now[id] === FORMER[id]);
+  }
+
+  /** 앞서 골라 둔 소리로 한꺼번에 되돌리거나, 되돌리기 전에 고르고 있던 것으로 돌아간다. 앞서 고른 적 없는 자리는 그대로 둔다. */
+  private revert(): void {
+    const { host, ballot } = this;
+    if (!host) return;
+    this.turn++;
+    const ids = Object.keys(FORMER) as CueId[];
+    const old = aside();
+    const back = this.reverted ? (old ?? {}) : null;
+    this.say('');
+    try {
+      lay(back ? null : prior(ballot.now, old, ids), ids);
+    } catch (error) {
+      // 적어 두지 못하면 되돌아올 길이 없으므로 바꾸지 않는다
+      console.warn(error);
+      this.say(error instanceof Error ? error.message : '');
+      return;
+    }
+    for (const id of ids) {
+      const take = back ? back[id] : FORMER[id];
+      if (ballot.now[id] === take) continue;
+      const done = ballot.choose(id, take);
+      host.synth?.chosen(id);
+      done.catch((error: unknown) => {
+        console.warn(error);
+        host.synth?.chosen(id);
+        // 돌아가지 못했으면 돌아갈 곳을 다시 적어 둔다
+        if (back) this.recall(back, ids);
+        this.say(`고른 소리를 저장하지 못했습니다. ${error instanceof Error ? error.message : ''}`);
+        this.mark();
+      });
+    }
+    this.mark();
+  }
+
+  /** 돌아갈 곳을 다시 적는다. 이것마저 막혀 있으면 어쩔 수 없다. */
+  private recall(picks: Picks, ids: readonly CueId[]): void {
+    try {
+      lay(picks, ids);
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
   private spar(): void {
     if (!this.host?.spar) return;
     this.sparring = !this.sparring;
@@ -189,7 +237,9 @@ export class Room {
         nav.append(b);
       }
     }
-    side.append(count, nav, button('leave', '<kbd>Esc</kbd>돌아가기', () => this.close()));
+    side.append(count, nav);
+    if (Object.keys(FORMER).length > 0) side.append(button('former', '', () => this.revert()));
+    side.append(button('leave', '<kbd>Esc</kbd>돌아가기', () => this.close()));
     return side;
   }
 
@@ -205,7 +255,7 @@ export class Room {
       row.className = 'take';
       row.dataset['take'] = take.id;
       const playable = host.synth?.playable(take) ?? false;
-      const hear = button('hear', `<kbd>${i + 1}</kbd><b>${take.name}</b><div class="wave" style="--long:${cue.kind === 'bed' ? cue.seconds : span(cue)}s"><canvas></canvas><i></i></div><span>${take.note}</span>`, () => this.listen(take.id));
+      const hear = button('hear', `<kbd>${i + 1}</kbd><b>${take.name}${FORMER[cue.id] === take.id ? '<em>전에 고름</em>' : ''}</b><div class="wave" style="--long:${cue.kind === 'bed' ? cue.seconds : span(cue)}s"><canvas></canvas><i></i></div><span>${take.note}</span>`, () => this.listen(take.id));
       hear.setAttribute('aria-label', `${take.name} 듣기. ${take.note}`);
       const pick = button('pick', '이걸로', () => this.pick(take.id));
       hear.disabled = !playable;
@@ -233,7 +283,7 @@ export class Room {
     say.textContent = this.trouble || (host.synth ? '' : '소리 장치를 켤 수 없어 들려드리지 못합니다. 스피커를 연결한 뒤 다시 열어 주세요.');
     main.append(say);
     const help = document.createElement('small');
-    help.innerHTML = `<kbd>1</kbd>~<kbd>${cue.takes.length}</kbd> 듣기 <kbd>Enter</kbd> 고르기 <kbd>↑</kbd><kbd>↓</kbd> 다른 소리`;
+    help.innerHTML = `<kbd>1</kbd>${cue.takes.length > 1 ? `~<kbd>${cue.takes.length}</kbd>` : ''} 듣기 <kbd>Enter</kbd> 고르기 <kbd>↑</kbd><kbd>↓</kbd> 다른 소리`;
     main.append(help);
     this.mark();
     root.querySelector('.cue.on')?.scrollIntoView({ block: 'nearest' });
@@ -266,6 +316,8 @@ export class Room {
       spar.innerHTML = `<kbd>F</kbd>${this.sparring ? '싸움 끄기' : '싸움 보며 듣기'}`;
       spar.setAttribute('aria-pressed', String(this.sparring));
     }
+    const former = root.querySelector<HTMLElement>('.former');
+    if (former) former.textContent = !this.reverted ? '전에 고른 소리로' : aside() ? '되돌리기 전 소리로' : '황동 거신의 소리로';
     root.querySelector('.count')!.textContent = `${CUES.length}개 중 ${CUES.filter((c) => picks[c.id]).length}개 정함`;
   }
 
@@ -301,7 +353,8 @@ export class Room {
 }
 
 /** 파형으로 보여 줄 길이(초). */
-const span = (cue: Cue): number => (cue.id === 'explode' ? 5 : cue.id === 'slam' ? 2.4 : 1.6);
+const span = (cue: Cue): number => LONG[cue.id] ?? 1.6;
+const LONG: Partial<Record<CueId, number>> = { explode: 5, sigh: 4, fall: 3, down: 3, slam: 2.4, collapse: 2.4, gate: 2.4, ignite: 2.4, toll: 2, trace: 2 };
 
 function bars(d: Float32Array): Float32Array {
   const out = new Float32Array(BARS);

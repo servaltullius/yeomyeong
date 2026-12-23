@@ -324,6 +324,8 @@ describe('잡졸의 다리', () => {
       squad.update(dt, r.battle.troops.list);
       if (i < 90) continue;
       const now = Array.from({ length: feet }, (_, k) => at(`${kind}Foot`, k));
+      // 옆으로 걸어도 두 발이 겹치지 않는다. 발의 폭은 2.4다
+      if (kind === 'walker') expect(Math.hypot(now[0]!.x - now[1]!.x, now[0]!.z - now[1]!.z)).toBeGreaterThan(2.4);
       now.forEach((p, k) => {
         expect(p.y).toBeGreaterThan(leg.ankle - 0.01);
         const grounded = p.y < leg.ankle + 0.001 && was[k] && was[k]!.y < leg.ankle + 0.001;
@@ -447,25 +449,15 @@ describe('잡졸의 등장과 잔해', () => {
     }
   });
 
-  it('부품의 빛이 선 잔해는 새 잔해에 밀려 사라지지 않는다', async () => {
+  it('잔해가 넘치면 오래된 것부터 치운다', async () => {
     const { Debris } = await import('../src/fx/debris');
-    const { Beacons } = await import('../src/fx/beacon');
-    const scene = new Object3D();
-    const debris = new Debris(scene, new MeshBasicMaterial(), [new Color(), new Color()] as never);
-    const beacons = new Beacons({} as never);
-    const drop = (n: number): void => {
-      for (let i = 0; i < n; i++) debris.detach(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()), new Vector3(0, 5, 0), new Vector3(), 1);
-    };
-    drop(3);
-    const [prize] = debris.wrecks;
-    beacons.add(prize!, 'proto', [1, 1, 1]);
-    drop(9);
+    const debris = new Debris(new Object3D(), new MeshBasicMaterial(), [new Color(), new Color()] as never);
+    for (let i = 0; i < 9; i++) debris.detach(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()), new Vector3(0, 5, 0), new Vector3(), 1);
+    const last = debris.wrecks.slice(-4);
+    const [first] = debris.wrecks;
     debris.trim(4);
-    expect(debris.wrecks.length).toBe(4);
-    expect(debris.wrecks).toContain(prize);
-    expect(prize!.object.parent).not.toBeNull();
-    // 나머지는 오래된 것부터 치운다
-    expect(debris.wrecks.slice(1).every((w) => !w.kept)).toBe(true);
+    expect(debris.wrecks).toEqual(last);
+    expect(first!.object.parent).toBeNull();
     debris.clear();
     expect(debris.wrecks.length).toBe(0);
   });

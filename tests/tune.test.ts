@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GUNS, PODS, Rack } from '../src/game/arms';
 import { FIRST, PLAIN, type Threat, type Trait, type Tune } from '../src/game/tune';
 import { FOE } from '../src/game/foes';
 import { make } from './ring';
@@ -121,7 +122,7 @@ describe('특성', () => {
   it('버팀쇠는 잇달아 날아드는 연발탄도 다음 한 발에 끝나지 않고 버틴다', () => {
     const g = faceOff(having('stand'), { damage: 500 });
     g.stand(40);
-    g.battle['salvos'].push({ volley: FOE.mute.arms[0]!.volley, t: 0, nth: 0, side: true, told: false });
+    g.battle['salvos'].push({ volley: FOE.mute.arms[0]!.volley, t: 0, nth: 0, side: true, told: false, needs: 'arms' });
     g.run(3, () => ({}), () => g.traits().length > 0);
     const from = g.count('bite');
     g.run(0.6);
@@ -207,16 +208,47 @@ describe('특성', () => {
 });
 
 describe('뜯어낸 부품', () => {
-  it('쓰러뜨리면 다섯 자리가 차례로 하나씩 나온다', () => {
-    const g = faceOff({ hull: 1e4, attack: 4 });
-    g.run(120, mash, () => g.battle.foe.mode === 'gone');
-    expect(g.events.flatMap((e) => (e.type === 'spoil' ? [e.order] : []))).toEqual([0, 1, 2, 3, 4]);
-    expect(g.events.some((e) => e.type === 'spoil' && e.clean)).toBe(false);
+  const torn = (g: ReturnType<typeof faceOff>): [string, boolean][] => g.events.flatMap((e) => (e.type === 'tear' ? [[e.site, e.clean]] : []) as [string, boolean][]);
+
+  it('베기만 해서 쓰러뜨려도 무너뜨릴 때마다 하나씩 깨져 나오고, 같은 자리가 두 번 나오지 않으며, 무기가 마지막이다', () => {
+    const g = faceOff({ hull: 1e4 });
+    g.battle['foeCool'] = 0;
+    g.run(300, mash, () => g.battle.foe.mode === 'gone');
+    const sites = torn(g).map(([site]) => site);
+    expect(sites.length).toBeGreaterThan(2);
+    expect(sites.length).toBeLessThanOrEqual(g.count('stagger') + 1);
+    expect(new Set(sites).size).toBe(sites.length);
+    expect(sites.at(-1)).toBe('blade');
+    expect(torn(g).some(([, clean]) => clean)).toBe(false);
   });
 
-  it('한 번에 여러 장갑이 뜯겨도 빠지지 않고, 모아 베기로 뜯으면 깨끗하다', () => {
+  it('단번에 쓰러뜨리면 나오는 것은 무기 하나뿐이고, 모아 베기였으면 온전하다', () => {
     const g = faceOff({ output: 100 });
-    g.run(4, (t) => ({ charge: t < 0.9 }), () => g.battle.foe.mode === 'gone');
-    expect(g.events.flatMap((e) => (e.type === 'spoil' ? [[e.order, e.clean]] : []))).toEqual([0, 1, 2, 3, 4].map((n) => [n, true]));
+    g.run(6, (t) => ({ charge: t < 0.9 }), () => g.battle.foe.mode === 'gone');
+    expect(torn(g)).toEqual([['blade', true]]);
+  });
+});
+
+describe('화면 빠르기와 연발', () => {
+  it.each([30, 60, 75, 144, 240])('1초에 %d번 그려도 총과 유도탄은 정한 간격으로 나간다', (fps) => {
+    const steps = Math.ceil(120 / fps - 1e-6);
+    const dt = 1 / fps / steps;
+    const rack = new Rack();
+    rack.reset();
+    // 오래 쉬었다고 첫 발들이 몰려 나가지도 않는다
+    for (let t = 0; t < 5; t += dt) rack.tick(dt, 1, () => {});
+    const shots: number[] = [];
+    const pods: number[] = [];
+    rack.loose();
+    for (let t = 0; t < 3; t += dt) {
+      rack.tick(dt, 1, () => {});
+      if (rack.pull()) shots.push(t);
+      if (rack.shed() !== null) pods.push(t);
+    }
+    const mean = (at: number[]): number => (at.at(-1)! - at[0]!) / (at.length - 1);
+    expect(Math.abs(mean(shots) - GUNS.dawn.every)).toBeLessThan(dt / 20);
+    expect(Math.min(...shots.slice(1).map((t, i) => t - shots[i]!))).toBeGreaterThan(GUNS.dawn.every - dt * 1.01);
+    expect(pods).toHaveLength(PODS.dawn.count);
+    expect(Math.abs(mean(pods) - PODS.dawn.gap)).toBeLessThan(dt / 6);
   });
 });

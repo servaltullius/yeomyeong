@@ -33,7 +33,7 @@ export interface ArmorOptions {
   snow?: number;
 }
 
-export const MAX_CUTS = 8;
+export const MAX_CUTS = 10;
 /** 한꺼번에 걷어 낼 수 있는 건물의 수. 카메라가 옆 건물로 넘어가는 동안 앞의 것이 서서히 돌아온다. */
 export const MAX_SHELLS = 3;
 

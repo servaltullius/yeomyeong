@@ -1,6 +1,7 @@
 import { DirectionalLight, FogExp2, NoToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
 import { armorMaterial, type ArmorUniforms } from './armor';
 import { Ground } from './ground';
+import { Outline } from './outline';
 import { Pipeline } from './pipeline';
 import { Sky } from './sky';
 import { buildColossi } from './colossi';
@@ -22,6 +23,8 @@ export class View {
   readonly fxScene = new Scene();
   readonly camera = new PerspectiveCamera(42, 1, 0.3, 3600);
   readonly pipeline: Pipeline;
+  /** 고른 부품에 두르는 선. */
+  readonly outline: Outline;
   readonly ground: Ground;
   readonly town: Town;
   /** 도시의 벽에서 증기가 새는 자리. */
@@ -42,6 +45,7 @@ export class View {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
     this.pipeline = new Pipeline(this.renderer);
+    this.outline = new Outline(this.renderer);
     this.sky = new Sky(this.renderer);
     this.scene.environment = this.sky.environment;
     this.scene.environmentIntensity = 1.25;
@@ -144,5 +148,6 @@ export class View {
     this.ground.reflect(this.renderer, [this.scene, this.fxScene], this.camera);
     this.pipeline.shared.uMirrored.value = 0;
     this.pipeline.render(this.scene, this.fxScene, this.camera, time);
+    this.outline.draw(dt, this.scene, this.camera);
   }
 }

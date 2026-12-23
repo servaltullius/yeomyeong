@@ -4,6 +4,8 @@ import { makeMaterials, type MaterialName, type Materials } from './materials';
 const KNEE = 0.62;
 const PEAK = 0.96;
 const LOUD = 0.9;
+/** 되울림으로 돌아오는 몫. */
+const ROOM = 0.3;
 /** 들리지 않는 크기. 지수로 잦아드는 값은 0이 될 수 없다. */
 const SILENCE = 0.0001;
 /** 이어 트는 녹음의 크기가 새 값을 따라가는 빠르기(초). */
@@ -17,11 +19,74 @@ const CEILING = shape(2049, (x) => {
   return over <= 0 ? v : Math.sign(v) * (KNEE + (PEAK - KNEE) * Math.tanh(over / (PEAK - KNEE)));
 });
 
+/**
+ * 소리가 지나는 길. clear는 간파로 세상이 멀어져도 또렷이 남고, world는 함께 멀어진다.
+ * floor는 늘 깔려 있는 걸음과 분사와 바람이라 큰 것이 울릴 때 비켜선다. panel은 화면의 계기라 싸움을 멈춰도 난다.
+ */
+export type Lane = 'clear' | 'world' | 'floor' | 'panel';
+
+/** 소리가 난 자리. near는 가까운 정도(0~1), pan은 왼쪽 -1에서 오른쪽 1이다. */
+export interface Spot {
+  near: number;
+  pan: number;
+}
+const HERE: Spot = { near: 1, pan: 0 };
+
+const PASS = { low: 'lowpass', high: 'highpass', band: 'bandpass' } as const;
+
+/** 다 열린 거름의 주파수. 이보다 높은 소리는 어차피 들리지 않는다. */
+const OPEN = 20000;
+/** 비켜서는 데 걸리는 빠르기(초). 때리는 첫 순간보다 늦으면 비켜 준 뜻이 없다. */
+const YIELD = 0.006;
+/** 정적이 깨지는 빠르기(초). 뒤이은 타격의 첫 순간을 깎지 않는다. */
+const SNAP = 0.0005;
+
+/** 잠깐 눌렀다가 되돌리는 손잡이. 겹쳐 누르면 더 깊은 쪽이 더 오래 간다. */
+class Dip {
+  private until = 0;
+  private low = Infinity;
+
+  constructor(
+    private readonly param: AudioParam,
+    private readonly rest: number,
+  ) {
+    param.value = rest;
+  }
+
+  press(low: number, at: number, seconds: number, back: number): void {
+    const held = at < this.until;
+    this.low = held ? Math.min(low, this.low) : low;
+    this.until = Math.max(at + seconds, held ? this.until : 0);
+    this.param.cancelScheduledValues(at);
+    this.param.setTargetAtTime(this.low, at, YIELD);
+    this.param.setTargetAtTime(this.rest, this.until, back);
+  }
+
+  /** 누르던 것을 곧바로 놓는다. */
+  free(at: number): void {
+    if (at >= this.until) return;
+    this.until = at;
+    this.param.cancelScheduledValues(at);
+    this.param.setTargetAtTime(this.rest, at, SNAP);
+  }
+}
+
+/** 길 하나. 그대로 가는 입구와 되울림으로 가는 입구가 함께 눌린다. */
+interface Way {
+  dry: GainNode;
+  wet: GainNode;
+}
+
 /** 모든 소리가 모이는 자리. 되울림과 크기 제한을 맡는다. */
 export class Desk {
-  readonly bus: GainNode;
-  readonly wet: GainNode;
   private readonly out: GainNode;
+  private readonly ways: Readonly<Record<Lane, Way>>;
+  /** 세상을 어둡게 하는 거름과, 세상과 바닥의 크기를 누르는 손잡이들. */
+  private readonly veil: Dip;
+  private readonly far: readonly Dip[];
+  private readonly low: readonly Dip[];
+  /** 싸움의 소리를 통째로 끊는 손잡이. */
+  private readonly air: Dip;
   /** 녹음마다 방금 튼 변형. */
   private readonly last = new Map<string, number>();
 
@@ -30,26 +95,65 @@ export class Desk {
     readonly materials: Materials = makeMaterials(ctx.sampleRate),
     readonly random: () => number = Math.random,
   ) {
-    this.out = ctx.createGain();
-    this.out.gain.value = LOUD;
-    this.bus = ctx.createGain();
-    this.bus.connect(this.out);
+    const gain = (value: number, ...to: AudioNode[]): GainNode => {
+      const g = ctx.createGain();
+      g.gain.value = value;
+      for (const node of to) g.connect(node);
+      return g;
+    };
     // 압축기는 쓰지 않는다. 때리는 첫 순간을 눌러, 가장 센 때가 5ms에서 60ms 뒤로 밀린다(__dev.ear로 쟀다).
     // 넘친 만큼만 둥글게 눌러 스피커에서 찢어지지 않게 한다
-    const half = ctx.createGain();
-    half.gain.value = 0.5;
     const ceiling = ctx.createWaveShaper();
     ceiling.curve = CEILING;
-    this.out.connect(half);
-    half.connect(ceiling);
     ceiling.connect(ctx.destination);
+    const half = gain(0.5, ceiling);
+    this.out = gain(LOUD, half);
 
-    this.wet = ctx.createGain();
-    this.wet.gain.value = 0.3;
     const room = ctx.createConvolver();
     room.buffer = this.materials.room;
-    this.wet.connect(room);
-    room.connect(this.bus);
+    // 정적은 남은 울림까지 끊어야 정적이다
+    const air = gain(1, this.out);
+    this.air = new Dip(air.gain, 1);
+    room.connect(air);
+    const clear: Way = { dry: gain(1, air), wet: gain(ROOM, room) };
+    // 세상은 거름을 거쳐 나간다. 간파하면 문이 닫히듯 어둡고 작아진다
+    const veil = ctx.createBiquadFilter();
+    veil.type = PASS.low;
+    veil.Q.value = 0.5;
+    veil.connect(clear.dry);
+    const world: Way = { dry: gain(1, veil), wet: gain(1, clear.wet) };
+    const floor: Way = { dry: gain(1, world.dry), wet: gain(1, world.wet) };
+    // 화면의 계기는 싸움을 멈춰도 나야 하므로 따로 나간다. 손에 잡히는 물건이라 되울림이 없다
+    const panel: Way = { dry: gain(LOUD, half), wet: gain(0) };
+    this.ways = { clear, world, floor, panel };
+    this.veil = new Dip(veil.frequency, OPEN);
+    this.far = [world.dry, world.wet].map((g) => new Dip(g.gain, 1));
+    this.low = [floor.dry, floor.wet].map((g) => new Dip(g.gain, 1));
+  }
+
+  way(lane: Lane): Way {
+    return this.ways[lane];
+  }
+
+  /** 큰 것이 울리는 동안 늘 깔리던 소리가 depth(dB)만큼 비켜선다. */
+  yield(depth: number, at: number, seconds: number): void {
+    for (const g of this.low) g.press(10 ** (-depth / 20), at, seconds, 0.09);
+  }
+
+  /** 세상을 멀리 둔다. 또렷한 길의 소리만 가까이 남는다. */
+  hush(depth: number, tone: number, at: number, seconds: number): void {
+    for (const g of this.far) g.press(10 ** (-depth / 20), at, seconds, 0.05);
+    this.veil.press(tone, at, seconds, 0.05);
+  }
+
+  /** at부터 잠깐 아무 소리도 나지 않는다. 가장 큰 타격이 터지기 바로 앞에 둔다. */
+  still(at: number, seconds: number): void {
+    this.air.press(0, at, seconds, YIELD);
+  }
+
+  /** 정적을 깬다. */
+  breathe(at: number): void {
+    this.air.free(at);
   }
 
   /** 녹음의 변형 하나를 뽑는다. 같은 것이 잇달아 나오면 기계처럼 들리므로 방금 튼 것은 피한다. */
@@ -63,6 +167,7 @@ export class Desk {
     return takes[i];
   }
 
+  /** 싸움의 소리를 끈다. 화면의 계기는 그대로 난다. */
   mute(on: boolean): void {
     this.out.gain.setTargetAtTime(on ? 0 : LOUD, this.ctx.currentTime, 0.05);
   }
@@ -95,11 +200,13 @@ export interface Strike extends Route {
   /** 적으면 재료가 스스로 잦아들 때까지 둔다. 되풀이하는 재료에는 꼭 적는다. */
   decay?: number;
   peak: number;
+  /** 녹음마다 따로 곱하는 크기. 적지 않은 것은 1이다. */
+  levels?: Readonly<Record<string, number>>;
   pass?: 'low' | 'high' | 'band';
   sweep?: readonly number[];
   q?: number;
-  /** 틀 때마다 빠르기를 조금씩 흔들지 않는다. */
-  steady?: boolean;
+  /** 틀 때마다 빠르기를 흔드는 폭. 적지 않으면 0.04다. 0이면 늘 같다. */
+  loose?: number;
 }
 
 export interface Tone extends Route {
@@ -117,8 +224,6 @@ export interface Tone extends Route {
   shiver?: readonly [number, number];
 }
 
-const PASS = { low: 'lowpass', high: 'highpass', band: 'bandpass' } as const;
-
 /** 소리 하나. 겹겹이 쌓은 조각을 한 덩어리로 다루어, 크기를 맞추거나 중간에 끊을 수 있다. */
 export class Voice {
   /** 그대로 나가는 입구와 찌그러지는 입구. */
@@ -131,14 +236,35 @@ export class Voice {
     private readonly desk: Desk,
     readonly at: number,
     level = 1,
+    lane: Lane = 'world',
+    { near, pan }: Spot = HERE,
   ) {
     const { ctx } = desk;
+    const way = desk.way(lane);
     this.dry = ctx.createGain();
-    this.dry.gain.value = level;
-    this.dry.connect(desk.bus);
+    // 한 귀짜리 녹음도 두 귀로 펴 두어야, 가운데에서 났을 때 방향을 매기지 않은 소리와 크기가 같다
+    this.dry.channelCount = 2;
+    this.dry.channelCountMode = 'explicit';
+    const side = Math.abs(Math.sin((pan * Math.PI) / 2));
+    this.dry.gain.value = (level * near) / Math.sqrt(1 + side);
+    let tail: AudioNode = this.dry;
+    if (near < 0.95) {
+      // 먼 소리는 날이 먼저 닳고 몸통만 온다
+      const air = this.filter('low', 800 * 25 ** near, 0.5);
+      tail.connect(air);
+      tail = air;
+    }
+    if (side > 0.05) {
+      const turn = ctx.createStereoPanner();
+      turn.pan.value = pan;
+      tail.connect(turn);
+      tail = turn;
+    }
+    tail.connect(way.dry);
+    // 되울림은 거리에 덜 준다. 그래서 멀수록 울림에 묻힌다
     this.send = ctx.createGain();
-    this.send.gain.value = level;
-    this.send.connect(desk.wet);
+    this.send.gain.value = level * Math.sqrt(near);
+    this.send.connect(way.wet);
     this.dirt = ctx.createGain();
     const crush = ctx.createWaveShaper();
     crush.curve = DIRT;
@@ -230,14 +356,15 @@ export class Voice {
   tape(t: number, names: readonly string[], o: Strike): void {
     const name = names.find((n) => this.desk.materials.tapes.has(n));
     const buffer = name === undefined ? undefined : this.desk.draw(name);
-    if (buffer) this.spin(t, buffer, o, false);
+    if (buffer) this.spin(t, buffer, { ...o, peak: o.peak * (o.levels?.[name!] ?? 1) }, false);
   }
 
   private spin(t: number, buffer: AudioBuffer, o: Strike, loop: boolean): void {
     const at = this.at + t;
     const n = this.keep(this.ctx.createBufferSource());
     n.buffer = buffer;
-    const rate = o.steady ? o.rate : o.rate * (0.96 + this.random() * 0.08);
+    const { loose = 0.04 } = o;
+    const rate = o.rate * (1 - loose + this.random() * loose * 2);
     n.playbackRate.setValueAtTime(rate, at);
     const attack = o.attack ?? 0.001;
     let tail: AudioNode = n;

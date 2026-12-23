@@ -2,9 +2,10 @@ import type { Vec3 } from '../geo/solid';
 import type { RoundSpec } from '../game/rounds';
 import { Clip, STAND, type Pose } from './pose';
 import type { BoneName } from './skeleton';
+import type { TearSlot } from '../parts/catalog';
 
 /** 묵언의 공격과 잔광의 공격. */
-export type MuteMove = 'slam' | 'sweep' | 'rush' | 'swarm' | 'leap' | 'hush';
+export type MuteMove = 'slam' | 'sweep' | 'rush' | 'swarm' | 'leap' | 'hush' | 'hurl';
 export type AfterMove = 'twin' | 'wheel' | 'lance' | 'dive' | 'riposte' | 'storm' | 'crescent';
 export type FoeMove = MuteMove | AfterMove;
 
@@ -34,6 +35,8 @@ export interface Blow {
   far?: number;
   /** 뛰어오르는 때와 내려앉는 때, 가장 높은 곳. 상대가 떠 있으면 그만큼 더 높이 뛴다. */
   jump?: { from: number; to: number; high: number };
+  /** 솟는 힘을 잃은 몸이 떠 있는 상대를 노릴 때만 뛰어오른다. over는 상대보다 얼마나 높이 가나다. */
+  vault?: { from: number; to: number; high: number; over: number };
 }
 
 /** 총구. out이 있으면 겨누지 않고 그쪽(기체 기준)으로 뿜는다. */
@@ -67,6 +70,8 @@ export interface Pulse {
 
 /** 적의 공격. 맞는 순간이 분명하도록 타격마다 예고가 있다. */
 export interface FoeAttack {
+  /** 이 자리를 뜯기면 하지 못한다. 없으면 맨몸이 되어도 남는다. */
+  needs?: TearSlot;
   clip: Clip;
   blows: readonly Blow[];
   /** 타격이 없는 공격이 상대를 따라 몸을 돌리고, 예고하는 때. */
@@ -98,6 +103,14 @@ export const MUTE_RACKS: readonly Muzzle[] = [
 ];
 const SWARM: RoundSpec = { kind: 'missile', speed: 40, life: 5.4, damage: 3.2, impact: 7, girth: 0.7, blast: 2.6, home: { wait: 0.42, turn: 2.2, accel: 62, top: 78 } };
 
+export const SCRAP: RoundSpec = { kind: 'scrap', speed: 112, life: 1.5, damage: 3.2, impact: 14, girth: 1.3 };
+/**
+ * 곧장 던질 길이 막혔을 때 황동을 하늘로 쳐올려 벽과 지붕 끝을 넘긴다. 떨어지는 빠르기(초당 미터 제곱)와,
+ * 던지는 이와 여명 가운데 높은 쪽보다 얼마나 더 올리나(m), 흩어지는 반지름(m), 여명이 가는 쪽을 앞질러 보는 시간(초).
+ * 올리는 높이는 낮은 것부터 견주어 처음으로 트인 것을 쓴다.
+ */
+export const LOB = { drop: 60, over: [12, 24, 42, 66, 96], wide: 5, lead: 0.5 } as const;
+
 /** 울부짖으며 억눌린 힘을 푼다. 이때부터 떠서 움직인다. */
 export const FOE_IGNITE = new Clip('foe-ignite', [
   { t: 0.35, ease: 'out', pose: { py: -2.6, pz: -0.4, hx: 26, hy: 0, wx: 16, wy: 0, cx: 18, cy: 0, nx: 6, ny: 0, gx: -3.8, gy: -3.6, gz: 2.4, az: -40, el: -8, af: 24, ao: 22, ae: 70, lz: 1.8, rz: -2.0 } },
@@ -111,6 +124,7 @@ export const FOE_HOVER: Pose = { ...FOE_STAND, py: 0.5, hx: 18, wx: 10, cx: 10, 
 
 export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
   slam: {
+    needs: 'shoulders',
     clip: new Clip('foe-slam', [
       { t: 0.32, ease: 'out', pose: { py: -1.9, hx: 18, hy: -20, wx: 12, wy: -8, cx: 14, cy: -10, nx: -34, ny: 36, gx: -2.8, gy: -1.6, gz: 3.2, az: -30, el: 44, two: 1, lz: 2.4, rz: -2.0 } },
       { t: 0.86, ease: 'inout', pose: { py: -0.2, pz: -0.8, hx: -10, hy: -6, wx: -10, wy: 0, cx: -14, cy: 0, nx: 12, ny: 6, gx: -0.8, gy: 4.5, gz: 0.0, az: 0, el: 126, ro: 0, two: 1, re: 80, le: 70, wo: 0.4 } },
@@ -134,6 +148,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
     blows: [{ aim: [0, 0.78], tell: 0.5, lunge: [0.78, 1.0, 7], hit: [0.86, 1.03], damage: 25, shove: 42 }],
   },
   rush: {
+    needs: 'legs',
     clip: new Clip('foe-rush', [
       { t: 0.55, ease: 'inout', pose: { py: -2.5, pz: -1.0, hx: 34, hy: -36, wx: 14, wy: -14, cx: 12, cy: -18, nx: -48, ny: 58, gx: -4.6, gy: -3.4, gz: -1.6, az: -140, el: 10, af: 64, ao: 36, at: -30, ae: 96, lz: 3.2, rz: -3.4, wo: 0.5, bo: 0.3 } },
       { t: 0.7, ease: 'out', pose: { py: -2.7, hx: 38, bo: 1, wo: 1 } },
@@ -146,6 +161,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
   },
   /** 허리를 숙이고 등의 발사대를 하늘로 연다. */
   swarm: {
+    needs: 'back',
     clip: new Clip('foe-swarm', [
       { t: 0.5, ease: 'inout', pose: { py: -2.5, pz: -0.5, hx: 22, hy: 0, wx: 13, wy: 0, cx: 16, cy: 0, nx: -36, ny: 0, gx: -5.0, gy: -3.4, gz: 1.0, az: -96, el: 6, af: 26, ao: 54, ae: 48, lz: 2.4, rz: -2.6, wo: 1 } },
       { t: 1.4, ease: 'linear', pose: { py: -2.7, hx: 24 } },
@@ -158,6 +174,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
   },
   /** 등의 분사구로 솟아올라 머리 위에서 내리꽂는다. */
   leap: {
+    needs: 'jets',
     clip: new Clip('foe-leap', [
       { t: 0.46, ease: 'inout', pose: { py: -3.6, pz: -0.4, hx: 34, hy: -10, wx: 14, wy: -4, cx: 14, cy: -4, nx: -46, ny: 14, gx: -3.6, gy: -2.4, gz: 1.8, az: -70, el: 30, two: 1, re: 60, le: 50, lz: 2.6, rz: -2.6, wo: 0.6, bo: 0.3 } },
       { t: 0.6, ease: 'out', pose: { py: -0.2, pz: 0.6, hx: 16, wx: 4, cx: 0, nx: -26, gx: -1.6, gy: 1.6, gz: 2.4, az: -10, el: 96, ly: 0.6, lz: -1.4, lp: 40, ry: 1.2, rz: -3.0, rp: 56, air: 1, wo: 1, bo: 1 } },
@@ -173,6 +190,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
   },
   /** 철퇴를 땅에 박아 신호를 끊는 파동을 잇달아 퍼뜨린다. */
   hush: {
+    needs: 'core',
     clip: new Clip('foe-hush', [
       { t: 0.62, ease: 'inout', pose: { py: -0.4, pz: -0.4, hx: -12, hy: 0, wx: -10, wy: 0, cx: -16, cy: 0, nx: 14, ny: 0, gx: -0.7, gy: 4.2, gz: 1.6, az: 0, el: 96, ro: 0, two: 1, re: 80, le: 76, wo: 0.8, bo: 0.4 } },
       { t: 0.84, ease: 'in', pose: { py: -3.4, pz: 0.6, hx: 20, wx: 12, cx: 14, nx: -30, gx: -0.5, gy: 0.4, gz: 4.4, el: -84, lz: 2.6, rz: -2.6 } },
@@ -182,13 +200,28 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
     blows: [{ aim: [0, 0.6], tell: 0.5, lunge: [0.6, 0.8, 0], hit: [0.76, 0.86], damage: 26, shove: 44, slam: { at: 0.84, radius: 10 } }],
     pulses: [{ at: 0.88, speed: 48, most: 110, damage: 15 }, { at: 1.4, speed: 48, most: 110, damage: 15 }, { at: 2.05, speed: 60, most: 110, damage: 15 }],
   },
+  /** 바닥에 떨어진 제 황동을 철퇴로 쳐 날린다. 뛰지도 쏘지도 못하게 되거나 맨몸이 된 묵언이 떠 있거나 먼 상대를 노리는 법이다. */
+  hurl: {
+    clip: new Clip('foe-hurl', [
+      { t: 0.5, ease: 'inout', pose: { py: -2.9, pz: -0.8, hx: 20, hy: -44, wx: 12, wy: -16, cx: 12, cy: -24, nx: -26, ny: 70, gx: -4.6, gy: -3.6, gz: -1.8, az: -146, el: -18, ro: 70, two: 0, af: 40, ao: 34, ae: 50, lz: 3.0, rz: -3.2, wo: 0.3 } },
+      { t: 0.68, ease: 'out', pose: { hy: -50, cy: -28, az: -154, bo: 0.7 } },
+      { t: 0.84, ease: 'in3', pose: { py: -2.6, pz: 1.0, hx: 14, hy: 10, wx: 6, wy: 10, cx: 2, cy: 16, nx: -18, ny: -20, gx: -0.8, gy: -2.4, gz: 4.9, az: -4, el: -22, af: -24, ao: 54, ae: 36, lz: -1.2, rz: 3.4 } },
+      { t: 1.0, ease: 'out', pose: { py: -1.6, hx: -8, hy: 38, wx: -6, wy: 16, cx: -10, cy: 24, nx: 6, ny: -50, gx: 2.2, gy: 3.4, gz: 2.6, az: 70, el: 62, bo: 0 } },
+      { t: 1.35, ease: 'out3', pose: { el: 70, wo: 0 } },
+      { t: 2.0, pose: { ...F } },
+    ], 0.05, FOE_STAND),
+    blows: [],
+    aim: [0, 0.8],
+    tell: 0.36,
+    volleys: [{ at: 0.85, round: SCRAP, count: 5, gap: 0.035, from: [{ bone: 'chest', at: [0, -1.5, 5.6] }], spread: 0.085, lead: 0.75 }],
+  },
 };
 
 export const FOE_STAGGER = new Clip('foe-stagger', [
   { t: 0.12, ease: 'out', pose: { py: -1.5, pz: -1.6, hx: -20, hy: 16, wx: -14, wy: 12, cx: -18, cy: 14, nx: 22, ny: -20, gx: -5.4, gy: -1.2, gz: -1.4, az: -120, el: 26, af: 30, ao: 78, ae: 24, lz: -0.6, rz: -3.8, wo: 0.5 } },
   { t: 0.5, ease: 'out', pose: { py: -2.6, pz: -0.8, hx: 14, hy: 10, wx: 12, wy: 6, cx: 16, cy: 6, nx: 14, ny: -8, gx: -5.0, gy: -4.4, gz: 0.6, az: -96, el: -14, af: 16, ao: 34, ae: 20, wo: 0.1 } },
-  { t: 1.15, ease: 'inout', pose: { py: -2.8, hx: 20, wx: 14, cx: 20, nx: 20 } },
-  { t: 1.75, pose: { ...F } },
+  { t: 1.45, ease: 'inout', pose: { py: -2.8, hx: 20, wx: 14, cx: 20, nx: 20 } },
+  { t: 2.05, pose: { ...F } },
 ], 0.03, FOE_STAND);
 
 /** 무릎을 꿇고 고개를 떨군다. */

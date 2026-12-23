@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Scene, Texture, Vector3 } from 'three';
 import { clean, CUES, GROUPS, isCue, NONE, takeOf, type Cue, type Picks } from '../src/audio/catalog';
-import type { Take } from '../src/audio/cues';
+import { SHOTS, type Take } from '../src/audio/cues';
 import { BEDS, type BedTake } from '../src/audio/beds';
-import { Desk, Voice, type Strike } from '../src/audio/desk';
+import { Desk, Voice, type Spot, type Strike } from '../src/audio/desk';
 import type { Materials } from '../src/audio/materials';
-import { Ballot, loadPicks, savePick } from '../src/audio/picks';
+import { aside, Ballot, FORMER, lay, loadPicks, prior, savePick } from '../src/audio/picks';
 import { perform, Synth } from '../src/audio/synth';
 import { rng } from '../src/core/math';
+import type { Battle, BattleEvent } from '../src/game/battle';
+import made from '../sound/brass/made.json';
 import cutter from '../sound/originals.py?raw';
 
 /** 진짜 소리 장치가 거절하거나 조용히 망가지는 값을 바로 드러내는 가짜. */
@@ -50,6 +52,10 @@ class FakeParam {
   setTargetAtTime(v: number, t: number, k: number): void {
     if (!(k >= 0)) throw new Error(`빠르기가 잘못됐다: ${k}`);
     this.note(v, t);
+  }
+  cancelScheduledValues(t: number): void {
+    if (!Number.isFinite(t) || t < 0) throw new Error(`때가 잘못됐다: ${t}`);
+    this.when = Math.min(this.when, t);
   }
 }
 
@@ -111,13 +117,14 @@ function fake() {
 const all: [string, Cue, Take | BedTake][] = CUES.flatMap((cue) => cue.takes.map((take): [string, Cue, Take | BedTake] => [`${cue.id}/${take.id}`, cue, take]));
 
 describe('소리 목록', () => {
-  it('자리마다 서로 다른 서너 가지가 있다', () => {
-    expect(CUES).toHaveLength(31);
-    expect(new Set(CUES.map((c) => c.id)).size).toBe(31);
-    expect(GROUPS.flatMap((g) => g.cues)).toHaveLength(31);
+  it('모든 자리가 고르는 방에 한 번씩 나오고, 첫 안은 황동 거신의 소리다', () => {
+    expect(GROUPS.flatMap((g) => g.cues.map((c) => c.id)).sort()).toEqual([...Object.keys(SHOTS), ...Object.keys(BEDS)].sort());
+    for (const [id, cue] of [...Object.entries(SHOTS), ...Object.entries(BEDS)]) expect(cue.id).toBe(id);
     for (const cue of CUES) {
       const n = cue.takes.length;
-      expect(n === 3 || n === 4, cue.id).toBe(true);
+      expect(cue.takes[0]!.id, cue.id).toBe('brass');
+      // 숫자 키 하나로 고른다
+      expect(n, cue.id).toBeLessThanOrEqual(9);
       expect(new Set(cue.takes.map((t) => t.id)).size, cue.id).toBe(n);
       expect(new Set(cue.takes.map((t) => t.name)).size, cue.id).toBe(n);
     }
@@ -129,7 +136,11 @@ describe('소리 목록', () => {
 
   it('녹음을 쓰는 안마다 파일이 있고, 쓰지 않는 파일은 없다. 겹쳐 만든 것은 변형이 셋 넘게 있다', () => {
     expect([...recorded, ...originals].filter((f) => !TAPES.includes(f))).toEqual([]);
-    for (const name of new Set(recorded)) expect(recorded.filter((f) => f === name).length, name).toBeGreaterThanOrEqual(3);
+    // 황동 거신의 소리는 자리마다 필요한 수가 달라, 만든 것을 적어 둔 목록과 견준다
+    for (const name of new Set(recorded)) if (!name.includes('_brass')) expect(recorded.filter((f) => f === name).length, name).toBeGreaterThanOrEqual(3);
+    const brass = Object.keys(import.meta.glob('../src/audio/recorded/*_brass*.ogg')).map((path) => /(\w+)\.ogg$/.exec(path)![1]!);
+    expect(brass.sort()).toEqual(Object.keys(made.files).sort());
+    expect(TAPES.filter((name) => name.includes('_brass') && !recorded.includes(name))).toEqual([]);
     // 완성된 소리는 git에 올리지 않으므로, 하나도 없는 것은 아직 만들지 않은 것이다
     if (originals.length === 0) return;
     expect(TAPES.filter((name) => !recorded.includes(name) && !originals.includes(name))).toEqual([]);
@@ -170,7 +181,7 @@ describe('배포본에서 고른 소리 남기기', () => {
   const shelf = (setItem?: () => void) => {
     const kept = new Map<string, string>();
     vi.stubEnv('DEV', false);
-    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: setItem ?? ((k: string, v: string) => void kept.set(k, v)) });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: setItem ?? ((k: string, v: string) => void kept.set(k, v)), removeItem: (k: string) => void kept.delete(k) });
     return kept;
   };
 
@@ -190,6 +201,45 @@ describe('배포본에서 고른 소리 남기기', () => {
     await savePick('hit', 'robot');
     await savePick('swing', null);
     expect(loadPicks(file)).toEqual({ hit: 'robot', dash: 'blast' });
+  });
+
+  it('황동 거신의 소리를 만들기 전에 이 브라우저에서 고른 것도 전에 고른 소리로 돌아온다', async () => {
+    const kept = shelf();
+    const { default: file } = await import('../src/audio/picks.json');
+    const [first, second] = Object.keys(clean(file));
+    const other = CUES.find((c) => !(c.id in clean(file)))!.id;
+    kept.set('yeomyeong.picks', JSON.stringify({ [other]: NONE, [first!]: null }));
+    vi.resetModules();
+    const { FORMER } = await import('../src/audio/picks');
+    expect(FORMER).toMatchObject({ [other]: NONE, [second!]: clean(file)[second as keyof Picks] });
+    expect(FORMER).not.toHaveProperty(first!);
+    // 옛 고름은 견줄 때만 쓰고, 지금 고른 것으로 치지 않는다
+    expect(loadPicks({})).toEqual({});
+  });
+
+  it('한꺼번에 되돌리기 전에 고르고 있던 것을 적어 두었다가, 고르지 않은 자리까지 그대로 돌려준다', () => {
+    const kept = shelf();
+    expect(aside()).toBeNull();
+    lay({ hit: 'fist', dash: 'blast' }, ['hit', 'swing']);
+    expect(aside()).toEqual({ hit: 'fist' });
+    lay(null);
+    expect([aside(), kept.size]).toEqual([null, 0]);
+    // 아무것도 고르지 않았던 것도 적어 둔 것이다
+    lay({}, ['hit', 'swing']);
+    expect(aside()).toEqual({});
+    shelf(() => {
+      throw new Error('막힘');
+    });
+    expect(() => lay({}, ['hit'])).toThrow('적어 두지 못했습니다');
+  });
+
+  it('되돌린 뒤 한 자리만 바꾸고 또 되돌려도, 처음에 고르고 있던 것을 잃지 않는다', () => {
+    const mine = { hit: 'robot', dash: 'blast' } as const;
+    const ids = ['hit', 'dash', 'swing'] as const;
+    // 적어 둔 것이 없으면 지금 것을 적는다
+    expect(prior(mine, null, ids)).toEqual(mine);
+    const reverted = { ...FORMER, swing: 'brass' };
+    expect(prior(reverted, mine, ids)).toEqual({ ...mine, swing: 'brass' });
   });
 
   it('남긴 것이 깨졌거나 막혀 있어도 게임은 켜지고, 저장이 안 되면 알린다', async () => {
@@ -260,39 +310,98 @@ describe('고르고 저장하기', () => {
   });
 });
 
-describe('파편이 떨어지는 소리', () => {
-  it('기체의 발보다 작고, 몰려 떨어지면 더 작아지거나 합쳐진다. 화면 효과와 다음 판은 그대로다', async () => {
+describe('싸움의 소리', () => {
+  /** 화면 없이 연출만 세우고, 무엇을 언제 내는지 적는다. */
+  const stage = async () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
-    try {
-      vi.spyOn(await import('../src/gfx/decals'), 'decalTexture').mockReturnValue(new Texture());
-      const { Show } = await import('../src/game/show');
-      const { Chase } = await import('../src/game/chase');
-      type Args = ConstructorParameters<typeof Show>;
-      const view = { scene: new Scene(), fxScene: new Scene(), camera: new PerspectiveCamera(), pipeline: { shared: {} }, ground: { clearScars() {} } };
-      const play = vi.fn<(id: string, power: number) => void>();
-      let now = 0;
-      const show = new Show(view as unknown as Args[0], new Chase(view.camera), {} as Args[2], () => ({ play } as unknown as Synth), () => now);
-      const sparks = vi.spyOn(show['sparks'], 'burst');
-      const land = (t: number) => {
-        now = t;
-        show['rival'].debris.onImpact(new Vector3(), 30, 1);
-      };
-      for (const t of [2, 2, 2.03, 2.13, 2.33, 2.83]) land(t);
-      expect(sparks).toHaveBeenCalledTimes(6);
-      const [alone, close, near, apart] = play.mock.calls.map(([, power]) => power) as [number, number, number, number];
-      expect(play).toHaveBeenCalledTimes(4);
-      show.handle({ type: 'step', who: 'hero', side: 'L', x: 0, y: 0, z: 0, stride: 5 });
-      expect(alone).toBeLessThan(play.mock.lastCall![1]);
-      expect(close).toBeLessThan(near);
-      expect(near).toBeLessThan(alone);
-      expect(apart).toBe(alone);
-      show.reset();
-      land(2.84);
-      expect(play.mock.lastCall![1]).toBe(alone);
-    } finally {
-      vi.restoreAllMocks();
-      vi.unstubAllGlobals();
-    }
+    vi.spyOn(await import('../src/gfx/decals'), 'decalTexture').mockReturnValue(new Texture());
+    const { Show } = await import('../src/game/show');
+    const { Chase } = await import('../src/game/chase');
+    type Args = ConstructorParameters<typeof Show>;
+    const view = { scene: new Scene(), fxScene: new Scene(), camera: new PerspectiveCamera(), pipeline: { shared: {} }, ground: { clearScars() {}, scar() {} } };
+    const play = vi.fn<(id: string, power: number, spot?: Spot, after?: number) => void>();
+    const log: string[] = [];
+    const still = vi.fn<(after: number, seconds: number) => void>();
+    const synth = { play, still, breathe: () => void log.push('breathe'), skip: (id: string) => void log.push(`skip ${id}`) };
+    play.mockImplementation((id, power) => void log.push(`${id} ${power}`));
+    let now = 0;
+    const hud = new Proxy({}, { get: () => () => 0 });
+    const show = new Show(view as unknown as Args[0], new Chase(view.camera), hud as Args[2], () => synth as unknown as Synth, () => now);
+    return { show, play, still, log, at: (t: number) => { now = t; } };
+  };
+  const swept = (n = 0): Extract<BattleEvent, { type: 'graze' }> => ({ type: 'graze', who: 'troop', great: false, at: new Vector3(n, 5, 0), dir: new Vector3(0, 0, 1), end: new Vector3(n, 5, 8) });
+  const struck = (move: 'flash' | 'rise'): Extract<BattleEvent, { type: 'hit' }> => ({ type: 'hit', who: 'troop', move, at: new Vector3(0, 5, 0), dir: new Vector3(0, 0, 1), normal: new Vector3(1, 0, 0), power: 1.67, left: 1 } as unknown as Extract<BattleEvent, { type: 'hit' }>);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('모아치기는 돌이 먼저 튀고, 정적이 오고, 맞는 순간 깨진다. 여럿을 꿰뚫어도 한 번뿐이다', async () => {
+    const { show, still, play, log } = await stage();
+    show.handle(swept());
+    show.handle(swept(4));
+    const omen = (left: number | null) => show['portend']({ omen: left } as unknown as Battle);
+    omen(0.6);
+    expect(play).not.toHaveBeenCalled();
+    omen(0.28);
+    omen(0.26);
+    expect(log).toEqual(['omen 1']);
+    expect(play.mock.lastCall![3]).toBeCloseTo(0.02);
+    expect(still).toHaveBeenCalledTimes(1);
+    const [after, seconds] = still.mock.lastCall!;
+    expect(after).toBeCloseTo(0.19);
+    // 터질 때까지는 조용하다
+    expect(after + seconds).toBeGreaterThan(0.28);
+    show.handle(struck('flash'));
+    show.handle(struck('flash'));
+    expect(log).toEqual(['omen 1', 'breathe', 'hit 2.5', 'hit 1']);
+  });
+
+  it('돌이 튄 뒤 다른 것에 먼저 쓰러지면, 쓰러지는 소리가 나기 전에 정적을 깬다', async () => {
+    const { show, log } = await stage();
+    show.handle(swept());
+    show['portend']({ omen: 0.2 } as unknown as Battle);
+    log.length = 0;
+    show.handle({ type: 'fall', who: 'foe' });
+    expect(log.slice(0, 2)).toEqual(['breathe', 'fall 1']);
+  });
+
+  it('맞지 못하고 끝난 모아치기는 다음 판에 돌을 튀기지 않는다', async () => {
+    const { show, play } = await stage();
+    show.handle(swept());
+    show.reset();
+    show['portend']({ omen: 0.2 } as unknown as Battle);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('남의 연발은 내 발사음을 지우지 않는다', async () => {
+    const { show, play, at } = await stage();
+    const shot = (who: 'hero' | 'foe') => show['crowd']('gun', 1, undefined, who);
+    at(1);
+    shot('foe');
+    shot('hero');
+    shot('hero');
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('파편은 몰려 떨어지면 더 작아지거나 합쳐진다. 화면 효과와 다음 판은 그대로다', async () => {
+    const { show, play, at } = await stage();
+    const sparks = vi.spyOn(show['sparks'], 'burst');
+    const land = (t: number) => {
+      at(t);
+      show['rival'].debris.onImpact(new Vector3(), 30, 1);
+    };
+    for (const t of [2, 2, 2.03, 2.13, 2.33, 2.83]) land(t);
+    expect(sparks).toHaveBeenCalledTimes(6);
+    const [alone, close, near, apart] = play.mock.calls.map(([, power]) => power) as [number, number, number, number];
+    expect(play).toHaveBeenCalledTimes(4);
+    expect(new Set(play.mock.calls.map(([id]) => id))).toEqual(new Set(['shard']));
+    expect(close).toBeLessThan(near);
+    expect(near).toBeLessThan(alone);
+    expect(apart).toBe(alone);
+    show.reset();
+    land(2.84);
+    expect(play.mock.lastCall![1]).toBe(alone);
   });
 });
 
@@ -333,7 +442,7 @@ describe('소리 내기', () => {
     for (const cue of CUES) {
       for (const take of cue.takes) {
         const name = ('tapes' in take && take.tapes?.[0]) || '';
-        if (cue.kind !== 'shot' || !name || recordedNames.has(name)) continue;
+        if (cue.kind !== 'shot' || !name || take.id === 'brass' || recordedNames.has(name)) continue;
         for (const power of [0.3, 1, 2.5]) {
           const { desk } = fake();
           const played: Strike[] = [];
@@ -341,7 +450,7 @@ describe('소리 내기', () => {
           voice.tape = (_, __, o) => void played.push(o);
           (take as Take).play(voice, power);
           expect(played, name).toHaveLength(1);
-          expect(played[0], name).toMatchObject({ rate: 1, steady: true, wet: 0 });
+          expect(played[0], name).toMatchObject({ rate: 1, loose: 0, wet: 0 });
           expect(played[0], name).not.toHaveProperty('pass');
         }
       }
@@ -377,7 +486,8 @@ describe('소리 내기', () => {
     });
 
     it('되돌아가는 자리가 파일을 이어 붙인 자리와 같다', () => {
-      const intro = new Map([...cutter.matchAll(/^ {4}'(\w+)': \((?:\w+ \+ )?'[^']*', [\d.]+, ([\d.]+), [\d.]+, [\d.]+\),$/gm)].map((m) => [m[1], Number(m[2])]));
+      const cut = [...cutter.matchAll(/^ {4}'(\w+)': \((?:\w+ \+ )?'[^']*', [\d.]+, ([\d.]+), [\d.]+, [\d.]+\),$/gm)].map((m) => [m[1]!, Number(m[2])] as const);
+      const intro = new Map([...cut, ...Object.entries(made.loops)]);
       expect([...intro.keys()].sort()).toEqual(reels.map(([name]) => name).sort());
       for (const [name, take] of reels) {
         const { desk, sources } = fake();
@@ -387,10 +497,38 @@ describe('소리 내기', () => {
     });
   });
 
-  it('steady면 틀 때마다 같은 빠르기다', () => {
+  it('황동 거신의 소리는 세기에 맞는 녹음을 고르고, 크게 만든 것을 세기로 더 키우지 않는다', () => {
+    const hit = SHOTS.hit.takes[0]!;
+    const played = [0.87, 1.5, 1.55, 1.95, 2.39, 2.5, 9].map((power) => {
+      const voice = new Voice(fake().desk, 0);
+      let got: [string, Strike] | undefined;
+      voice.tape = (_, names, o) => void (got = [names[0]!, o]);
+      hit.play(voice, power);
+      return got!;
+    });
+    expect(played.map(([name]) => name)).toEqual(['hit_brass', 'hit_brass', 'hit_brass_big', 'hit_brass_big', 'hit_brass_big', 'hit_brass_max', 'hit_brass_max']);
+    expect(played[0]![1].peak).toBeLessThan(played[1]![1].peak);
+    expect(new Set(played.slice(2).map(([, o]) => o.peak)).size).toBe(1);
+    // 돌이 되돌아오는 소리는 먼저 튄 돌과 똑같아야 하므로 흔들지 않는다
+    expect(played.at(-1)![1].loose).toBe(0);
+  });
+
+  it('크게 만든 녹음에 곱하는 크기는 그 녹음을 틀 때만 듣는다', () => {
+    const { desk } = fake();
+    const voice = new Voice(desk, 0);
+    const peaks: number[] = [];
+    voice['spin'] = (_t, _b, o) => void peaks.push(o.peak);
+    const levels = { hit_brass_big: 0.5 };
+    voice.tape(0, ['hit_brass_big', 'hit_brass'], { rate: 1, peak: 0.8, levels });
+    // 큰 것을 읽지 못해 작은 것으로 대신할 때 작은 것까지 줄이지 않는다
+    voice.tape(0, ['없는 녹음', 'hit_brass'], { rate: 1, peak: 0.8, levels });
+    expect(peaks).toEqual([0.4, 0.8]);
+  });
+
+  it('loose가 0이면 틀 때마다 같은 빠르기다', () => {
     const { desk, sources } = fake();
     const voice = new Voice(desk, 0);
-    for (let i = 0; i < 5; i++) voice.tape(0, ['hit_robot'], { rate: 1, steady: true, peak: 1 });
+    for (let i = 0; i < 5; i++) voice.tape(0, ['hit_robot'], { rate: 1, loose: 0, peak: 1 });
     for (let i = 0; i < 5; i++) voice.tape(0, ['hit_fist'], { rate: 1, peak: 1 });
     const rates = sources.map((s) => (s as unknown as { playbackRate: FakeParam }).playbackRate.latest);
     expect(new Set(rates.slice(0, 5))).toEqual(new Set([1]));
@@ -421,6 +559,24 @@ describe('소리 내기', () => {
       vi.restoreAllMocks();
     });
 
+    it('앞날에 걸어 둔 소리는 나기 전에 거둘 수 있고, 이미 난 것은 그대로 둔다', () => {
+      const { synth, sources } = start({});
+      const slot = CUES.find((c) => c.kind === 'shot' && c.takes.some((t) => !t.tapes?.length));
+      // 녹음 없이 나는 안이 없으면 녹음을 하나 넣어 준다
+      const cue = (slot ?? CUES.find((c) => c.id === 'hit')!) as Extract<Cue, { kind: 'shot' }>;
+      for (const name of cue.takes.flatMap((t) => t.tapes ?? [])) (synth.desk.materials.tapes as Map<string, unknown[]>).set(name, [{ duration: 1 }]);
+      const before = sources.length;
+      synth.play(cue.id);
+      const now = sources.slice(before);
+      synth.play(cue.id, undefined, undefined, 0.9);
+      const later = sources.slice(before + now.length);
+      expect(Math.min(...later.map((s) => s.begun))).toBeGreaterThanOrEqual(0.9);
+      const ends = now.map((s) => s.ended);
+      synth.recall();
+      expect(later.every((s) => s.ended <= s.begun)).toBe(true);
+      expect(now.map((s) => s.ended)).toEqual(ends);
+    });
+
     describe('녹음 읽기', () => {
       const cueOf = (id: string) => CUES.find((c) => c.id === id)! as Extract<Cue, { kind: 'shot' }>;
       /** 이름이 gone에 맞는 파일은 없고, late에 맞는 파일은 끝내 답이 오지 않는다. */
@@ -445,19 +601,21 @@ describe('소리 내기', () => {
       };
 
       it('하나가 늦어도 나머지는 읽는 대로 쓸 수 있다', async () => {
-        const { synth, heard } = await load(null, /mount_wrench_01/);
+        const { synth, heard } = await load(null, /mount_(?:brass|wrench)_01/);
         const [drop, mount] = [cueOf('drop'), cueOf('mount')];
+        const latch = mount.takes.find((t) => t.id === 'latch')!;
         expect(synth.playable(drop.takes[0]!)).toBe(false);
         expect(await synth.ready(drop.takes[0]!)).toBe(true);
-        expect(await synth.ready(mount.takes[1]!)).toBe(true);
+        expect(await synth.ready(latch)).toBe(true);
         expect(synth.playable(mount.takes[0]!)).toBe(false);
         synth.play('drop');
         synth.play('mount');
-        expect(heard).toEqual(['drop_slab', 'mount_latch']);
+        // 바람은 켜자마자 이어져 난다
+        expect(heard.filter((name) => /^(?:drop|mount)_/.test(name))).toEqual(['drop_brass', 'mount_latch']);
       });
 
-      it('완성된 소리를 읽지 못하면 겹쳐 만든 소리로 대신한다', async () => {
-        const { synth, heard } = await load(/originals|hit_(?:robot|slash|scifi)|step_(?:rusty|giant)/, null);
+      it('황동 거신의 소리와 완성된 소리를 읽지 못하면 겹쳐 만든 소리로 대신한다', async () => {
+        const { synth, heard } = await load(/originals|_brass|hit_(?:robot|slash|scifi)|step_(?:rusty|giant)/, null);
         await synth.loaded;
         synth.play('hit', 1);
         synth.play('step');
@@ -465,6 +623,7 @@ describe('소리 내기', () => {
         // 방에서도 실제로 나는 그 소리를 들려준다
         expect((await synth.standing(cueOf('hit')))?.id).toBe('fist');
         expect((await synth.standing(cueOf('mount')))?.id).toBe('wrench');
+        expect(await synth.standing(cueOf('tick'))).toBeUndefined();
       });
 
       it('이어지는 소리는 읽은 뒤에 갈아 끼우고, 읽지 못하면 낼 수 있는 안으로 대신한다', async () => {
@@ -472,14 +631,14 @@ describe('소리 내기', () => {
           const { synth, heard } = await load(gone, null);
           await synth.loaded;
           await new Promise((r) => setTimeout(r));
-          synth.drive(1, 1);
-          return heard;
+          synth.drive({ jet: 1, charge: 1 });
+          return heard.filter((name) => /^(?:jet|charge)_/.test(name));
         };
         expect(await drawn(/originals|jet_|charge_/)).toEqual([]);
+        expect(await drawn(null)).toEqual(['jet_brass', 'charge_brass']);
         // 완성된 소리는 git에 없으므로, 아직 만들지 않은 컴퓨터에서는 여기까지만 본다
         if (Object.keys(import.meta.glob('../src/audio/originals/jet_flame_*.ogg')).length === 0) return;
-        expect(await drawn(null)).toEqual(['jet_flame', 'charge_rev']);
-        expect(await drawn(/jet_flame/)).toEqual(['jet_liner', 'charge_rev']);
+        expect(await drawn(/jet_brass/)).toEqual(['jet_flame', 'charge_brass']);
       });
 
       it('누르고 있는 동안 녹음이 어떤 차례로 읽혀도, 다른 안을 거치지 않고 고른 안으로 한 번만 바뀐다', async () => {
@@ -501,25 +660,28 @@ describe('소리 내기', () => {
           return draw(name);
         };
         await new Promise((r) => setTimeout(r));
-        if (open.size === 0) return;
-        synth.drive(0, 0.63);
-        for (const name of ['charge_static', 'charge_spell', 'charge_rev']) {
-          expect(heard).toEqual([]);
-          open.get(name)!();
+        const mine = () => heard.filter((name) => name.startsWith('charge_'));
+        synth.drive({ jet: 0, charge: 0.63 });
+        for (const name of ['charge_static', 'charge_spell', 'charge_rev', 'charge_brass']) {
+          expect(mine()).toEqual([]);
+          open.get(name)?.();
           await new Promise((r) => setTimeout(r, 5));
         }
-        expect(heard).toEqual(['charge_rev']);
+        expect(mine()).toEqual(['charge_brass']);
       });
 
       it('센 타격의 녹음만 읽지 못해도, 들어 본 안이 그대로 싸움에서 난다', async () => {
-        const { synth, heard } = await load(/hit_fist_big/, null);
+        const { synth, heard } = await load(/hit_(?:fist_big|brass_max)/, null);
         expect(await synth.loaded).toBe(false);
-        const fist = cueOf('hit').takes.find((t) => t.id === 'fist');
-        expect(synth.playable(fist!)).toBe(true);
-        synth.audition(cueOf('hit'), fist!);
-        synth.play('hit', 1);
-        synth.play('hit', 2.5);
-        expect(heard).toEqual(['hit_fist', 'hit_fist', 'hit_fist']);
+        for (const [id, all] of [['fist', ['hit_fist', 'hit_fist', 'hit_fist']], ['brass', ['hit_brass', 'hit_brass', 'hit_brass_big']]] as const) {
+          heard.length = 0;
+          const take = cueOf('hit').takes.find((t) => t.id === id)!;
+          expect(synth.playable(take)).toBe(true);
+          synth.audition(cueOf('hit'), take);
+          synth.play('hit', 1);
+          synth.play('hit', 2.5);
+          expect(heard).toEqual(all);
+        }
       });
 
       it('한 번 받지 못한 파일은 다음에 다시 받는다', async () => {

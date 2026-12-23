@@ -4,6 +4,7 @@ import { rng } from '../src/core/math';
 import { FOE } from '../src/game/foes';
 import { afterParts, afterSword } from '../src/mech/after';
 import type { AfterMove } from '../src/mech/foeMotions';
+import { TEARS } from './hunting';
 import { make } from './ring';
 
 /** 잔광이 내려서서 맞설 때까지 흘린다. 스스로 덤비지 않게 붙잡아 둔다. */
@@ -34,11 +35,13 @@ describe('잔광의 등장과 몸', () => {
     expect(points / 3).toBeLessThan(100000);
   });
 
-  it('뜯기는 장갑은 저마다 한 번씩만 적혀 있고 실제로 있는 덩어리다', () => {
-    const parts = afterParts();
-    const bones = FOE.after.plates.flatMap((p) => p.bones);
-    expect(new Set(bones).size).toBe(bones.length);
-    expect(bones.filter((b) => !(b in parts))).toEqual([]);
+  it('뜯겼을 때 잃을 것이 자리마다 있고, 다 뜯겨도 칼은 남는다', () => {
+    const { attacks, arms } = FOE.after;
+    const needs = [...Object.values(attacks), ...arms].flatMap((a) => (a.needs ? [a.needs] : []));
+    expect([...new Set(needs)].sort()).toEqual([...TEARS].sort());
+    const left = Object.values(attacks).filter((a) => !a.needs);
+    expect(left.length).toBeGreaterThanOrEqual(3);
+    for (const a of left) expect(a.blows.length).toBeGreaterThan(0);
   });
 });
 

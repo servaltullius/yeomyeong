@@ -126,6 +126,8 @@ export interface RigSpec {
   offGrip: number;
   /** 등에 단 위쪽 부품과 아래쪽 부품의 기본 각도: 뒤로 눕힘, 바깥으로 벌림(도). */
   wing: readonly [number, number];
+  /** 위쪽 부품이 기본 각도에서 앞으로 기우는 한계(도). 더 기울면 어깨에 세워 둔 포를 뚫는다. */
+  fore: number;
   tail: readonly [number, number];
 }
 
@@ -285,6 +287,7 @@ export class Rig {
     const chest = this.fk('chest', 'waist', eulerQ(pose.cx + hit.x * 0.4 + sx * 0.5, pose.cy + hit.y * 0.4, pose.cz + hit.z * 0.4 + sz * 0.5, ql));
     this.fk('head', 'chest', eulerQ(pose.nx - this.gaze - hit.x * 0.5 - sx * 0.7, pose.ny - hit.y * 0.3, pose.nz - hit.z * 0.4 - sz * 0.7, ql));
     this.fk('pack', 'chest', ql.identity());
+    this.fk('core', 'chest', ql.identity());
     springs.wingX.kick(clamp(acc.z * 0.12 + acc.y * 0.1, -14, 14));
     springs.wingZ.kick(clamp(acc.x * 0.1, -10, 10));
     const wx = clamp(springs.wingX.step(0, dt), -22, 22);
@@ -326,7 +329,7 @@ export class Rig {
       const to = Math.atan2(relT.x * s, -relT.y) / DEG;
       this.fk(`skirtF${side}`, 'hips', eulerQ(-clamp(tf + 2, 0, 95) * 0.92 - wx * 0.2, 0, s * clamp(to, 0, 40) * 0.4, ql));
       this.fk(`skirtS${side}`, 'hips', eulerQ(-tf * 0.3 - wx * 0.35, 0, s * (clamp(to, 0, 60) * 0.9 + 3 + open * 9), ql));
-      this.fk(`wing${side}`, 'pack', eulerQ(-this.spec.wing[0] + open * 14 + wx, 0, -s * (this.spec.wing[1] + open * 30) + wz, ql));
+      this.fk(`wing${side}`, 'pack', eulerQ(-this.spec.wing[0] + Math.min(open * 14 + wx, this.spec.fore), 0, -s * (this.spec.wing[1] + open * 30) + wz, ql));
       this.fk(`tail${side}`, 'pack', eulerQ(this.spec.tail[0] + open * 16 - wx * 0.7, 0, s * (this.spec.tail[1] + open * 26) + wz * 0.7, ql));
     }
     this.fk('skirtB', 'hips', eulerQ(6 - wx * 0.4 + open * 10, 0, 0, ql));

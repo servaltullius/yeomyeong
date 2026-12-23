@@ -52,6 +52,8 @@ export class Flames<C extends string> {
   private readonly jets: Jet<C>[] = [];
   private readonly steam = puffs();
   private readonly card = new PlaneGeometry(2, 2);
+  /** 구멍이 뜯겨 나가 더는 뿜지 못하는 뼈. */
+  private readonly dead = new Set<Object3D>();
   private shed = 0;
   private turn = 0;
 
@@ -144,13 +146,24 @@ void main(){
     this.jets.push({ bone, local, meshes, power, channel, radius, length, thick });
   }
 
+  /** 이 뼈의 구멍들이 뜯겨 나갔다. */
+  kill(bone: Object3D): void {
+    this.dead.add(bone);
+  }
+
+  /** 뜯긴 구멍을 되살린다. 뼈를 주지 않으면 모두다. */
+  revive(bone?: Object3D): void {
+    if (bone) this.dead.delete(bone);
+    else this.dead.clear();
+  }
+
   /** 뼈가 움직인 뒤에 부른다. */
   update(dt: number, levels: Readonly<Record<C, number>>): void {
     for (const j of this.jets) {
       const want = levels[j.channel];
       // 켜질 때는 확, 꺼질 때는 사그라들게
       j.power.value += (want - j.power.value) * follow(want > j.power.value ? 42 : 15, dt);
-      const on = j.power.value > 0.02 && j.bone.visible;
+      const on = j.power.value > 0.02 && !this.dead.has(j.bone);
       for (const mesh of j.meshes) {
         mesh.visible = on;
         if (!on) continue;
@@ -169,7 +182,7 @@ void main(){
     for (let i = 0; i < this.jets.length; i++) {
       this.turn = (this.turn + 1) % this.jets.length;
       const j = this.jets[this.turn]!;
-      if (j.power.value < 0.3 || !j.bone.visible) continue;
+      if (j.power.value < 0.3 || this.dead.has(j.bone)) continue;
       const m = j.meshes[0].matrix;
       const dir = new Vector3(0, -1, 0).transformDirection(m);
       this.onShed(new Vector3().setFromMatrixPosition(m).addScaledVector(dir, j.length * j.power.value * 0.7), dir, j.radius, Math.min(j.power.value, 1) * j.thick);

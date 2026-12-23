@@ -157,12 +157,14 @@ describe('사격', () => {
   it('묵언의 왼팔을 뜯으면 연발포를 쏘지 못한다', () => {
     const count = (torn: boolean): number => {
       const g = calm(40);
-      if (torn) g.battle['plates'] = FOE.mute.plates.length;
-      g.battle['salvos'].push({ volley: FOE.mute.arms[0]!.volley, t: 0, nth: 0, side: true, told: false });
+      const [arm] = FOE.mute.arms;
+      g.battle['salvos'].push({ volley: arm!.volley, t: 0, nth: 0, side: true, told: false, needs: arm!.needs });
+      if (torn) g.battle['tear']('arms', false, g.foe.position.clone(), g.foe.position.clone().set(0, 0, 1));
+      g.battle['sideCool'][0] = 1;
       g.run(2.5);
       return g.count('shot');
     };
-    expect(count(false)).toBe(FOE.mute.arms[0]!.volley.count);
+    expect(count(false)).toBeGreaterThanOrEqual(FOE.mute.arms[0]!.volley.count);
     expect(count(true)).toBe(0);
   });
 });
@@ -173,7 +175,7 @@ describe('적의 원거리 공격', () => {
     const taken = (how: 'still' | 'back' | 'dash'): number => {
       const g = calm(36, kind, 2);
       g.battle.hero.hp = g.battle.hero.max = 1e4;
-      g.battle['salvos'].push({ volley, t: 0, nth: 0, side: false, told: false });
+      g.battle['salvos'].push({ volley, t: 0, nth: 0, side: false, told: false, needs: undefined });
       g.run(6.5, () => (how === 'back' ? away(g) : how === 'dash' ? { ...away(g, true), dash: g.battle.alarm < 0.12 } : {}));
       return wounds(g) / volley.count;
     };

@@ -4,8 +4,11 @@ import { rng } from '../src/core/math';
 import { CANNONS } from '../src/game/arms';
 import { Rounds, type Mark } from '../src/game/rounds';
 import { open, Terrain } from '../src/game/terrain';
+import { LOB, SCRAP } from '../src/mech/foeMotions';
 
 const mark = (at: Vector3): Mark => ({ who: 'foe', at, v: new Vector3(), girth: 3.6, lo: 1.5, hi: 16, heart: 9, gone: false });
+/** 여명의 몸집. */
+const slight = (at: Vector3): Mark => ({ ...mark(at), who: 'hero', girth: 2.3, lo: 2, hi: 15.5 });
 
 /** from에서 dir로 쏜 관통포가 표적에 맞나. */
 function lands(from: Vector3, dir: Vector3, foe: Mark, fps: number): boolean {
@@ -15,6 +18,49 @@ function lands(from: Vector3, dir: Vector3, foe: Mark, fps: number): boolean {
   for (let t = 0; t < CANNONS.after.round.life; t += 1 / fps) rounds.step(1 / fps, [foe], new Terrain(open(500)), { hit: () => { hit = true; }, burst: () => {} });
   return hit;
 }
+
+describe('하늘로 넘겨 던진 황동', () => {
+  /** 땅에서 쳐올려 time초 뒤에 지붕 위의 표적에 떨어지게 하고, 걸음마다 알려 준 남은 시간과 실제로 맞은 시각을 모은다. aside만큼 빗나가게 던진다. */
+  const fall = (aside: number, foe = mark(new Vector3(0, 30, 40)), time = 3): { told: { t: number; left: number }[]; hit: number | null } => {
+    const rounds = new Rounds();
+    const v = new Vector3(aside / time, (foe.at.y + foe.heart - 8) / time + (LOB.drop * time) / 2, foe.at.z / time);
+    const from = new Vector3(0, 8, 0);
+    rounds.launch(foe.who === 'hero' ? 'foe' : 'hero', { ...SCRAP, speed: v.length(), drop: LOB.drop, life: 4 }, from, from, v.clone().normalize());
+    const told: { t: number; left: number }[] = [];
+    let hit: number | null = null;
+    for (let i = 0; i < 240 && hit === null; i++) {
+      const left = rounds.nearest(foe, () => true)?.left;
+      if (left !== undefined) told.push({ t: i / 60, left });
+      rounds.step(1 / 60, [foe], new Terrain(open(500)), { hit: () => { hit = i / 60; }, burst: () => {} });
+    }
+    return { told, hit };
+  };
+
+  // 높이 넘긴 것은 정수리에, 낮게 넘긴 것은 옆구리에 먼저 닿는다
+  it.each([['높이', 3], ['낮게', 1.9], ['아주 낮게', 1.5]] as const)('%s 넘긴 것이 닿을 때까지 남은 시간을 치솟는 동안에도 맞게 알린다', (_, time) => {
+    for (const body of [mark, slight]) {
+      const { told, hit } = fall(0, body(new Vector3(0, 30, 40)), time);
+      expect(hit).not.toBeNull();
+      expect(told.length).toBeGreaterThan(hit! * 60 - 2);
+      for (const { t, left } of told) expect(Math.abs(t + left - hit!), `${t}초`).toBeLessThan(0.06);
+    }
+  });
+
+  it('멀리 빗나갈 것은 알리지 않는다', () => {
+    expect(fall(20)).toEqual({ told: [], hit: null });
+  });
+
+  it('비켜 지나간 뒤에는 곧 닿는다고 알리지 않는다', () => {
+    // 두 길의 가로 빠르기로 가장 가까워지는 때를 셈한다. 표적은 (0, 40)에 있다
+    for (const aside of [4.5, 5, 5.5]) for (const time of [1.5, 2.2, 3]) {
+      const { told, hit } = fall(aside, slight(new Vector3(0, 30, 40)), time);
+      const abeam = (40 * (40 / time)) / ((aside / time) ** 2 + (40 / time) ** 2);
+      expect(hit).toBeNull();
+      expect(told.length).toBeGreaterThan(0);
+      expect(told.filter(({ t }) => t > abeam + 1 / 60), `${aside}m ${time}초`).toEqual([]);
+    }
+  });
+});
 
 describe('꿰뚫는 빛줄기', () => {
   it('떠 있는 표적을 비스듬히 지나도 걸음의 크기와 상관없이 맞는다', () => {

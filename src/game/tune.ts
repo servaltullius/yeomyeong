@@ -1,3 +1,5 @@
+import { EVEN, type Build } from '../parts/build';
+import type { Slot } from '../parts/catalog';
 import { STOCK_KIT, type Kit } from './arms';
 
 /** 부품이 싸움에 더하는 특별한 규칙. */
@@ -12,6 +14,10 @@ export type Trait =
   | 'ram'
   /** 회피를 곧바로 한 번 더 쓴다. */
   | 'twice'
+  /** 회피하자마자 돌격하면 예열 없이 튀어 나간다. */
+  | 'gust'
+  /** 무너진 상대가 더 오래 굳어 있다. */
+  | 'linger'
   /** 간파하면 내구가 돌아온다. */
   | 'mend'
   /** 베는 동안 맞아도 동작이 끊기지 않는다. */
@@ -29,6 +35,10 @@ export interface Tune {
   armor: number;
   /** 내구. */
   hull: number;
+  /** 어깨 포 피해. */
+  cannon: number;
+  /** 걷어차기의 피해와 충격, 돌격하며 쏘는 포의 충격. */
+  drive: number;
   /** 모아 베기 피해. */
   output: number;
   /** 모으는 데 걸리는 시간. */
@@ -44,6 +54,10 @@ export interface Tune {
   traits: ReadonlySet<Trait>;
   /** 자리마다 어느 계열의 무기를 실었나. */
   kit: Kit;
+  /** 무게와 전력이 정한 몸놀림. 달리는 속도와 회피 대기에는 이미 곱해 두었다. */
+  body: Build;
+  /** 쓸 때마다 값을 치러야 하는 유물의 자리. */
+  sear: ReadonlySet<Slot>;
 }
 
 /** 맞서는 상대. mute는 묵언, after는 잔광이다. */
@@ -59,5 +73,5 @@ export interface Threat {
   tempo: number;
 }
 
-export const PLAIN: Tune = { attack: 1, crush: 1, armor: 1, hull: 1, output: 1, charge: 1, cool: 1, boost: 1, haste: 1, punish: 1, traits: new Set(), kit: STOCK_KIT };
+export const PLAIN: Tune = { attack: 1, crush: 1, armor: 1, hull: 1, cannon: 1, drive: 1, output: 1, charge: 1, cool: 1, boost: 1, haste: 1, punish: 1, traits: new Set(), kit: STOCK_KIT, body: EVEN, sear: new Set() };
 export const FIRST: Threat = { hull: 1, damage: 1, guard: 1, tempo: 1 };

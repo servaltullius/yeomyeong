@@ -25,8 +25,6 @@ export interface Wreck {
   /** 바닥을 한 번이라도 때렸나. */
   bounced: boolean;
   rest: boolean;
-  /** 위에 부품의 빛이 서 있나. 잔해가 넘쳐도 치우지 않는다. */
-  kept: boolean;
 }
 
 const turn = new Quaternion();
@@ -79,6 +77,12 @@ export class Debris {
 
   /** 기체에 붙어 있던 부위를 그대로 떼어 날린다. burn은 불타는 시간이다. */
   detach(part: Mesh, v: Vector3, spin: Vector3, burn = 0): void {
+    this.toss(part, v, spin, burn);
+    part.visible = false;
+  }
+
+  /** 부위와 같은 것을 하나 만들어 날린다. 원래의 것은 그대로 둔다. */
+  toss(part: Mesh, v: Vector3, spin: Vector3, burn = 0): void {
     part.updateWorldMatrix(true, false);
     if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     const sphere = part.geometry.boundingSphere!;
@@ -91,14 +95,13 @@ export class Debris {
     part.matrixWorld.decompose(object.position, object.quaternion, object.scale);
     object.position.add(sphere.center.clone().applyQuaternion(object.quaternion));
     this.scene.add(object);
-    this.wrecks.push({ object, v: v.clone(), spin: spin.clone(), radius: sphere.radius * 0.5, burn, bounced: false, rest: false, kept: false });
-    part.visible = false;
+    this.wrecks.push({ object, v: v.clone(), spin: spin.clone(), radius: sphere.radius * 0.5, burn, bounced: false, rest: false });
   }
 
   /** 오래된 것부터 치워 most개만 남긴다. */
   trim(most: number): void {
     let over = this.wrecks.length - most;
-    for (const w of this.wrecks.filter((w) => !w.kept && over-- > 0)) {
+    for (const w of this.wrecks.filter(() => over-- > 0)) {
       this.scene.remove(w.object);
       this.wrecks.splice(this.wrecks.indexOf(w), 1);
     }

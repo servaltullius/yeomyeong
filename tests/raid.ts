@@ -4,7 +4,7 @@ import type { Intent } from '../src/game/battle';
 import { Mission } from '../src/game/mission';
 import { raider, type Pilot } from '../src/game/pilots';
 import type { FoeKind, Tune } from '../src/game/tune';
-import { threat } from '../src/parts/part';
+import { threat, tune } from '../src/parts/part';
 import { climbed } from './duels';
 import { make } from './ring';
 
@@ -20,7 +20,7 @@ export interface Raid {
   pilot?: Pilot;
 }
 
-export function raid({ kind = 'mute', seed, danger = 1, worn = climbed(seed, danger), passed = 0, wobble = 0.08, pilot }: Raid) {
+export function raid({ kind = 'mute', seed, danger = 1, worn = tune(climbed(seed, danger)), passed = 0, wobble = 0.08, pilot }: Raid) {
   const g = make(seed, rng(seed), kind);
   const mission = new Mission(g.battle, (e) => g.events.push(e));
   g.battle.fit(worn, threat(danger));
@@ -41,4 +41,4 @@ export function raid({ kind = 'mute', seed, danger = 1, worn = climbed(seed, dan
   return { ...g, mission, go, over };
 }
 
-const NONE: Intent = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, look: null, hold: false, swap: 0 };
+const NONE: Intent = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, graft: false, look: null, hold: false, swap: 0 };

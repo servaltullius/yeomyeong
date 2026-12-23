@@ -6,7 +6,7 @@ import type { Mount } from './game/events';
 import type { RoundKind } from './game/rounds';
 import type { TroopKind } from './game/troops';
 import type { FoeKind, Trait } from './game/tune';
-import type { Grade, Line, Slot } from './parts/catalog';
+import type { Grade, Line, Slot, TearSlot } from './parts/catalog';
 import type { Sortie } from './parts/hangar';
 
 interface Named {
@@ -23,9 +23,10 @@ interface Place {
 
 export interface Lore {
   readonly title: string;
+  /** 제목을 주조할 때 글의 어디가 부러져 있나(0~1). 읽는 데 걸리지 않는 자리여야 한다. */
+  readonly cleft: number;
   /** 이야기가 시작하는 때. 첫 화면의 첫 줄이다. */
   readonly opening: string;
-  readonly motto: string;
   /** 첫 화면 맨 아래에 밝혀 둘 말. */
   readonly notice?: string;
   /** 처음 불러오는 동안의 글. */
@@ -60,6 +61,8 @@ export interface Lore {
   readonly seeker: string;
   /** 싸우는 동안 뜨는 말. 쫓아오는 것을 피하는 법, 구역의 끝, 읽힌 칼을 또 휘둘렀을 때, 상대가 힘을 푸는 순간이다. */
   readonly calls: { readonly hunted: string; readonly bound: string; readonly slipped: string; readonly ignite: Readonly<Record<FoeKind, string>> };
+  /** 자리마다, 그것을 뜯긴 상대가 잃는 공격. 실제로 잃는 것은 foes.ts와 동작표의 needs가 정한다. */
+  readonly losses: Readonly<Record<FoeKind, Readonly<Record<TearSlot, string>>>>;
   /** 날아오는 것을 알리는 말. */
   readonly inbound: Readonly<Partial<Record<RoundKind, string>>>;
   readonly troops: Readonly<Record<TroopKind, { readonly name: string; /** 위쪽에 큰 막대가 뜨는 것만 적는다. */ readonly what?: string }>>;

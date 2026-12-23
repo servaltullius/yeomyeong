@@ -75,11 +75,11 @@ void main(){
       lit = .5 + vP.y * .3 + (n - .5) * .5 + back * .4;
     } else {
       bool snow = vKind > 1.5; vec2 q = vP * 1.35 + vSeed * 37.;
-      n = vnoise(q * 1.6 + age * .5) * .48 + vnoise(q * 3.8 + 5. - vec2(0., age)) * .32 + (snow ? grit(q, 15., px) * .2 : vnoise(q * 8. + 2.) * .13);
+      n = vnoise(q * 1.6 + age * .5) * .48 + vnoise(q * 3.8 + 5. - vec2(0., age)) * .32 + (snow ? vnoise(q * 8. + 2.) * .11 + grit(q, 15., px) * .07 : vnoise(q * 8. + 2.) * .13);
       float body = (1. - smoothstep(snow ? .2 : .3, 1., r + (n - .5) * 1.3)) * (1. - smoothstep(.8, 1., r));
-      // 성긴 데부터 뜯겨 나간다. 눈은 마지막에 낱알로 흩어진다
-      float grain = snow ? grit(q + 11., 27., px) * .42 - .06 : 0.;
-      float torn = snow ? smoothstep(age * .84 - .12, age * .84 + .14, n + grain * age) : smoothstep(age * .72 - .22, age * .72 + .26, n + (1. - r) * .2);
+      // 성긴 데부터 뜯겨 나간다. 눈은 마지막에 낱알로 흩어지되, 뒤의 몸이 검은 점으로 뚫려 보이지 않게 낱알 사이도 옅게 남긴다
+      float grain = snow ? grit(q + 11., 27., px) * .16 : 0.;
+      float torn = snow ? smoothstep(age * .84 - .2, age * .84 + .26, n + grain * age) : smoothstep(age * .72 - .22, age * .72 + .26, n + (1. - r) * .2);
       d = body * torn * smoothstep(0., .05, age) * (1. - smoothstep(snow ? .55 : .3, 1., age));
       vec3 nrm = normalize(vec3(vP + (n - .5) * 1.1, sqrt(max(1. - r * r, .02))));
       lit = clamp(dot(nrm, vSun) * .6 + .42, 0., 1.); lit = lit * lit * .4 + lit * .6 + back * (1.1 - body * .55);

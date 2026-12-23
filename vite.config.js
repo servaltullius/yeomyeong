@@ -3,11 +3,14 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-const FILE = fileURLToPath(new URL('./src/audio/picks.json', import.meta.url));
+const FILE = fileURLToPath(new URL('./src/audio/choices.json', import.meta.url));
 const SAVE = fileURLToPath(new URL('./save/', import.meta.url));
 const STOCK = `${SAVE}hangar.json`;
 const AUDIO = fileURLToPath(new URL('./src/audio/', import.meta.url));
 const OWN = fileURLToPath(new URL('./private/lore.ts', import.meta.url));
+/** 제목의 글자. 혼자 쓰는 판의 것은 이름표와 함께 둔다. */
+const TITLE_FACE = fileURLToPath(new URL('./src/ui/fonts/title.woff2', import.meta.url));
+const OWN_FACE = fileURLToPath(new URL('./private/title.woff2', import.meta.url));
 
 /** 쓰다가 끊겨도 앞의 것이 남게, 다 쓴 다음에 바꿔 넣는다. */
 async function swap(file, text) {
@@ -49,7 +52,7 @@ async function body(req, limit) {
   }
 }
 
-/** 소리 고르는 방에서 고른 것을 src/audio/picks.json에 적는다. 개발 서버에서만 켜진다. */
+/** 소리 고르는 방에서 고른 것을 src/audio/choices.json에 적는다. 개발 서버에서만 켜진다. */
 function picks() {
   const inTurn = queue();
 
@@ -89,7 +92,7 @@ function picks() {
     },
     // 고를 때마다 게임이 새로 열리지 않게 한다. 새 값은 다음에 열 때 읽는다
     hotUpdate({ file }) {
-      if (file.includes('/src/audio/picks.json')) return [];
+      if (file.includes('/src/audio/choices.json')) return [];
     },
   };
 }
@@ -210,6 +213,7 @@ export default Object.fromEntries(Object.entries(${JSON.stringify(slices)}).map(
  */
 function ownLore() {
   const ID = 'virtual:own-lore';
+  const FACE = 'virtual:title-face';
   const NONE = `\0${ID}`;
   let own = false;
 
@@ -221,9 +225,12 @@ function ownLore() {
     },
     resolveId(id) {
       if (id === ID) return own ? OWN : NONE;
+      if (id === FACE) return `\0${FACE}`;
     },
     load(id) {
       if (id === NONE) return 'export default null;';
+      // 제목의 글자는 이름마다 따로 그린 글꼴이다
+      if (id === `\0${FACE}`) return `export { default } from ${JSON.stringify(`${(own && existsSync(OWN_FACE) ? OWN_FACE : TITLE_FACE).replaceAll('\\', '/')}?url`)};`;
     },
   };
 }

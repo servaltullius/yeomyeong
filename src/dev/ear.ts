@@ -69,6 +69,21 @@ export class Ear {
     return rows.join('\n');
   }
 
+  /** 크게 만든 녹음으로 넘어가는 문턱의 바로 아래와 위에서 잰 크기(dB). 차이가 크면 소리가 갑자기 뛴다. */
+  async steps(ids: readonly CueId[] = CUES.map((c) => c.id)): Promise<string> {
+    const rows: string[] = [];
+    for (const id of ids) {
+      const cue = cueOf(id);
+      for (const take of this.takesOf(cue)) {
+        for (const at of ('steps' in take && take.steps) || []) {
+          const [under, over] = [await this.hear(cue, take, at - 0.01), await this.hear(cue, take, at)];
+          rows.push([`${id}/${take.id}`.padEnd(18), `세기 ${at}`, `${under.loud.toFixed(1)} → ${over.loud.toFixed(1)}`, `차이 ${(over.loud - under.loud).toFixed(1)}`, `최고 ${over.peak.toFixed(2)}`].join('  '));
+        }
+      }
+    }
+    return rows.join('\n');
+  }
+
   /** 안마다 자리에 정한 크기로 들리게 할 trim 값을 찾는다. */
   async match(ids: readonly CueId[] = CUES.map((c) => c.id)): Promise<Record<string, number>> {
     const out: Record<string, number> = {};
@@ -118,7 +133,8 @@ export class Ear {
   }
 }
 
-const span = (cue: Cue): number => (cue.kind === 'bed' ? cue.seconds : cue.id === 'explode' ? 5 : cue.id === 'slam' ? 3 : 2);
+const LONG: readonly CueId[] = ['explode', 'sigh'];
+const span = (cue: Cue): number => (cue.kind === 'bed' ? cue.seconds : LONG.includes(cue.id) ? 5 : 3);
 
 /** 사람 귀처럼 저음을 덜 듣고 고음을 조금 더 듣게 거른다(BS.1770의 두 단계). */
 function weigh(d: Float32Array): Float32Array {

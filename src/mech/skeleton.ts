@@ -9,7 +9,7 @@ export const SIDES = ['L', 'R'] as const;
 export type Side = (typeof SIDES)[number];
 
 export type BoneName =
-  | 'root' | 'hips' | 'waist' | 'chest' | 'head' | 'pack' | 'skirtB'
+  | 'root' | 'hips' | 'waist' | 'chest' | 'core' | 'head' | 'pack' | 'skirtB'
   | `${'arm' | 'fore' | 'hand' | 'pauldron' | 'thigh' | 'shin' | 'foot' | 'skirtF' | 'skirtS' | 'wing' | 'tail'}${Side}`;
 
 export interface BoneSpec {
@@ -41,6 +41,8 @@ function boneTable(p: Proportions): Record<BoneName, BoneSpec> {
     hips: { parent: 'root', at: [0, p.hipHeight, 0] },
     waist: { parent: 'hips', at: [0, p.waist, 0] },
     chest: { parent: 'waist', at: [0, p.chest, 0] },
+    // 가슴에 박힌 화로. 가슴을 그대로 따라가고, 이것만 따로 떼거나 갈아 끼운다
+    core: { parent: 'chest', at: [0, 0, 0] },
     head: { parent: 'chest', at: p.neck },
     pack: { parent: 'chest', at: p.pack },
     skirtB: { parent: 'hips', at: [0, 0.1, -0.85] },

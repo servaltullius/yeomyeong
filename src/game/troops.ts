@@ -489,7 +489,7 @@ export class Troops {
         const far = this.far(t);
         if (stomp && t.cools[fires.length]! <= 0 && far < stomp.reach && scene.hero.at.y - t.at.y < 8) {
           t.go('stomp');
-          scene.emit({ type: 'warn', kind: t.kind, at: t.core(new Vector3()), heavy: true });
+          scene.emit({ type: 'warn', kind: t.kind, at: t.core(new Vector3()), heavy: true, rears: true });
           return;
         }
         if (off > 0.35 || !this.turnOf(t)) return;

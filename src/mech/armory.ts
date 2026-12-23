@@ -645,8 +645,8 @@ function mortar(): GunSet {
 
 // ---- 달고, 움직이기 ----
 
-/** 어깨 포를 접어 두는 방향. 뒤로 눕히고 조금 바깥으로 벌린다. 접는 동안에는 포열도 이만큼 들어간다. */
-const STOWED = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(-0.2, 0.84, -0.5).normalize());
+/** 어깨 포를 접어 두는 방향. 거의 곧게 세우고 조금 앞으로 기울인다. 뒤로 눕히면 벌어지는 날개가 포열을 뚫는다. 접는 동안에는 포열도 TUCK만큼 들어간다. */
+const STOWED = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(-0.12, 0.98, 0.12).normalize());
 const TUCK = 2.3;
 /** 뚜껑을 연 각도(라디안). */
 const LID = -1.9;
@@ -685,10 +685,32 @@ const parts = (g: GunSet): readonly Sink[] => [g.pedestal, g.breech, g.barrel];
 /** 총열이 도는 축. 계열이 달라도 총구가 같으니 축도 같다. */
 const MUZZLE_AXIS: Readonly<Record<Line, number>> = { dawn: -3.3, mute: -3.3, after: -3.0 };
 
+/** 여명이 싣는 무기의 모양. 받침, (포라면 포가,) 움직이는 덩어리의 차례다. */
+export function armShapes(mount: Mount, line: Line, relic: boolean): readonly BufferGeometry[] {
+  const make = { gun: () => list(guns[line]()), pod: () => list(launcher(POD_STYLES[line])), cannon: () => parts(cannons[line]()) }[mount];
+  return carve(`${mount}-${line}${relic ? '-proto' : ''}`, make, ...(relic ? [PROTO] : []));
+}
+
+/** 움직이는 덩어리가 도는 축. 뼈를 기준으로 잡는다. */
+export const armAxis = (mount: Mount, line: Line): Vec3 => ({ gun: (): Vec3 => [GUN_MUZZLE[0], MUZZLE_AXIS[line], GUN_MUZZLE[2]], pod: () => podHinge(POD_STYLES[line]), cannon: () => CANNON.axis })[mount]();
+
+/** 상대가 처음부터 싣고 있는 무기. 없는 자리는 비어 있다. */
+const OWN: Readonly<Record<'mute' | 'after', Readonly<Partial<Record<Mount, () => { shape: readonly BufferGeometry[]; axis: Vec3 }>>>>> = {
+  mute: {
+    gun: () => ({ shape: carve('foe-burster', () => list(burster())), axis: [MUTE_GUN_MUZZLE[0], -3.2, MUTE_GUN_MUZZLE[2]] }),
+    cannon: () => ({ shape: carve('foe-mortar', () => parts(mortar())), axis: MUTE_CANNON.axis }),
+  },
+  after: {
+    gun: () => ({ shape: carve('foe-beam', () => list(beam()), REVIVED), axis: [GUN_MUZZLE[0], MUZZLE_AXIS.after, GUN_MUZZLE[2]] }),
+    pod: () => ({ shape: carve('foe-pod', () => list(launcher(POD_STYLES.after)), REVIVED), axis: podHinge(POD_STYLES.after) }),
+  },
+};
+const MOUNTS = ['gun', 'pod', 'cannon'] as const satisfies readonly Mount[];
+
 /** 기체 하나가 실은 무기 셋. 규칙이 쏘았다고 알리면 움직인다. */
 export class Armory {
   readonly gun: Model;
-  readonly pod: Model | null;
+  readonly pod: Model;
   readonly cannon: Model;
   private readonly recoil: Record<Mount, number> = { gun: 0, pod: 0, cannon: 0 };
   private spin = 0;
@@ -701,7 +723,7 @@ export class Armory {
   private readonly want = new Quaternion();
   private readonly dir = new Vector3();
 
-  constructor(private readonly body: Body, material: Material, arms: Arms = null) {
+  constructor(private readonly body: Body, material: Material, private readonly arms: Arms = null) {
     const model = (bone: BoneName, mesh = false): Model => {
       const make = (): Mesh => {
         const m = new Mesh(undefined, material);
@@ -721,16 +743,23 @@ export class Armory {
       return { root, still, pivot, frame, slider };
     };
     this.gun = model('foreL');
-    this.pod = arms === 'mute' ? null : model('chest');
+    this.pod = model('chest');
     this.cannon = model('chest', true);
-    if (arms === 'mute') {
-      this.fill(this.gun, carve('foe-burster', () => list(burster())), [MUTE_GUN_MUZZLE[0], -3.2, MUTE_GUN_MUZZLE[2]]);
-      this.fill(this.cannon, carve('foe-mortar', () => parts(mortar())), MUTE_CANNON.axis);
-    } else if (arms === 'after') {
-      this.fill(this.gun, carve('foe-beam', () => list(beam()), REVIVED), [GUN_MUZZLE[0], MUZZLE_AXIS.after, GUN_MUZZLE[2]]);
-      this.fill(this.pod!, carve('foe-pod', () => list(launcher(POD_STYLES.after)), REVIVED), podHinge(POD_STYLES.after));
-      this.cannon.root.visible = false;
-    } else for (const mount of ['gun', 'pod', 'cannon'] as const) this.fit(mount, 'dawn', false);
+    for (const mount of MOUNTS) this.restore(mount);
+  }
+
+  /** 처음부터 싣고 있던 무기로 되돌린다. */
+  restore(mount: Mount): void {
+    if (!this.arms) return this.fit(mount, 'dawn', false);
+    const own = OWN[this.arms][mount]?.();
+    this[mount].root.visible = own !== undefined;
+    if (own) this.fill(this[mount], own.shape, own.axis);
+    if (mount === 'gun') this.rotary = false;
+  }
+
+  /** 무기가 뜯겨 나갔다. */
+  strip(mount: Mount): void {
+    this[mount].root.visible = false;
   }
 
   private fill(m: Model, shape: readonly BufferGeometry[], axis: Vec3): void {
@@ -742,31 +771,23 @@ export class Armory {
 
   /** 이 자리에 이 계열의 무기를 싣는다. */
   fit(mount: Mount, line: Line, proto: boolean): void {
-    const key = `${mount}-${line}`;
-    const paint = proto ? [PROTO] : [];
-    const shape = (make: () => readonly Sink[]): readonly BufferGeometry[] => carve(proto ? `${key}-proto` : key, make, ...paint);
-    if (mount === 'gun') {
-      this.fill(this.gun, shape(() => list(guns[line]())), [GUN_MUZZLE[0], MUZZLE_AXIS[line], GUN_MUZZLE[2]]);
-      this.rotary = line === 'dawn';
-      this.whirl = this.spin = 0;
-    } else if (mount === 'pod') this.fill(this.pod!, shape(() => list(launcher(POD_STYLES[line]))), podHinge(POD_STYLES[line]));
-    else this.fill(this.cannon, shape(() => parts(cannons[line]())), CANNON.axis);
-  }
-
-  /** 떨어져 나갈 때 함께 날아갈 덩어리들. */
-  on(bone: BoneName): readonly Mesh[] {
-    return bone === 'foreL' ? [this.gun.still, this.gun.slider] : [];
+    const shape = armShapes(mount, line, proto);
+    this[mount].root.visible = true;
+    this.fill(this[mount], shape, armAxis(mount, line));
+    if (mount !== 'gun') return;
+    this.rotary = line === 'dawn';
+    this.whirl = this.spin = 0;
   }
 
   get meshes(): Mesh[] {
-    return [this.gun, this.pod, this.cannon].flatMap((m) => (m && m.root.visible ? [m.still, ...(m.frame ? [m.frame] : []), m.slider] : []));
+    return MOUNTS.map((mount) => this[mount]).flatMap((m) => (m.root.visible ? [m.still, ...(m.frame ? [m.frame] : []), m.slider] : []));
   }
 
   reset(): void {
     this.recoil.gun = this.recoil.pod = this.recoil.cannon = 0;
     this.whirl = this.lid = this.podOpen = this.deploy = 0;
     this.aim.copy(STOWED);
-    for (const mesh of this.meshes) mesh.visible = true;
+    for (const { still, frame, slider } of [this.gun, this.pod, this.cannon]) for (const mesh of [still, frame, slider]) if (mesh) mesh.visible = true;
     this.update(0, null);
   }
 
@@ -789,7 +810,7 @@ export class Armory {
 
     this.podOpen -= dt;
     this.lid += ((this.podOpen > 0 ? 1 : 0) - this.lid) * follow(this.podOpen > 0 ? 40 : 6, dt);
-    if (pod) pod.pivot.rotation.x = this.lid * LID;
+    pod.pivot.rotation.x = this.lid * LID;
 
     this.deploy = clamp(this.deploy + (aim ? dt / 0.13 : -dt / 0.45), 0, 1);
     if (aim) {

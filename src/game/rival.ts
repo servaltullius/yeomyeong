@@ -1,9 +1,10 @@
-import { Color, Mesh, type BufferGeometry, type Object3D } from 'three';
+import { Color, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { Debris } from '../fx/debris';
 import { Flames } from '../fx/flames';
 import { Ghosts } from '../fx/ghosts';
 import type { DepthUniforms } from '../fx/shared';
 import { Trail } from '../fx/trail';
+import { repaint } from '../geo/repaint';
 import type { Paint } from '../geo/solid';
 import { armorMaterial, type ArmorOptions } from '../gfx/armor';
 import { Actor } from '../mech/actor';
@@ -12,11 +13,16 @@ import { AFTER_BODY, AFTER_RIG, afterParts, afterSword } from '../mech/after';
 import { AK } from '../mech/brass';
 import { FOE_BODY, FOE_RIG, foeMaul, foeParts, MAUL } from '../mech/foe';
 import { BLADE } from '../mech/hero';
-import { AFTER } from '../mech/paints';
+import { AFTER, PROTO } from '../mech/paints';
 import { Rig, type RigSpec } from '../mech/pose';
 import { Body, type BoneName, type PartSet, type Proportions } from '../mech/skeleton';
 import { HERO_STRUTS, mirrored, Struts, type Strut } from '../mech/struts';
+import { CARRIES } from './arms';
 import { layJets, type Jet } from './jets';
+import { SLOTS, type Slot, type TearSlot } from '../parts/catalog';
+import { plain, type Rigging } from '../parts/rigging';
+import { BONES, type Wardrobe } from '../mech/wardrobe';
+import { wounds } from '../mech/wounds';
 import type { FoeKind } from './tune';
 
 type Rgb = readonly [number, number, number];
@@ -43,6 +49,8 @@ interface Look {
   gaze: Rgb;
   /** 가슴에서 심장이 타는 자리. 불씨가 여기서 흩날린다. */
   hearth: Rgb;
+  /** 자리마다 이음매가 갈라지는 곳. 짝이 있는 자리는 양쪽에서 함께 빛난다. */
+  seams: Readonly<Record<TearSlot, readonly Seam[]>>;
   /** 연기가 새는 곳과 짙기. */
   vents: { at: readonly (readonly [BoneName, number, number, number])[]; alpha: number };
   /** 몸에서 흩날리는 불씨. 없으면 흩날리지 않는다. */
@@ -53,6 +61,20 @@ interface Look {
   weight: { step: number; swing: number };
   jets: (jets: Flames<Jet>, body: Body, rig: Rig) => void;
 }
+
+/** 뼈에 묶인 이음매. normal에 수직인 면이 몸을 지나는 자리가 빛난다. */
+export interface Seam {
+  readonly bone: BoneName;
+  readonly at: readonly [number, number, number];
+  readonly normal: readonly [number, number, number];
+  readonly reach: number;
+}
+const seam = (bone: BoneName, at: Seam['at'], normal: Seam['normal'], reach: number): Seam => ({ bone, at, normal, reach });
+/** 왼쪽의 것을 오른쪽에도 뒤집어 단다. */
+const both = (s: Seam): readonly Seam[] => [s, { ...s, bone: s.bone.replace(/L$/, 'R') as BoneName, at: [-s.at[0], s.at[1], s.at[2]], normal: [-s.normal[0], s.normal[1], s.normal[2]] }];
+
+/** 가슴에 꽂혀 있는 칼. 자루가 앞으로 나오고 날 끝이 등을 뚫고 나온다. */
+const STUCK = { at: [0.5, 3.1, 5.4], rot: [-108, 0, -6] } as const;
 
 const FOE_STRUTS: readonly Strut[] = [
   { from: 'thighL', a: [0.42, -1.4, -0.78], to: 'shinL', b: [0.42, -1.35, -1.08], radius: 0.2, sleeve: 1.4 },
@@ -79,6 +101,14 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
     eye: [15, 1.3, 0.45],
     gaze: [0.47, 0.89, 1],
     hearth: [0, 0.2, 0.6],
+    seams: {
+      arms: [seam('foreL', [0, -0.5, 0], [0, 1, 0], 2.6)],
+      shoulders: both(seam('pauldronL', [0.2, 0, 0], [1, 0.15, 0], 3.6)),
+      legs: both(seam('shinL', [0, -0.7, 0], [0, 1, 0], 2.8)),
+      back: both(seam('wingL', [0.2, 0.9, -0.4], [0, 1, 0], 2.6)),
+      jets: [seam('pack', [0, -0.6, -0.6], [0, 1, 0], 3.8)],
+      core: [seam('core', [0, 1, 2.2], [0, 1, 0.2], 2.6)],
+    },
     vents: { at: [['wingL', 0.24, 4.6, -0.66], ['wingR', -0.24, 4.6, -0.66]], alpha: 0.34 },
     embers: [7, 1.7, 0.4],
     ghost: null,
@@ -103,6 +133,14 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
     eye: [7, 4.8, 15],
     gaze: [0, 1.5, 0.78],
     hearth: [0, 1.25, 1.2],
+    seams: {
+      arms: [seam('foreL', [0, -0.4, 0], [0, 1, 0], 2.3)],
+      shoulders: both(seam('pauldronL', [0.1, 0, 0], [1, 0.15, 0], 3)),
+      legs: both(seam('shinL', [0, -0.6, 0], [0, 1, 0], 2.4)),
+      back: both(seam('wingL', [0.2, 0.7, -0.3], [0, 1, 0], 2.2)),
+      jets: [seam('pack', [0, -0.5, -0.5], [0, 1, 0], 3)],
+      core: [seam('core', [0, 1.38, 1.6], [0, 1, 0.1], 2.2)],
+    },
     vents: { at: [['wingL', 0.6, 4.9, -0.1], ['chest', 0.95, 2.2, 0.9]], alpha: 0.16 },
     embers: [3, 2, 7],
     ghost: [1.2, 0.8, 2.8],
@@ -124,10 +162,19 @@ export class Rival {
   readonly trail: Trail;
   readonly debris: Debris;
   readonly ghosts: Ghosts | null;
+  /** 뜯긴 자리마다 뼈대가 드러난 곳. 여기서 증기가 샌다. */
+  readonly sores: { readonly bone: Object3D; readonly at: Vector3 }[] = [];
+  private readonly native: ReadonlyMap<BoneName, BufferGeometry>;
+  private readonly gilt = new Map<BoneName, BufferGeometry>();
+  private readonly wounds: ReturnType<typeof wounds>;
+  /** 가슴에 꽂힌 칼. */
+  private readonly stuck: Mesh;
+  private rig: Rigging;
+  private lost = new Set<TearSlot>();
   /** 파고들 때 한 번 세게 뿜는 힘. */
   burst = 0;
 
-  constructor(readonly kind: FoeKind, scene: Object3D, fx: Object3D, shared: DepthUniforms) {
+  constructor(readonly kind: FoeKind, scene: Object3D, fx: Object3D, shared: DepthUniforms, private readonly wardrobe: Wardrobe) {
     const look = (this.look = LOOKS[kind]);
     this.armor = armorMaterial(look.armor);
     const { material } = this.armor;
@@ -138,6 +185,15 @@ export class Rival {
     weapon.receiveShadow = true;
     rig.weapon.add(weapon);
     this.arms = new Armory(this.body, material, kind);
+    this.native = new Map(this.body.meshes.map((m) => [m.parent!.name as BoneName, m.geometry]));
+    this.wounds = wounds(kind);
+    this.stuck = new Mesh(wardrobe.shape({ slot: 'blade', line: 'dawn', grade: 'proto' })[0], material);
+    this.stuck.castShadow = true;
+    this.stuck.receiveShadow = true;
+    this.stuck.position.set(...STUCK.at);
+    this.stuck.rotation.set(...(STUCK.rot.map((d) => (d * Math.PI) / 180) as [number, number, number]));
+    this.body.bones.core.add(this.stuck);
+    this.rig = plain(kind);
     this.actor = new Actor(this.body, rig);
     this.struts = new Struts(rig, mirrored(look.struts.list), material, ...look.struts.paints);
     this.body.group.add(this.struts.group);
@@ -164,14 +220,100 @@ export class Rival {
     if (!on) for (const mesh of this.jets.meshes) mesh.visible = false;
   }
 
+  /** 이 차림을 입고 온전한 몸으로 선다. */
+  wear(rig: Rigging): void {
+    this.rig = rig;
+    this.reset();
+  }
+
   /** 온전한 몸으로 되돌린다. */
   reset(): void {
     this.trail.clear();
     this.debris.clear();
     this.ghosts?.clear();
     this.burst = 0;
-    for (const bone of Object.values(this.body.bones)) bone.visible = true;
+    this.sores.length = 0;
+    this.lost.clear();
+    this.jets.revive();
     for (const mesh of this.body.meshes) mesh.visible = true;
+    for (const slot of SLOTS) if (slot !== 'blade') this.clothe(slot);
+    this.stuck.visible = this.rig.core.slot === 'blade';
     this.arms.reset();
+    this.ghosts?.match();
+  }
+
+  /** 뜯긴 자리가 다시 붙는다. */
+  regrow(slot: TearSlot): void {
+    this.lost.delete(slot);
+    for (const bone of Object.keys(this.wounds[slot]) as BoneName[]) {
+      this.jets.revive(this.body.bones[bone]);
+      const at = this.sores.findIndex((s) => s.bone === this.body.bones[bone]);
+      if (at >= 0) this.sores.splice(at, 1);
+      const mesh = this.body.mesh(bone);
+      if (mesh) mesh.visible = true;
+    }
+    this.clothe(slot);
+    if (slot === 'core') this.stuck.visible = this.rig.core.slot === 'blade';
+    this.ghosts?.match();
+  }
+
+  /** 자리 하나를 오늘 입은 부품의 모습으로 만든다. */
+  private clothe(slot: TearSlot): void {
+    const part = this.rig[slot];
+    const relic = part.grade === 'proto' && part.slot === slot;
+    // 잔광의 몸은 여명과 같은 틀에서 나와 여명의 부품이 그대로 맞는다
+    const lent = part.slot === slot && part.line !== this.kind ? this.wardrobe.shape(part) : null;
+    BONES[slot].forEach((bone, i) => {
+      const mesh = this.body.mesh(bone);
+      const own = this.native.get(bone);
+      if (mesh && own) mesh.geometry = lent?.[i] ?? (relic ? this.gild(bone, own) : own);
+    });
+    const mount = CARRIES[slot];
+    if (!mount) return;
+    this.arms.restore(mount);
+    if (lent && this.arms[mount].root.visible) this.arms.fit(mount, part.line, relic);
+  }
+
+  /** 제 몸의 덩어리에 유물의 도장을 입힌다. */
+  private gild(bone: BoneName, own: BufferGeometry): BufferGeometry {
+    const made = this.gilt.get(bone) ?? repaint(own, PROTO);
+    this.gilt.set(bone, made);
+    return made;
+  }
+
+  /** 이 자리를 이루는 덩어리들. */
+  pieces(slot: Slot): Object3D[] {
+    if (slot === 'blade') return [this.actor.rig.weapon];
+    const mount = CARRIES[slot];
+    return [...BONES[slot].flatMap((bone) => this.body.mesh(bone) ?? []), ...(mount ? [this.arms[mount].root] : [])];
+  }
+
+  /** 자리 하나가 뜯겨 나갔다. 뼈대와 끊긴 관만 남는다. */
+  strip(slot: TearSlot): void {
+    this.lost.add(slot);
+    for (const [bone, left] of Object.entries(this.wounds[slot]) as [BoneName, BufferGeometry | null][]) {
+      const mesh = this.body.mesh(bone);
+      if (!mesh) continue;
+      mesh.visible = left !== null;
+      this.jets.kill(this.body.bones[bone]);
+      if (!left) continue;
+      mesh.geometry = left;
+      if (!left.boundingSphere) left.computeBoundingSphere();
+      this.sores.push({ bone: this.body.bones[bone], at: left.boundingSphere!.center });
+    }
+    const mount = CARRIES[slot];
+    if (mount) this.arms.strip(mount);
+    if (slot === 'core') this.stuck.visible = false;
+    this.ghosts?.match();
+  }
+
+  /** 이 뼈가 아직 제 모습인가. */
+  whole(bone: BoneName): boolean {
+    return ![...this.lost].some((slot) => bone in this.wounds[slot]);
+  }
+
+  /** 싸우는 도중에 쓸지도 모르는 모양 모두. */
+  get spare(): BufferGeometry[] {
+    return Object.values(this.wounds).flatMap((w) => Object.values(w).filter((g) => g !== null));
   }
 }

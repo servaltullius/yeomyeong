@@ -1,8 +1,13 @@
 // 여명이 싣는 무기. 자리마다 계열이 다르면 다른 무기가 된다.
 import { LORE } from '../lore';
-import type { Line } from '../parts/catalog';
+import type { Line, Slot } from '../parts/catalog';
 import type { Mount } from './events';
 import type { RoundSpec } from './rounds';
+
+/** 무기마다 실리는 자리. */
+export const SEAT = { gun: 'arms', pod: 'shoulders', cannon: 'back' } as const satisfies Readonly<Record<Mount, Slot>>;
+/** 자리마다 함께 실려 오는 무기. */
+export const CARRIES: Readonly<Partial<Record<Slot, Mount>>> = Object.fromEntries(Object.entries(SEAT).map(([mount, slot]) => [slot, mount]));
 
 interface WeaponInfo {
   round: RoundSpec;
@@ -85,7 +90,7 @@ export const CANNONS: Readonly<Record<Line, CannonSpec>> = {
   },
 };
 
-/** 다리 계열이 정하는 움직임. */
+/** 다리 계열이 정하는 움직임. 무게가 하는 몫은 parts/build.ts가 따로 곱한다. */
 export interface LegSpec {
   what: string;
   /** 오르는 빠르기와 떠 있을 때 드는 에너지. */
@@ -96,8 +101,8 @@ export interface LegSpec {
 }
 export const LEGS: Readonly<Record<Line, LegSpec>> = {
   dawn: { what: '땅과 하늘을 고르게 쓴다', climb: 1, drain: 1, firm: 1 },
-  mute: { what: '느리게 오르지만 좀처럼 균형을 잃지 않는다', climb: 0.8, drain: 1.12, firm: 1.45 },
-  after: { what: '빠르게 솟고 오래 떠 있다. 충격에는 약하다', climb: 1.22, drain: 0.8, firm: 0.82 },
+  mute: { what: '느리게 오르지만 좀처럼 균형을 잃지 않는다', climb: 0.85, drain: 1.12, firm: 1.36 },
+  after: { what: '빠르게 솟고 오래 떠 있다. 충격에는 약하다', climb: 1.16, drain: 0.8, firm: 0.86 },
 };
 
 /** 칼 계열이 정하는 버릇. */
@@ -148,6 +153,22 @@ export class Rack {
     this.reset();
   }
 
+  /** 싸우는 도중에 한 자리만 갈아 끼운다. 새것은 가득 찬 채로 오고, 다른 자리는 건드리지 않는다. */
+  swap(mount: Mount, line: Line): void {
+    if (mount === 'gun') {
+      this.gun = GUNS[line];
+      this.left = this.gun.mag;
+      this.next = this.filling = 0;
+    } else if (mount === 'pod') {
+      this.pod = PODS[line];
+      this.queued = 0;
+      this.gap = this.podCool = 0;
+    } else {
+      this.cannon = CANNONS[line];
+      this.cannonCool = 0;
+    }
+  }
+
   reset(): void {
     this.left = this.gun.mag;
     this.next = this.filling = this.gap = this.podCool = this.cannonCool = 0;
@@ -165,12 +186,14 @@ export class Rack {
     return this.filling > 0;
   }
 
-  /** 시간을 흘리고, 막 장전이 끝난 것을 알린다. */
-  tick(dt: number, loaded: (mount: Mount) => void): void {
-    this.next -= dt;
-    this.gap -= dt;
+  /** 시간을 흘리고, 막 장전이 끝난 것을 알린다. pace는 채우는 빠르기다. 전력이 모자라면 느리다. */
+  tick(dt: number, pace: number, loaded: (mount: Mount) => void): void {
+    // 한 걸음 안에서 남은 시간은 다음 발로 넘긴다. 버리면 화면이 느릴수록 연발도 느려진다
+    this.next = Math.max(this.next - dt, -dt);
+    this.gap = Math.max(this.gap - dt, -dt);
+    const fill = dt * pace;
     if (this.filling > 0) {
-      this.filling -= dt;
+      this.filling -= fill;
       if (this.filling <= 0) {
         this.filling = 0;
         this.left = this.gun.mag;
@@ -178,11 +201,11 @@ export class Rack {
       }
     }
     if (this.podCool > 0 && this.queued === 0) {
-      this.podCool = Math.max(0, this.podCool - dt);
+      this.podCool = Math.max(0, this.podCool - fill);
       if (this.podCool === 0) loaded('pod');
     }
     if (this.cannonCool > 0) {
-      this.cannonCool = Math.max(0, this.cannonCool - dt);
+      this.cannonCool = Math.max(0, this.cannonCool - fill);
       if (this.cannonCool === 0) loaded('cannon');
     }
   }
@@ -190,7 +213,7 @@ export class Rack {
   /** 이번 걸음에 한 발 나가나. 탄창이 비면 스스로 장전한다. */
   pull(): boolean {
     if (this.filling > 0 || this.next > 0 || this.left <= 0) return false;
-    this.next = this.gun.every;
+    this.next += this.gun.every;
     if (--this.left === 0) this.filling = this.gun.reload;
     return true;
   }
@@ -207,7 +230,7 @@ export class Rack {
   /** 다음 유도탄이 나갈 차례면 그 순서를 돌려준다. */
   shed(): number | null {
     if (this.queued === 0 || this.gap > 0) return null;
-    this.gap = this.pod.gap;
+    this.gap += this.pod.gap;
     this.queued--;
     return this.pod.count - 1 - this.queued;
   }

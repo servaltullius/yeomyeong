@@ -1,11 +1,10 @@
 import { Mesh, PlaneGeometry, Vector3, type IUniform } from 'three';
 import { clamp, follow } from '../core/math';
 import { GRADES, type Grade } from '../parts/catalog';
-import type { Wreck } from './debris';
 import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
 
-/** 한 판에 떨어지는 부품보다 넉넉하게. */
-const COUNT = 6;
+/** 한 판에 떨어지는 부품보다 넉넉하게. 상대의 일곱에 문지기의 짐 하나다. */
+const COUNT = 9;
 
 interface Beacon {
   mesh: Mesh;
@@ -13,16 +12,13 @@ interface Beacon {
   power: IUniform<number>;
   high: IUniform<number>;
   color: IUniform<Vector3>;
-  wreck: Wreck | null;
-  grade: Grade;
-  landed: boolean;
+  /** 누구의 빛인가. 비어 있으면 null이다. */
+  id: number | null;
 }
 
-/** 떨어진 부품 위에 서는 음조. 곧은 심 둘레로 가는 현 세 가닥이 떤다. 땅에 닿은 다음에 솟고, 좋은 등급일수록 높다. */
+/** 떨어진 부품 위에 서는 음조. 곧은 심 둘레로 가는 현 세 가닥이 떤다. 좋은 등급일수록 높다. */
 export class Beacons {
   readonly meshes: Mesh[] = [];
-  /** 부품이 땅에 닿아 빛이 솟기 시작할 때. */
-  onLand: (at: Vector3, grade: Grade) => void = () => {};
   private readonly list: Beacon[] = [];
 
   constructor(shared: DepthUniforms) {
@@ -59,39 +55,37 @@ void main(){
       mesh.renderOrder = 6;
       mesh.visible = false;
       this.meshes.push(mesh);
-      this.list.push({ mesh, at, power, high, color, wreck: null, grade: 'stock', landed: false });
+      this.list.push({ mesh, at, power, high, color, id: null });
     }
   }
 
-  add(wreck: Wreck, grade: Grade, color: readonly [number, number, number]): void {
-    const b = this.list.find((x) => !x.wreck);
+  add(id: number, at: Vector3, grade: Grade, color: readonly [number, number, number]): void {
+    const b = this.list.find((x) => x.id === null);
     if (!b) return;
-    wreck.kept = true;
-    Object.assign(b, { wreck, grade, landed: false });
+    b.id = id;
+    b.at.value.copy(at).setY(at.y + 0.05);
     b.power.value = 0;
     b.high.value = 9 + GRADES.indexOf(grade) * 8;
     b.color.value.set(...color);
   }
 
-  clear(): void {
+  /** 남아 있는 것만 두고 치운다. */
+  keep(stays: (id: number) => boolean): void {
     for (const b of this.list) {
-      b.wreck = null;
+      if (b.id === null || stays(b.id)) continue;
+      b.id = null;
       b.mesh.visible = false;
     }
   }
 
+  clear(): void {
+    this.keep(() => false);
+  }
+
   update(dt: number): void {
     for (const b of this.list) {
-      const w = b.wreck;
-      if (!w) continue;
-      const p = w.object.position;
-      // 땅에 닿은 조각은 튀거나 멈춰 있다
-      if (!b.landed && w.v.y > -4 && (w.rest || w.bounced)) {
-        b.landed = true;
-        this.onLand(p, b.grade);
-      }
-      if (b.landed) b.power.value = clamp(b.power.value + (1.02 - b.power.value) * follow(4, dt), 0, 1);
-      b.at.value.set(p.x, p.y - w.radius + 0.05, p.z);
+      if (b.id === null) continue;
+      b.power.value = clamp(b.power.value + (1.02 - b.power.value) * follow(4, dt), 0, 1);
       b.mesh.visible = b.power.value > 0.01;
     }
   }

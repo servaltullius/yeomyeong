@@ -1,7 +1,7 @@
 // 잡졸을 그린다. 몸은 규칙의 자리를 따라가고, 다리는 발을 땅에 붙인 채 몸이 멀어지면 옮긴다.
 import { Color, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { clamp, follow, smooth, Spring } from '../core/math';
-import { Debris, type Wreck } from '../fx/debris';
+import { Debris } from '../fx/debris';
 import { GUARD } from '../mech/paints';
 import { BASTION_LEG, buildLimb, LIMBS, WALKER_LEG, type LegSpec, type Limb } from '../mech/troopers';
 import { ARRIVE, type Troop, type TroopKind } from './troops';
@@ -24,13 +24,24 @@ interface Gait {
   stride: number;
   time: number;
   lift: number;
+  /** 두 발로 걷는 것이 두 발 사이에 두는 폭. 옆으로 걸을 때 발이 겹치지 않는다. */
+  apart?: number;
   /** 무릎이 꺾이는 쪽. 몸의 앞을 +z로 한다. */
   pole: (x: number, z: number) => Vector3;
 }
 const GAITS: Readonly<Partial<Record<TroopKind, Gait>>> = {
-  walker: { leg: WALKER_LEG, sides: [[1, 1], [-1, 1]], group: [0, 1], stride: 1.5, time: 0.3, lift: 1.3, pole: () => new Vector3(0, 0.1, -1) },
+  walker: { leg: WALKER_LEG, sides: [[1, 1], [-1, 1]], group: [0, 1], stride: 1.5, time: 0.3, lift: 1.3, apart: 2.7, pole: () => new Vector3(0, 0.1, -1) },
   bastion: { leg: BASTION_LEG, sides: [[1, 1], [-1, 1], [1, -1], [-1, -1]], group: [0, 1, 1, 0], stride: 2.6, time: 0.42, lift: 2.4, pole: (x, z) => new Vector3(x * 0.7, 1, z * 0.6) },
 };
+
+/** 디딜 자리가 딛고 있는 발과 겹치면 제 쪽으로 비킨다. */
+function spread(to: Vector3, other: Vector3, yaw: number, side: number, wide: number): void {
+  const [cy, sy] = [Math.cos(yaw), Math.sin(yaw)];
+  const short = wide - ((to.x - other.x) * cy - (to.z - other.z) * sy) * side;
+  if (short <= 0) return;
+  to.x += short * side * cy;
+  to.z -= short * side * sy;
+}
 
 interface Foot {
   /** 지금 자리와, 옮기는 발이 떠난 자리와 닿을 자리. */
@@ -133,12 +144,11 @@ export class Squad {
   }
 
   /** 부서진 한 대를 조각내 날린다. 떨어져 나간 것들을 돌려준다. */
-  scrap(id: number, kind: TroopKind, dir: Vector3): readonly Wreck[] {
+  scrap(id: number, kind: TroopKind, dir: Vector3): void {
     const life = this.lives.get(id);
-    if (!life) return [];
+    if (!life) return;
     this.lives.delete(id);
     const { debris } = this;
-    const from = debris.wrecks.length;
     const heavy = kind === 'bastion';
     const middle = v();
     for (const { m } of life.drawn) middle.add(v().setFromMatrixPosition(m));
@@ -153,9 +163,12 @@ export class Squad {
       const spin = kind === 'drone' ? 7 : heavy ? 2.6 : 5;
       debris.detach(part, push, v().set((r() - 0.5) * 2 * spin, (r() - 0.5) * 2 * spin, (r() - 0.5) * 2 * spin), 2.5 + r() * (heavy ? 7 : 4));
     }
-    const made = debris.wrecks.slice(from);
     debris.trim(REMAINS);
-    return made.filter((w) => debris.wrecks.includes(w));
+  }
+
+  /** 다리로 걷는 것의 몸통이 지금 놓인 자리. */
+  hull(id: number): Matrix4 | null {
+    return this.lives.get(id)?.drawn[0]?.m ?? null;
   }
 
   /** dt는 게임이 흐른 시간. 멈춰 있을 때는 0이고, 그래도 자리는 다시 그린다. */
@@ -315,6 +328,7 @@ export class Squad {
       if (f.t < 1) {
         f.t = Math.min(1, f.t + dt / time);
         f.to.copy(homes[i]!);
+        if (gait.apart) spread(f.to, feet[1 - i]!.at, t.yaw, sides[i]![0], gait.apart);
         const k = smooth(f.t);
         f.at.lerpVectors(f.from, f.to, k).addScaledVector(Y, Math.sin(f.t * Math.PI) * lift);
         if (f.t < 1) return;

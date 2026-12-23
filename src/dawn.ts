@@ -4,8 +4,9 @@ import type { Lore } from './lore';
 
 export const DAWN: Lore = {
   title: '여명',
+  // 떠오르는 해처럼 아래에 놓인 ㅇ이 갈라진다
+  cleft: 0.88,
   opening: '달력에서 사라진 날',
-  motto: '사라진 하루에, 부서진 신이 제 몸을 찾는다',
   boot: '식은 황동에 불을 넣고 있습니다',
   hero: '여명',
   bay: '황동 공방',
@@ -25,7 +26,7 @@ export const DAWN: Lore = {
     },
     mute: { blade: '멎은 심장을 쳐서 울리려고 벼린 망치. 거신의 손에 맞는 크기다' },
   },
-  slots: { blade: '무기', arms: '팔', shoulders: '어깨', legs: '다리', back: '등' },
+  slots: { blade: '무기', arms: '팔', shoulders: '어깨', legs: '다리', back: '등', jets: '추진기', core: '화로' },
   grades: { stock: '주조품', tuned: '단조품', custom: '장인품', proto: '유물' },
   parts: {
     dawn: {
@@ -34,6 +35,8 @@ export const DAWN: Lore = {
       shoulders: ['황동 어깨 탑', '일곱 부름의 관'],
       legs: ['황동 기둥 다리', '바다를 건넌 발'],
       back: ['황동 증기로', '새벽의 집'],
+      jets: ['황동 분사통', '새벽을 민 숨'],
+      core: ['새벽 보석', '멎지 않는 심장'],
     },
     mute: {
       blade: ['검은 쇠망치', '첫 울림'],
@@ -41,6 +44,8 @@ export const DAWN: Lore = {
       shoulders: ['그을린 어깨 벽', '닫힌 분화구'],
       legs: ['그을린 말뚝 다리', '뿌리내린 산'],
       back: ['붉은 증기로', '심장의 메아리'],
+      jets: ['그을린 분사통', '산을 든 숨'],
+      core: ['붉은 가마', '이름 없는 불'],
     },
     after: {
       blade: ['얇은 시험 날', '첫 번째 획'],
@@ -48,6 +53,8 @@ export const DAWN: Lore = {
       shoulders: ['바람 깃 어깨', '소리 없는 날개'],
       legs: ['빈 뼈대 다리', '땅을 잊은 발'],
       back: ['작은 증기로', '비워 둔 심장 자리'],
+      jets: ['긴 꼬리 깃', '바람을 앞선 깃'],
+      core: ['가둔 불', '빌려 온 심장'],
     },
   },
   weapons: {
@@ -77,7 +84,9 @@ export const DAWN: Lore = {
     stand: { name: '버팀쇠', what: '한 판에 한 번, 쓰러질 공격을 맞고도 잠시 더 버틴다' },
     ram: { name: '돌입', what: '돌격 분사로 달려들어 처음 맞힌 공격의 피해가 크게 오른다' },
     twice: { name: '이어 뿜기', what: '회피를 곧바로 한 번 더 쓴다' },
-    mend: { name: '되살아난 불', what: '간파하면 내구가 돌아온다' },
+    gust: { name: '몰아 뿜기', what: '회피하자마자 돌격하면 곧바로 튀어 나간다' },
+    linger: { name: '긴 울림', what: '무너진 상대가 더 오래 굳어 있다' },
+    mend: { name: '되살아난 불', what: '간파하면 AP가 돌아온다' },
     steady: { name: '부동', what: '무기를 휘두르는 동안에는 맞아도 동작이 끊기지 않는다' },
     wake: { name: '잔상', what: '회피하고 처음 맞힌 무기 공격의 피해가 오른다' },
   },
@@ -89,7 +98,11 @@ export const DAWN: Lore = {
     slipped: '제때 피하거나 모아쳐야 울린다',
     ignite: { mute: '심장이 깨어난다', after: '가둔 불이 모두 켜진다' },
   },
-  inbound: { missile: '구체 접근', torpedo: '큰 구체 접근', shell: '낮은 음 접근', crescent: '칼바람 접근' },
+  losses: {
+    mute: { arms: '왼팔 연발포', shoulders: '내려찍기', legs: '돌진', back: '떼지어 쏘기', jets: '도약', core: '침묵' },
+    after: { arms: '왼팔 포', shoulders: '쫓아오는 구체', legs: '흘려 피하기', back: '칼바람', jets: '내리꽂기', core: '폭풍' },
+  },
+  inbound: { missile: '구체 접근', torpedo: '큰 구체 접근', shell: '낮은 음 접근', crescent: '칼바람 접근', scrap: '황동 낙하' },
   troops: {
     drone: { name: '떠도는 구체' },
     walker: { name: '파수병' },
@@ -103,16 +116,16 @@ export const DAWN: Lore = {
   ],
   arena: '종의 도시, 신의 광장',
   ends: {
-    win: { name: '격파', line: '부서진 몸에 새 황동이 붙는다' },
-    lose: { name: '쓰러짐', line: '심장은 아직 멎지 않았다' },
-    quit: { name: '물러남', line: '황동은 식어도 녹슬지 않는다' },
+    win: { name: '격파', line: '이 결말을 남긴다. 하루는 아직 닫히지 않았다' },
+    lose: { name: '쓰러짐', line: '이 결말은 버린다. 같은 날이 다시 열린다' },
+    quit: { name: '물러남', line: '결말을 보지 않았다. 같은 날이 그대로 열려 있다' },
   },
   tips: {
     places: [
-      '건물 뒤로 숨어 사격을 끊고, 떠도는 구체는 포로, 파수병은 무기로 내리쳐 부수세요. 내구가 줄면 R로 수리하세요.',
+      '건물 뒤로 숨어 사격을 끊고, 떠도는 구체는 포로, 파수병은 무기로 내리쳐 부수세요. AP가 줄면 R로 수리하세요.',
       '붉은 줄이 그어지면 곧 화살이 날아옵니다. 건물 뒤로 숨으면 쇠뇌가 쏘지 못합니다.',
       '문지기 거상이 앞발을 들면 뛰어오르고, 붉은 줄이 그어지면 건물 뒤로 숨으세요. 울려서 무너지면 다가가 몰아치세요.',
     ],
-    duel: '포와 구체로 몸을 울리고, 무너지면 다가가 몰아치세요. 붉은 표시가 조여들면 Shift로 피하고, 내구가 줄면 R로 수리하세요.',
+    duel: '포와 구체로 몸을 울리고, 무너지면 다가가 몰아치세요. 붉은 표시가 조여들면 Shift로 피하고, AP가 줄면 R로 수리하세요.',
   },
 };

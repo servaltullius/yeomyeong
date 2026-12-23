@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import page from '../index.html?raw';
 import { BEDS } from '../src/audio/beds';
 import { SHOTS } from '../src/audio/cues';
-import { counsel } from '../src/game/hud';
+import { counsel } from '../src/game/ending';
 import { STAGES } from '../src/game/field';
 import { DAWN } from '../src/dawn';
 import { LORE } from '../src/lore';
 import { leaked, onlyTheirs } from '../tools/theirs';
-import { BONUS, ENEMY, GRADE, GRADES, LINE, LINES, MAIN, NAMES, SLOT, SLOTS, TRAIT } from '../src/parts/catalog';
+import { BONUS, ENEMY, GRADE, GRADES, LINE, LINES, MAIN, MOD, NAMES, SLOT, SLOTS, TRAIT } from '../src/parts/catalog';
 
 /** 이름표에 든 글을 자리와 함께 모두 꺼낸다. */
 function texts(of: unknown, at = ''): [string, string][] {
@@ -63,7 +63,7 @@ describe('황동 도시에 없는 말', () => {
   });
 
   it('능력치와 등급의 이름도 같은 말을 쓴다', () => {
-    expect(odd(texts({ MAIN, BONUS, GRADE, SLOT, LINE, ENEMY, TRAIT }), ['유도탄', '작전', '드론', '기체', '로봇', '출력', '균형', '제압', '특제품', '양산품', '개량품'])).toEqual([]);
+    expect(odd(texts({ MAIN, BONUS, GRADE, SLOT, LINE, ENEMY, TRAIT, MOD }), ['유도탄', '작전', '드론', '기체', '로봇', '출력', '균형', '제압', '특제품', '양산품', '개량품'])).toEqual([]);
   });
 });
 
@@ -104,7 +104,7 @@ describe('이름표를 읽는 곳', () => {
   });
 
   it('쓰러진 뒤에는 부품을 갈아 다는 곳을 제 이름으로 부른다', () => {
-    expect(counsel({ end: 'lose', raid: { wrecks: 1, retries: 0, passed: 1, prized: false }, haul: { gained: [], dropped: [], opened: null } })).toContain(LORE.bay);
+    expect(counsel({ end: 'lose', passed: 1, run: { prized: false, got: { gained: [], broken: [], dropped: [], opened: null } } }).join(' ')).toContain(LORE.bay);
   });
 
   it('첫 문서에 적힌 제목은 공개판의 것이다', () => {

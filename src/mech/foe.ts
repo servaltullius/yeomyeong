@@ -174,7 +174,8 @@ function head(): Sink {
 /** 새장 한가운데에 매달린 심장. at은 가슴 기준이다. */
 const HEART: Vec3 = [0, 0.2, 0.4];
 
-function heart(s: Sink): void {
+function heart(): Sink {
+  const s = new Sink();
   const f = new Frame(s, HEART, [2, 0, 6]);
   // 심장의 겉. t는 위(0)에서 뾰족한 아래(1)까지, a는 둘레의 각도다. 왼쪽 심실이 더 크고 끝이 왼쪽으로 처진다
   const PROFILE = [0.44, 0.8, 0.98, 0.98, 0.86, 0.66, 0.42, 0.12];
@@ -206,6 +207,7 @@ function heart(s: Sink): void {
   for (const [at, rot, r] of stubs) {
     f.lathe(at, [[r * 1.7, -0.2], [r * 1.7, 0.02], [r * 1.15, 0.08], [r, 0.3], [r * 1.34, 0.32], [r * 1.34, 0.46], [r * 0.8, 0.46], [r * 0.7, 0.16], [0, 0.16]], AK.shell, { rot, seg: 12, paints: { 1: AK.bone, 4: AK.bone, 5: AK.bone, 7: AK.scorch } });
   }
+  return s;
 }
 
 /** 등뼈가 지나는 자리: 높이, 앞뒤, 기운 각도, 가시의 길이. 어깨 위로 솟았다가 목으로 굽는다. */
@@ -224,7 +226,6 @@ const spineAt = (y: number): number => {
 function chest(): Sink {
   const s = new Sink();
   const f = new Frame(s, [0, 0, 0]);
-  heart(s);
   for (const [y, z, tilt, fin] of SPINE) vertebra(new Frame(s, [0, y, z], [tilt, 0, 0]), z > 0 ? 0.38 : 0.45, 0.68, fin);
   // 심장은 이 굵은 관에 매달려 있다. 목으로 간다
   vessel(f, [[0.0, 1.1, 0.54], [-0.04, 1.68, 0.76], [0.0, 2.24, 1.08]], 0.27, 16, 2);
@@ -508,7 +509,7 @@ function stack(): Sink {
 
 /** 묵언의 쇠망치. 손잡이가 원점, 머리는 +y 끝에 달리고 때리는 면이 +z다. */
 export const MAUL = { tip: 11.6, base: 6.6, radius: 1.9, offGrip: -2.4 } as const;
-export const FOE_RIG: RigSpec = { offGrip: MAUL.offGrip, wing: [18, 9], tail: [20, 10] };
+export const FOE_RIG: RigSpec = { offGrip: MAUL.offGrip, wing: [18, 9], fore: 0, tail: [20, 10] };
 
 /** 깨진 원판의 조각. 양 끝이 [안쪽, 가운데, 바깥]에서 저마다 다른 각도로 부러졌다. 겉이 +z다. */
 function shard(f: Frame, z: number, [r0, r1]: readonly [number, number], from: Vec3, to: Vec3, high: number, paint: Paint): void {
@@ -579,7 +580,7 @@ export function foeParts(): PartSet {
     ['skirtF', skirtFront()], ['skirtS', skirtSide()], ['wing', stack()],
   ];
   const out: Record<string, ReturnType<Sink['toGeometry']>> = {
-    head: head().toGeometry(), chest: chest().toGeometry(), waist: waist().toGeometry(), hips: hips().toGeometry(), pack: pack().toGeometry(), skirtB: skirtBack().toGeometry(),
+    head: head().toGeometry(), chest: chest().toGeometry(), core: heart().toGeometry(), waist: waist().toGeometry(), hips: hips().toGeometry(), pack: pack().toGeometry(), skirtB: skirtBack().toGeometry(),
   };
   for (const [name, sink] of pairs) {
     out[`${name}L`] = sink.toGeometry();

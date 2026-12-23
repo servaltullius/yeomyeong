@@ -8,6 +8,8 @@ const STRIDE = 5;
 /** 한 장이 사라지기까지(초). */
 const LIFE = 0.46;
 const NEVER = -1e3;
+/** 저도, 저를 품은 것도 모두 보이는가. 뜯긴 무기는 품은 쪽만 숨는다. */
+const shown = (o: Object3D): boolean => o.visible && (!o.parent || shown(o.parent));
 
 /** 빠르게 움직인 몸이 지나온 자리에 남기는 열기. 그 순간의 자세 그대로 윤곽만 달아 있다가, 김처럼 위로 뜯기며 사라진다. */
 export class Ghosts {
@@ -52,13 +54,18 @@ void main(){
     this.group.visible = false;
   }
 
+  /** 몸의 모양이 바뀌었다. 지금 떠 있는 것까지 새 모양이 되지만 금방 사라진다. */
+  match(): void {
+    for (const [part, mesh] of this.copies) mesh.geometry = part.geometry;
+  }
+
   /** 몸의 행렬을 맞춘 뒤에 부른다. at은 몸의 자리다. */
   trace(now: number, at: Vector3): void {
     if (this.last.distanceTo(at) < STRIDE) return;
     this.last.copy(at);
     this.born.value[this.head] = now;
     for (const [part, mesh] of this.copies) {
-      mesh.setMatrixAt(this.head, part.visible && part.parent!.visible ? part.matrixWorld : this.none);
+      mesh.setMatrixAt(this.head, shown(part) ? part.matrixWorld : this.none);
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.head = (this.head + 1) % COUNT;

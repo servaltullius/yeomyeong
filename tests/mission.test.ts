@@ -126,7 +126,7 @@ const only = (key: 'fire' | 'slash' | 'pod' | 'cannon', walks: boolean): Raid['p
     return { ...IDLE, mx: ((to.x - p.x) / d) * go, mz: ((to.z - p.z) / d) * go, [key]: key === 'fire' || n++ % 12 === 0 };
   };
 };
-const IDLE: Intent = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, look: null, hold: false, swap: 0 };
+const IDLE: Intent = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, graft: false, look: null, hold: false, swap: 0 };
 
 describe('게으른 손', () => {
   it('가만히 서 있으면 쓰러진다', () => {

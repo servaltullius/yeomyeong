@@ -1,11 +1,13 @@
-import { Color, Mesh, type Object3D, PointLight, Quaternion, Vector2, Vector3 } from 'three';
+import { Color, Mesh, Object3D, PointLight, Quaternion, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
+import type { ShotId } from '../audio/cues';
+import type { Spot } from '../audio/desk';
 import type { Synth } from '../audio/synth';
 import { calm } from '../core/calm';
 import { clamp, follow } from '../core/math';
 import { Air } from '../fx/air';
 import { Beacons } from '../fx/beacon';
 import { Clouds } from '../fx/clouds';
-import type { Debris, Wreck } from '../fx/debris';
+import type { Debris } from '../fx/debris';
 import { Flames } from '../fx/flames';
 import { Sights } from '../fx/sights';
 import { Sparks } from '../fx/sparks';
@@ -14,6 +16,7 @@ import { sung, Tracers } from '../fx/tracers';
 import { Trail } from '../fx/trail';
 import { armorMaterial, MAX_CUTS } from '../gfx/armor';
 import { MAX_WAVES } from '../gfx/pipeline';
+import { Portraits } from '../gfx/portraits';
 import type { View } from '../gfx/renderer';
 import { LORE } from '../lore';
 import { Actor } from '../mech/actor';
@@ -25,15 +28,20 @@ import { Rig } from '../mech/pose';
 import { Body, SIDES, type BoneName, type Side } from '../mech/skeleton';
 import { HERO_STRUTS, mirrored, Struts } from '../mech/struts';
 import { Wardrobe } from '../mech/wardrobe';
-import { ENEMY, TRAIT, type Grade, type Slot } from '../parts/catalog';
-import type { Outfit } from '../parts/part';
+import { ENEMY, GRADES, SLOTS, TRAIT, type Grade, type Slot, type TearSlot } from '../parts/catalog';
+import { issued, outfit, type Outfit, type Part } from '../parts/part';
+import type { Rigging } from '../parts/rigging';
 import type { Battle, BattleEvent } from './battle';
 import type { Chase } from './chase';
 import type { Hud } from './hud';
 import type { Mount, Who } from './events';
 import { DOORS, STAGES } from './field';
+import { CARRIES } from './arms';
+import { GRAFT } from './drops';
 import { layJets, vector, type Jet } from './jets';
-import { Rival } from './rival';
+import { Loot } from './loot';
+import { seared } from './relics';
+import { Rival, type Seam } from './rival';
 import type { Round, RoundKind } from './rounds';
 import { Squad } from './squad';
 import { type Terrain } from './terrain';
@@ -69,7 +77,25 @@ const RAID_LIGHT = 0xff7040;
 const TONE_LIGHT = 0x86ffd6;
 const FURNACE_LIGHT = 0xffa64a;
 /** 같은 소리가 이보다 촘촘하면 하나로 친다(초). */
-const CROWD = { ping: 0.05, blast: 0.05, gun: 0.03, missile: 0.05, step: 0.06, land: 0.12, dash: 0.2, tell: 0.3, mount: 0.12 } as const;
+const CROWD = { ping: 0.05, blast: 0.05, gun: 0.03, volley: 0.03, missile: 0.05, step: 0.06, land: 0.12, lunge: 0.2, draw: 0.3, heave: 0.3, mount: 0.12, hit: 0.3, slam: 0.15, wreck: 0.05 } as const;
+/** 모아치기가 터지기 이만큼 앞서 돌이 먼저 튀고, 이만큼 앞에서 모든 소리가 끊긴다(초). */
+const OMEN = 0.26;
+const STILL = 0.09;
+/** 간파한 뒤 태엽이 멎어 있다가 다시 물리는 때(초). 세상이 돌아오는 때와 같다. */
+const SKIP = { evade: 0.72, graft: 1.1 };
+/** 이만큼 지나서 다시 간파하면 두 시간이 갈라지는 긴 소리가 난다(초). */
+const RARE = 10;
+/** 큰 타격과 함께 무너지면 이만큼 늦게 무릎을 꿇는다. 틈은 첫 무릎 앞에서 벌어진다(초). */
+const LATE = 0.45;
+/** 힘을 모으는 동안 태엽은 이만큼만 들린다. 두 톱니의 박자가 엉키지 않게 한다. */
+const HUSHED = 0.3;
+/** 먼 도시의 기계가 숨 쉬는 간격(초). */
+const SIGH = [25, 70] as const;
+/** 내가 쏘는 동안 남의 연발은 이만큼만 들린다. */
+const UNDER = 0.45;
+/** 소리가 한쪽 귀로 쏠리는 한도와, 이보다 가까우면 방향을 눌러 두는 거리(m). */
+const PAN = 0.72;
+const CLOSE = 18;
 /** 발밑이 이만큼 가까우면 눈이 인다. */
 const LOW = 5;
 /** 구역 끝에 닿았다고 다시 알리기까지(초). */
@@ -87,17 +113,33 @@ const SPOT: Record<Slot, readonly [BoneName | 'weapon', number, number, number]>
   shoulders: ['pauldronL', 1.4, 0.3, 0],
   legs: ['shinL', 0, -1.6, 0.4],
   back: ['wingL', 0.7, 3.6, 0],
+  jets: ['pack', 0.72, -1.4, -1],
+  core: ['core', 0, 1.38, 1.9],
 };
-/** 새 부품이 날아오는 쪽. 왼쪽 부품 기준이고, 오른쪽은 뒤집는다. */
-const FROM: Record<Slot, readonly [number, number, number]> = { blade: [0, 7, 0], arms: [4.5, 0, 1], shoulders: [4.5, 2.5, 0], legs: [2.5, 0, 4], back: [1.5, 2, -5] };
 /** 날아와 붙기까지(초). */
 const MOUNT = 0.38;
+/** 싸우다 박을 때는 이미 몸에 다 댔으니 마지막 뼘만 남았다. */
+const PRESSED = 0.91;
+/** 칼자국 가운데 맨 끝의 몇은 이음매의 몫으로 남겨 둔다. */
+const SEAMS = 2;
+/** 이음매가 비치는 밝기. 0.6을 넘으면 하얘져서 칼자국과 헷갈린다. */
+const SEAM_GLOW = { hint: 0.16, lit: 0.42, crack: 0.14 };
+/** 멀리서도 알게, 열린 이음매에서 고리가 하나씩 퍼지는 사이(초). */
+const SEAM_TOLL = 0.4;
+/** 거상의 등에서 짐이 묶이는 곳. 뒷벽의 음관 앞 테라스다. */
+const CARGO = new Vector3(0, 9.1, -5.4);
+/** 톱니가 물리는 횟수. */
+const TEETH = 3;
+/** 유물에 간 금의 밝기. 가만히 있을 때, 바랜 만큼 더, 값을 치르는 순간. */
+const FLAW = { rest: 0.07, pale: 0.4, flash: 0.58 };
 /** 이보다 먼 것의 그림자는 챙기지 않는다. */
 const REACH = 130;
 /** 이 안에 이어 맞은 것은 한 번으로 센다(초). */
 const SPELL = 0.6;
 
 interface Cut {
+  /** 어느 덩어리에 난 자국인가. 덩어리가 움직이면 따라간다. */
+  bone: Object3D;
   at: Vector3;
   normal: Vector3;
   length: number;
@@ -107,6 +149,8 @@ interface Cut {
 /** 규칙에서 일어난 일을 그림, 소리, 카메라로 바꾼다. */
 export class Show {
   readonly heroBody: Body;
+  /** 부품의 사진. 공방과 결과 화면이 쓴다. */
+  readonly portraits: Portraits;
   readonly hero: Actor;
   readonly wardrobe: Wardrobe;
   private readonly arms: Armory;
@@ -135,9 +179,30 @@ export class Show {
   private nagAt = -Infinity;
   private embers = 0;
   private readonly beacons: Beacons;
-  /** 방금 떨어져 나간 것들. 그 가운데 가장 큰 것이 쓸 만한 부품이다. */
-  private torn: readonly Wreck[] = [];
-  private mounting: { slot: Slot; t: number } | null = null;
+  private readonly loot: Loot;
+  private mounting: { slot: Slot; t: number; /** 박히는 소리가 이미 났나. */ rung?: true } | null = null;
+  /** 지금 입은 것과, 그 가운데 값을 치르는 유물. */
+  private worn: Outfit = outfit(issued);
+  private flaws = new Map<Slot, number>();
+  /** 몸에 대던 부품의 톱니가 몇 번 물렸나. */
+  private bites = 0;
+  private seamGlow = 0;
+  private seamAt = 0;
+  /** 모아치기로 스친 자리. 터지기 전에 여기서 돌이 먼저 튄다. 튀고 나면 비운다. */
+  private omenAt: Vector3 | null = null;
+  /** 이번 모아치기의 가장 큰 타격이 아직 남았나. */
+  private foretold = false;
+  /** 모아치기가 터진 때, 간파한 때, 내가 쏜 때. 모두 실제 시간이다. */
+  private brokeAt = -Infinity;
+  private readAt = -Infinity;
+  private firedAt = -Infinity;
+  /** 무너진 상대의 틈이 벌어질 때와, 이미 벌어졌나. */
+  private gapesAt = 0;
+  private gaped = false;
+  /** 내 태엽이 들려야 하는 크기(0~1). 조용한 화면에서는 또렷하고 싸울 때는 멀다. */
+  purr = 0;
+  private purred = 0;
+  private sighIn: number = SIGH[0];
   private readonly hitLight = new PointLight(0xff8a3c, 0, 90, 1.7);
   private readonly bladeLight = new PointLight(TONE_LIGHT, 0, 60, 1.7);
   /** 아궁이 불빛. 증기를 뿜을 때 몸의 뒤쪽과 바닥의 눈을 물들인다. */
@@ -185,8 +250,10 @@ export class Show {
     heroRig.weapon.add(heroWeapon);
     this.arms = new Armory(this.heroBody, this.heroArmor.material);
     this.wardrobe = new Wardrobe(this.heroBody, heroWeapon, this.arms);
+    this.portraits = new Portraits(view.renderer, scene, this.wardrobe, this.heroArmor.material);
+    this.loot = new Loot(this.wardrobe, this.heroArmor.material);
     this.hero = new Actor(this.heroBody, heroRig);
-    scene.add(this.heroBody.group, this.hitLight, this.bladeLight, this.heroJetLight, this.foeJetLight);
+    scene.add(this.heroBody.group, this.loot.group, this.hitLight, this.bladeLight, this.heroJetLight, this.foeJetLight);
     this.heroStruts = new Struts(heroRig, mirrored(HERO_STRUTS), this.heroArmor.material, BR.iron, BR.gold, BR.bronze);
     this.heroBody.group.add(this.heroStruts.group);
 
@@ -197,7 +264,7 @@ export class Show {
     this.tones = new Tones(shared);
     this.heroTrail = new Trail(shared, new Color(...CHIME), 0.38);
     this.tracers = new Tracers(shared, this.heroArmor.material, BR.brass, BR.gold, BR.amber);
-    scene.add(...this.tracers.solids);
+    scene.add(...Object.values(this.tracers.solids));
     this.heroJets = new Flames(shared, new Color(...FURNACE));
     this.heroJets.onShed = (at, dir, radius, power) => this.wisp(at, dir, radius, power);
     layJets(this.heroJets, this.heroBody.bones);
@@ -205,10 +272,6 @@ export class Show {
     this.beacons = new Beacons(shared);
     this.sights = new Sights(shared);
     this.sparks.floor = this.grit.floor = (at) => this.floor(at);
-    this.beacons.onLand = (at, grade) => {
-      this.ripple(at, grade === 'proto' ? 13 : 8, GLOW[grade], 0.8);
-      this.sound()?.play('drop', grade === 'custom' || grade === 'proto' ? 2 : 1);
-    };
     fxScene.add(this.air.group, ...this.beacons.meshes, this.clouds.mesh, this.heroTrail.mesh, this.sparks.mesh, this.grit.mesh, this.tones.mesh, this.sights.mesh, ...this.heroJets.meshes, ...this.tracers.meshes);
     const thud: Debris['onImpact'] = (at, speed, radius) => {
       this.snow(at, 5, radius * 2.2, 0.55);
@@ -219,7 +282,7 @@ export class Show {
       const gap = now - this.lastImpact;
       if (gap < 0.04) return;
       this.lastImpact = now;
-      this.sound()?.play('step', Math.min(speed / 9, 2) * (gap < 0.15 ? 0.16 : gap < 0.25 ? 0.25 : 0.4));
+      this.hear('shard', Math.min(speed / 9, 2) * (gap < 0.15 ? 0.16 : gap < 0.25 ? 0.25 : 0.4), at);
     };
     const wire = (debris: Debris): void => {
       debris.onImpact = thud;
@@ -230,7 +293,7 @@ export class Show {
     this.squad.onStep = (at, weight) => this.trudge(at, weight);
     this.squad.onLand = (at, kind) => this.arrive(at, kind);
     const rival = (kind: FoeKind): Rival => {
-      const made = new Rival(kind, scene, fxScene, shared);
+      const made = new Rival(kind, scene, fxScene, shared, this.wardrobe);
       made.jets.onShed = (at, dir, radius, power) => this.wisp(at, dir, radius, power);
       wire(made.debris);
       return made;
@@ -288,6 +351,7 @@ export class Show {
     const { kind, shown } = this.rival;
     this.rival.shown = true;
     this.squad.warm(true);
+    this.wardrobe.prepare();
     this.heroBody.group.updateMatrixWorld(true);
     this.heroJets.update(1, ALL_JETS);
     for (const mesh of this.beacons.meshes) mesh.visible = true;
@@ -314,6 +378,40 @@ export class Show {
     this.rival.shown = shown;
   }
 
+  /**
+   * 이번 판에 입고 나올 것과 박을 수 있는 것을 모두 한 번 그려 둔다. 싸우는 도중에 처음 그리면 그 장면이 끊긴다.
+   * draw는 그리기만 해야 한다.
+   */
+  load(rig: Rigging, cargo: Part | null, draw: () => void): void {
+    this.rival.wear(rig);
+    const list = [...SLOTS.map((s) => rig[s]), ...(cargo ? [cargo] : [])];
+    // 유물은 깨져서 떨어지면 도장이 다르다
+    const looks = list.flatMap((p) => (p.grade === 'proto' ? [p, { ...p, grade: 'custom' as const }] : [p]));
+    // 박으면 무기 창에 비칠 것도 미리 찍는다
+    for (const p of looks) if (p.slot === 'blade' || CARRIES[p.slot]) this.portraits.keep(p);
+    const stage = new Object3D();
+    const show = (geometry: BufferGeometry, material: Material): void => {
+      const mesh = new Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      stage.add(mesh);
+    };
+    for (const p of looks) for (const { shapes } of this.wardrobe.assemble(p)) for (const { geometry } of shapes) show(geometry, this.heroArmor.material);
+    for (const geometry of this.rival.spare) show(geometry, this.rival.armor.material);
+    const { shown } = this.rival;
+    this.rival.shown = true;
+    this.view.scene.add(stage);
+    draw();
+    this.view.scene.remove(stage);
+    this.rival.shown = shown;
+  }
+
+  /** 벌어진 시간을 곧바로 맞문다. 싸움을 멈춘 채 다른 화면을 띄울 때 부른다. */
+  whole(): void {
+    this.view.pipeline.fx.rift = 0;
+  }
+
   reset(): void {
     for (const c of [this.sparks, this.grit, this.tones, this.clouds, this.beacons, this.heroTrail, this.tracers, this.heard, this.squad]) c.clear();
     this.sights.update([]);
@@ -322,7 +420,9 @@ export class Show {
     // 상대는 싸우러 내려올 때 나타난다
     this.rival.shown = false;
     this.nagAt = -Infinity;
-    this.torn = [];
+    this.loot.clear();
+    this.bites = 0;
+    this.seamGlow = 0;
     this.lastImpact = -Infinity;
     this.settle();
     this.cuts.fill(null);
@@ -332,24 +432,28 @@ export class Show {
     this.light = this.radial = this.split = this.cool = this.hold = this.hush = this.burst = this.rush = 0;
     this.feet.clear();
     this.best = this.hurtCount = 0;
-    this.hurtAt = -Infinity;
+    this.hurtAt = this.brokeAt = this.readAt = this.firedAt = -Infinity;
+    this.omenAt = null;
+    this.foretold = this.gaped = false;
   }
 
   // ---- 부품 ----
 
   /** 여명을 이 차림으로 바꾼다. 날아오던 부품은 그 자리에서 붙은 것으로 친다. */
   dress(worn: Outfit): void {
-    if (this.mounting) this.sound()?.play('mount');
+    if (this.mounting && !this.mounting.rung) this.hear('mount');
     this.settle();
     this.wardrobe.wear(worn);
     this.halo = worn.back.line === 'dawn';
+    this.worn = worn;
+    this.flaws = new Map([...seared(worn)].map((slot) => [slot, FLAW.rest]));
   }
 
   /** 이 자리의 부품이 날아와 붙는다. */
   mount(slot: Slot): void {
     this.settle();
     this.mounting = { slot, t: 0 };
-    this.sound()?.play('swing', 0.7);
+    this.hear('swing', 0.7);
   }
 
   /** 날아오던 부품을 제자리에 둔다. */
@@ -367,8 +471,7 @@ export class Show {
     const meshes = this.wardrobe.meshes(slot);
     if (m.t < MOUNT) {
       const k = 1 - (m.t / MOUNT) ** 3;
-      const [x, y, z] = FROM[slot];
-      for (const [part, side] of this.wardrobe.movers(slot)) part.position.set(x * side * k, y * k, z * k);
+      for (const [part, from] of this.wardrobe.movers(slot)) part.position.copy(from).multiplyScalar(k);
       return;
     }
     this.settle();
@@ -379,7 +482,7 @@ export class Show {
       this.steam(at, UP, 5, 9, 1.5);
       this.flare(at, 0.5, FURNACE_LIGHT);
     }
-    this.sound()?.play('mount');
+    if (!m.rung) this.hear('mount');
     this.chase.push(0, -26, 0);
     this.chase.punch(-24);
   }
@@ -391,10 +494,27 @@ export class Show {
     return at.localToWorld(new Vector3(x, y, z));
   }
 
-  /** 방금 떨어져 나간 것 위로 등급 색의 빛기둥을 세운다. */
-  drop(grade: Grade): void {
-    const best = this.torn.reduce<Wreck | null>((a, b) => (a && a.radius >= b.radius ? a : b), null);
-    if (best) this.beacons.add(best, grade, GLOW[grade]);
+  /** 상대를 오늘의 차림으로 세워 둔다. null이면 치운다. 공방에서 뜯을 것을 미리 볼 때 쓴다. */
+  present(rig: Rigging | null, at = new Vector3()): void {
+    this.rival.shown = rig !== null;
+    if (!rig) return;
+    this.rival.wear(rig);
+    this.foe.place(at.x, at.z, Math.PI);
+    this.foe.position.y = 0;
+  }
+
+  /** 상대의 이 자리가 지금 세계의 어디에 있나. */
+  mark(slot: Slot): Vector3 {
+    if (slot === 'blade') return this.foe.rig.weapon.localToWorld(new Vector3(0, 6, 0));
+    const { bone, at } = this.rival.look.seams[slot][0]!;
+    return this.rival.body.bones[bone].localToWorld(new Vector3(...at));
+  }
+
+  /** 이 자리의 부품에 선을 두른다. null이면 걷는다. foe면 상대의 몸에서 찾는다. */
+  outline(slot: Slot | null, foe = false): void {
+    const mount = slot && CARRIES[slot];
+    const pieces = !slot ? [] : foe ? this.rival.pieces(slot) : [...this.wardrobe.meshes(slot), ...(mount ? [this.arms[mount].root] : [])];
+    this.view.outline.ring(pieces);
   }
 
   private trait(trait: Trait): void {
@@ -403,8 +523,8 @@ export class Show {
     this.hud.perk(trait);
     if (trait === 'stand') {
       // 쓰러질 것을 버틴 순간은 놓치면 안 된다
-      this.hud.say(TRAIT.stand.name, 'hot');
-      this.sound()?.play('ready');
+      this.hud.say(TRAIT.stand.name);
+      this.hear('ready');
       this.cool = 1;
       this.hold = 0.5;
       this.clouds.puff({ kind: 'flash', at: heart, life: 0.35, size: [3, 10], color: scaled(BREATH, 1.3) });
@@ -512,7 +632,6 @@ export class Show {
   // ---- 사건 ----
 
   handle(e: BattleEvent): void {
-    const audio = this.sound();
     const { chase, hud } = this;
     switch (e.type) {
       case 'step': {
@@ -524,22 +643,36 @@ export class Show {
         this.snow(at, heavy ? 8 : 5, (heavy ? 3.4 : 2.3) * k, heavy ? 0.6 : 0.45);
         this.spray(at, Math.round((heavy ? 60 : 34) * k), heavy ? 16 : 12);
         const n = this.near(at);
-        audio?.play('step', weight * k * n);
+        this.hear('step', weight * k, at);
         chase.push(0, (heavy ? -15 : -5) * k * n, 0);
         break;
       }
       case 'swing':
         if (e.who === 'hero') this.swing = 1;
-        audio?.play('swing', e.who === 'foe' ? this.rival.look.weight.swing : e.move === 'crash' ? 1.6 : 1);
+        if (e.who === 'foe') this.hear('swing', this.rival.look.weight.swing, this.foe.position);
+        // 모아치기는 아무도 스치지 못해도 그 소리로 지나간다
+        else if (e.move === 'flash') this.hear('flash');
+        else this.hear('swing', e.move === 'crash' ? 1.6 : 1);
         break;
       case 'hit':
         this.strike(e);
-        audio?.play('hit', e.move === 'flash' ? 2.5 : e.power * 1.5);
+        if (e.move !== 'flash') this.hear('hit', e.power * 1.5, e.at);
+        else {
+          // 여럿을 꿰뚫어도 시간은 한 번만 부러진다
+          if (this.foretold) {
+            this.sound()?.breathe();
+            this.brokeAt = this.clock();
+          }
+          this.hear('hit', this.foretold ? 2.5 : 1, e.at);
+          this.foretold = false;
+        }
+        if (e.move === 'flash') hud.breach(1, 0.7);
         this.best = Math.max(this.best, hud.hit());
         break;
       case 'graze': {
         this.hush = 0.5;
-        audio?.play('flash');
+        this.omenAt = e.at.clone();
+        this.foretold = true;
         const n = new Vector3(e.dir.z * 0.16, 1, -e.dir.x * 0.16).normalize();
         if (e.who === 'foe') this.addCut(e.at, n, 6.5, 0.32);
         this.clouds.puff({ kind: 'flash', at: e.at, life: 0.2, size: [1, 7], color: GLEAM });
@@ -548,13 +681,13 @@ export class Show {
       }
       case 'plow':
         this.quake(e.at, 8.5, CHIME);
-        audio?.play('slam');
+        this.crowd('slam', 0.9, e.at);
         chase.push(0, -58, 0);
         break;
       case 'hurt':
         this.tally(e.blow);
         hud.hurt();
-        audio?.play('hurt');
+        this.hear('hurt', 1, e.at);
         this.sparks.burst({ at: e.at, dir: e.dir, spread: 0.9, count: 150, speed: [12, 70], life: [0.2, 0.9], size: [0.03, 0.1], color: HOT });
         this.clouds.puff({ kind: 'flash', at: e.at, life: 0.18, size: [2, 7], color: [7, 3, 1] });
         this.snow(this.under(e.at), 10, 4);
@@ -569,7 +702,7 @@ export class Show {
         break;
       case 'slam':
         this.quake(e.at, e.radius, scaled(this.rival.look.eye, 0.2));
-        audio?.play('slam');
+        this.crowd('slam', 1, e.at);
         this.flare(e.at.clone().setY(e.at.y + 3), 1.1, 0xff6a20);
         this.shock(e.at, 0.02, 2.4);
         chase.push(0, -74 * this.near(e.at), 0);
@@ -581,26 +714,26 @@ export class Show {
           this.ripple(e.at, 17, scaled(this.rival.look.eye, 0.08), 0.7);
           this.snow(e.at, 14, 6, 0.5);
           this.spray(e.at, 110, 17);
-          audio?.play('dash', 0.7);
+          this.hear('lunge', 0.7, e.at);
           break;
         }
         this.quake(e.at, 14, scaled(this.rival.look.eye, 0.2));
         this.snow(e.at, 18, 13, 0.5);
-        audio?.play('slam');
-        audio?.play('hit', 1.6);
+        this.hear('slam', 1.2, e.at);
+        this.hear('hit', 1.6, e.at);
         this.shock(e.at.clone().setY(e.at.y + 2), 0.022, 2.4);
         chase.push(0, -110, 0);
         chase.punch(80);
         break;
       case 'tell': {
         hud.danger();
-        audio?.play('tell');
         const eye = this.rival.body.bones.head.localToWorld(new Vector3(...this.rival.look.gaze));
+        this.hear('tell', 1, eye);
         this.clouds.puff({ kind: 'flash', at: eye, life: 0.42, size: [1.5, 7.5], color: this.rival.look.eye });
         break;
       }
       case 'dash': {
-        audio?.play('dash');
+        this.hear('dash');
         const p = this.hero.position;
         if (this.low(p)) {
           this.snow(this.under(p), 12, 3.8, 0.7);
@@ -622,6 +755,7 @@ export class Show {
         const p = this.foe.position;
         const k = clamp(e.speed / 90, 0.3, 1.2);
         this.rival.burst = 1;
+        this.hear('lunge', this.rival.look.weight.step > 1 ? 1.5 : k, p);
         if (this.rival.kind === 'mute') break;
         if (this.low(p)) {
           this.snow(this.under(p), 9, 3.6 * k, 0.6);
@@ -630,27 +764,25 @@ export class Show {
         const back = this.foe.heart(new Vector3()).addScaledVector(e.dir, -4);
         this.clouds.puff({ kind: 'flash', at: back, life: 0.16, size: [2, 7 * k], color: scaled(this.rival.look.eye, 0.3) });
         this.steam(back, e.dir.clone().negate(), Math.round(7 * k), 22, 2.8);
-        audio?.play('dash', 0.75 * k * this.near(p));
         break;
       }
       case 'slip': {
         const heart = this.foe.heart(new Vector3());
         this.rival.burst = 1;
-        audio?.play('dash', 0.85 * this.near(heart));
+        this.hear('parry', 1, heart);
         this.clouds.puff({ kind: 'flash', at: heart, life: 0.2, size: [2, 8], color: scaled(this.rival.look.eye, 0.32) });
         this.toll(heart, 9, e.dir, 2, scaled(this.rival.look.eye, 0.2));
         this.shock(heart, 0.014, 2);
         this.spray(this.foe.position, 80, 20);
-        hud.say(e.again ? LORE.calls.slipped : '흘려 피함', 'hot');
+        hud.say(e.again ? LORE.calls.slipped : '흘려 피함');
         break;
       }
       case 'ignite': {
         const heart = this.foe.heart(new Vector3());
         const ground = this.under(heart);
         const { eye, light } = this.rival.look;
-        hud.say(LORE.calls.ignite[this.rival.kind], 'hot');
-        audio?.play('collapse');
-        audio?.play('dash', 1.4);
+        hud.say(LORE.calls.ignite[this.rival.kind]);
+        this.hear('ignite', 1, heart);
         this.rival.burst = 1;
         this.cool = 1;
         this.hold = 0.7;
@@ -667,11 +799,15 @@ export class Show {
         break;
       }
       case 'skid':
-        audio?.play('skid', e.speed / 40);
+        this.hear('skid', e.speed / 40);
         break;
       case 'evade':
-        audio?.play('evade');
-        hud.say('간파', 'cool');
+        // 자주 읽어 피하면 짧게 끊는다
+        this.hear('evade', this.clock() - this.readAt > RARE ? 1.5 : 1);
+        this.readAt = this.clock();
+        this.sound()?.skip('hum', SKIP.evade);
+        hud.say('간파');
+        hud.breach(0.8, 0.75);
         this.cool = 1;
         this.hold = 0.55;
         this.split = 0.008;
@@ -681,7 +817,7 @@ export class Show {
       case 'charging':
         break;
       case 'charged': {
-        audio?.play('ready');
+        this.hear('ready');
         this.clouds.puff({ kind: 'flash', at: this.hero.weaponPoint(8, new Vector3()), life: 0.3, size: [1.5, 7], color: scaled(GLEAM, 1.4) });
         this.ripple(this.hero.position, 13);
         break;
@@ -698,23 +834,85 @@ export class Show {
         this.steam(this.behind(3), UP, 9, 18, 3);
         break;
       }
-      case 'break':
-        this.tear(e.bones, e.dir);
-        audio?.play('tear');
+      case 'seam':
+        if (!e.slot || !e.lit) break;
+        // 틈은 한 번만 벌어진다. 그 뒤로는 겨눈 자리만 바뀐다
+        if (this.gaped) this.hear('lock', 0.6);
+        else this.hear('seam', 1, this.foe.heart(new Vector3()), Math.max(this.gapesAt - this.clock(), 0));
+        this.gaped = true;
+        this.seamAt = 0;
         break;
-      case 'stagger':
-        hud.say(LORE.poise.broken, 'hot');
-        audio?.play('collapse');
+      case 'crack': {
+        this.hear('crack', 0.6 + e.full * 0.8, this.foe.heart(new Vector3()));
+        for (const { at, normal } of this.seamsOf(e.slot)) {
+          this.sparks.burst({ at, dir: normal, spread: 1.5, count: Math.round(50 + 70 * e.full), speed: [10, 60], life: [0.2, 0.9], size: [0.03, 0.09], color: HOT });
+          this.steam(at, UP, 4, 14, 1.8);
+        }
+        break;
+      }
+      case 'tear':
+        if (e.site !== 'blade' && e.site !== 'cargo') this.tear(e.site, e.clean, e.dir);
+        else this.sparks.burst({ at: e.at, dir: UP, spread: 1.2, count: 90, speed: [8, 44], life: [0.3, 1.1], size: [0.03, 0.09], color: HOT });
+        if (e.site !== 'blade') this.hear('tear', e.clean ? 1 : 1.5, e.at);
+        break;
+      case 'regrow':
+        this.rival.regrow(e.slot);
+        this.hear('mount', 0.7, this.foe.heart(new Vector3()));
+        for (const { at, normal } of this.seamsOf(e.slot)) this.steam(at, normal, 6, 14, 2);
+        break;
+      case 'settle': {
+        const { grade } = this.loot.part(e.id) ?? { grade: 'stock' as const };
+        this.beacons.add(e.id, e.at, grade, GLOW[grade]);
+        this.ripple(e.at, grade === 'proto' ? 13 : 8, GLOW[grade], 0.8);
+        this.snow(e.at.clone().setY(e.at.y + 0.2), 9, 5, 0.55);
+        this.spray(e.at, 70, 18);
+        this.hear('drop', GRADES.indexOf(grade) >= 2 ? 2 : 1, e.at);
+        break;
+      }
+      case 'grip':
+        this.bites = 0;
+        break;
+      case 'slack':
+        this.hear('empty', e.hurt ? 1 : 0.5);
+        break;
+      case 'graft':
+        this.graft(e.part);
+        break;
+      case 'sear':
+        this.flaws.set(e.slot, FLAW.flash);
+        break;
+      case 'absolve': {
+        // 조금씩 돌아오는 것까지 알리면 시끄럽다
+        if (e.amount < 25) break;
+        const heart = this.hero.heart(new Vector3());
+        this.hear('repair', 0.6);
+        this.toll(heart, 9, null, 2, BRASS);
+        this.sparks.burst({ at: heart, dir: UP, spread: 1.6, count: 80, speed: [4, 20], life: [0.3, 1], size: [0.03, 0.07], color: BRASS, gravity: -4 });
+        break;
+      }
+      case 'stagger': {
+        const late = this.clock() - this.brokeAt < 0.6 ? LATE : 0;
+        this.gaped = false;
+        this.gapesAt = this.clock() + late + LATE;
+        this.hear('collapse', 1, this.foe.position, late);
+        hud.breach(0.6, 0.5);
         this.smoke(this.foe.heart(new Vector3()), 6, 3.4);
         // 무릎과 어깨의 관이 터져 김이 뿜는다
         for (const side of SIDES) for (const bone of [`shin${side}`, `arm${side}`] as const) this.vent(this.rival.body.bones[bone].getWorldPosition(new Vector3()));
         break;
+      }
       case 'fall':
-        if (e.who === 'foe') hud.say('마지막 일격', 'hot');
+        if (e.who === 'foe') {
+          hud.say('마지막 일격');
+          // 모아치기가 닿기 전에 다른 것이 쓰러뜨렸으면, 그 타격을 기다리던 정적이 쓰러지는 소리를 끊는다
+          this.sound()?.breathe();
+        }
+        this.hear(e.who === 'foe' ? 'fall' : 'down', 1, e.who === 'foe' ? this.foe.position : undefined);
+        hud.breach(1.2, 1.6);
         break;
       case 'explode':
         this.explode(e.at);
-        audio?.play('explode');
+        this.hear('explode', 1, e.at);
         break;
       case 'trait':
         this.trait(e.trait);
@@ -729,23 +927,22 @@ export class Show {
         this.steam(this.behind(3), UP, 4, 9, 2);
         break;
       case 'assault':
-        audio?.play('rush');
+        this.hear('rush');
         this.blaze(e.dir, 1);
         chase.punch(130);
         break;
       case 'chase':
-        audio?.play('dash');
+        this.hear('rush', 0.7);
         this.blaze(e.dir, 0.7);
         chase.punch(96);
         break;
       case 'kick':
         this.clash(e.who, e.at, e.dir, true, false);
-        audio?.play('hit', 2.2);
-        audio?.play('slam');
+        this.hear('hit', 1.8, e.at);
         this.best = Math.max(this.best, hud.hit());
         break;
       case 'dry':
-        audio?.play('empty');
+        this.hear('empty');
         hud.refuse('energy');
         break;
       case 'shot':
@@ -758,21 +955,21 @@ export class Show {
         this.pop(e.at, e.blast, e.kind, e.normal);
         break;
       case 'brace':
-        audio?.play('load', 1.4);
+        this.hear('brace');
         if (this.low(this.hero.position, 2)) this.snow(this.under(this.hero.position), 8, 3, 0.5);
         this.steam(this.behind(2.5), UP, 4, 9, 1.8);
         break;
       case 'loaded':
-        audio?.play('load', 0.6);
+        this.hear('load');
         hud.loaded(e.mount);
         break;
       case 'click':
-        audio?.play('empty');
+        this.hear('empty');
         hud.refuse(e.mount);
         break;
       case 'ring':
         this.quake(e.at, 11, scaled(this.wave, 0.14));
-        audio?.play('slam');
+        this.hear('wave', 1, e.at);
         this.flare(e.at.clone().setY(e.at.y + 4), 1.2, e.who === 'foe' ? this.rival.look.light.color : RAID_LIGHT);
         this.shock(e.at.clone().setY(e.at.y + 3), 0.04, 1.4);
         chase.push(0, -80 * this.near(e.at), 0);
@@ -781,7 +978,7 @@ export class Show {
         // 발밑의 불길이 다리를 훑고 지나간다
         this.tally();
         hud.sting(true);
-        audio?.play('hurt', 0.7);
+        this.hear('hurt', 0.7, e.at);
         this.sparks.burst({ at: e.at, dir: e.dir.clone().addScaledVector(UP, 0.8), spread: 1.1, count: 120, speed: [10, 56], life: [0.2, 0.9], size: [0.03, 0.1], color: this.wave });
         this.clouds.puff({ kind: 'flash', at: e.at, life: 0.16, size: [2, 8], color: scaled(this.wave, 0.4) });
         this.heroArmor.uniforms.uHit.value = 1;
@@ -789,17 +986,16 @@ export class Show {
         this.split = Math.max(this.split, 0.006);
         break;
       case 'locked':
-        audio?.play('alert');
+        this.hear('alert');
         hud.hunted();
         break;
       case 'overload':
-        audio?.play('collapse');
-        hud.say('자세가 무너짐', 'hot');
+        this.hear('falter');
         this.smoke(this.hero.heart(new Vector3()), 5, 3);
         break;
       case 'mend':
       case 'supply': {
-        audio?.play('repair');
+        this.hear('repair');
         const heart = this.hero.heart(new Vector3());
         this.clouds.puff({ kind: 'flash', at: heart, life: 0.4, size: [2, 8.5], color: GLEAM });
         this.toll(heart, 8, null, 2);
@@ -811,7 +1007,7 @@ export class Show {
         break;
       case 'bump': {
         const k = clamp(e.speed / 45, 0.3, 1.4);
-        audio?.play('land', k * 0.8);
+        this.hear('land', k * 0.8, e.at);
         this.sparks.burst({ at: e.at, dir: e.normal, spread: 0.9, count: Math.round(50 * k), speed: [8, 40], life: [0.2, 0.8], size: [0.03, 0.09], color: HOT });
         for (let i = 0; i < 7 * k; i++) this.clouds.puff({ kind: 'dust', at: e.at.clone().add(jitter(2.4)), velocity: [e.normal.x * 9 + (Math.random() - 0.5) * 8, 1 + Math.random() * 4, e.normal.z * 9 + (Math.random() - 0.5) * 8], life: 0.8 + Math.random() * 0.7, size: [0.8, 4.4], color: STONE, alpha: 0.5 });
         this.shove(e.normal, 26 * k, 1.4);
@@ -823,21 +1019,20 @@ export class Show {
         hud.note(LORE.calls.bound);
         break;
       case 'deploy':
-        if (e.kind === 'drone') this.crowd('dash', 0.5 * this.near(e.at));
+        if (e.kind === 'drone') this.crowd('lunge', 0.5, e.at);
         else if (e.kind === 'bastion') {
           hud.announce(TROOP.bastion.name, TROOP.bastion.what ?? '');
-          audio?.play('alert', 1.4);
+          this.hear('alert', 1.4);
         }
         break;
       case 'warn': {
         const color = e.kind === 'turret' ? SNIPE : RAID;
         this.clouds.puff({ kind: 'flash', at: e.at, life: e.heavy ? 0.42 : 0.22, size: e.heavy ? [1.2, 6] : [0.6, 2.6], color: scaled(color, e.heavy ? 0.7 : 0.4) });
-        if (e.heavy) this.crowd('tell', 0.8 * this.near(e.at));
+        if (e.heavy) this.crowd(e.rears ? 'heave' : 'draw', 1, e.at);
         break;
       }
       case 'topple':
-        hud.say(LORE.poise.broken, 'hot');
-        audio?.play('collapse');
+        this.hear('collapse', 1, e.at);
         this.smoke(e.at, 9, 4.6);
         for (let i = 0; i < 6; i++) this.vent(e.at.clone().add(jitter(5)));
         chase.punch(-40);
@@ -846,29 +1041,27 @@ export class Show {
         this.wreck(e.kind, e.id, e.at, e.dir);
         break;
       case 'aim':
-        audio?.play('load', e.held ? 0.5 : 0.3);
+        this.hear('lock', e.held ? 1 : 0.6);
         break;
       case 'goal': {
         const stage = STAGES[e.nth];
         if (stage) hud.announce(stage.name, stage.order);
         else hud.announce(ENEMY[this.rival.kind].name, ENEMY[this.rival.kind].what);
-        audio?.play('ready', 0.7);
+        this.hear('toll');
         break;
       }
       case 'gate': {
         const door = DOORS[e.nth]!;
         this.view.town.open(e.nth);
-        hud.say('문이 열린다', 'cool');
-        audio?.play('collapse', 0.9);
+        hud.say('문이 열린다');
         const foot = new Vector3(door.x, 0.2, door.z);
+        this.hear('gate', 1, foot);
         this.snow(foot, 18, 9, 0.6);
         this.sparks.burst({ at: foot.clone().setY(door.top), dir: new Vector3(0, -1, 0), spread: 1.1, count: 90, speed: [4, 22], life: [0.5, 1.6], size: [0.03, 0.09], color: HOT });
         break;
       }
       case 'checkpoint':
-        hud.note(`문 ${DOORS.length}개 가운데 ${e.nth}개를 넘었습니다. 내구와 탄을 채웠고, 쓰러지면 여기서 다시 섭니다`);
-        break;
-      case 'spoil':
+        hud.note(`문 ${DOORS.length}개 가운데 ${e.nth}개를 넘었습니다. AP와 탄을 채웠고, 쓰러지면 여기서 다시 섭니다`);
         break;
     }
   }
@@ -880,7 +1073,7 @@ export class Show {
     const n = this.near(at);
     this.snow(at.clone().setY(at.y + 0.1), Math.round(3 + weight * 2), 1.6 * weight, 0.42);
     if (this.floor(at) < 0.5) this.spray(at, Math.round(20 * weight), 12);
-    this.crowd('step', 0.62 * weight * n);
+    this.crowd('step', 0.62 * weight, at);
     this.chase.push(0, -3.4 * weight * n, 0);
   }
 
@@ -889,12 +1082,12 @@ export class Show {
     const n = this.near(at);
     if (kind === 'drone') return;
     if (kind === 'turret') {
-      this.crowd('mount', n);
+      this.crowd('mount', 1, at);
       this.snow(at.clone().setY(at.y + 0.2), 9, 4, 0.55);
       return;
     }
     if (kind === 'walker') {
-      this.crowd('land', 1.1 * n);
+      this.crowd('land', 1.1, at);
       this.crack(at, 5);
       this.snow(at.clone().setY(at.y + 0.2), 12, 4.4, 0.7);
       this.spray(at, 90, 22);
@@ -904,8 +1097,8 @@ export class Show {
     }
     this.quake(at, 15, scaled(RAID, 0.14));
     this.snow(this.under(at), 20, 14, 0.55);
-    this.sound()?.play('slam');
-    this.sound()?.play('hit', 1.6);
+    this.hear('slam', 1.2, at);
+    this.hear('hit', 1.6, at);
     this.shock(at.clone().setY(at.y + 3), 0.03, 2.2);
     this.chase.push(0, -120 * n, 0);
     this.chase.punch(70);
@@ -913,20 +1106,20 @@ export class Show {
 
   /** 잡졸이 부서졌다. 클수록 크게 터진다. */
   private wreck(kind: TroopKind, id: number, at: Vector3, dir: Vector3): void {
-    this.torn = this.squad.scrap(id, kind, dir);
+    this.squad.scrap(id, kind, dir);
     this.hud.mark(true);
     if (kind === 'bastion') {
-      this.hud.say(`${TROOP.bastion.name} 격파`, 'hot');
+      this.hud.say(`${TROOP.bastion.name} 격파`);
       this.detonate(at);
       this.squad.debris.scatter(at, UP, 70, 38, [0.3, 1.7]);
-      this.sound()?.play('explode');
+      this.hear('explode', 0.8, at);
       return;
     }
     const big = kind === 'drone' ? 0 : 1;
     this.pop(at, big ? 7.5 : 4.6, 'shell', null);
     this.squad.debris.scatter(at, dir.clone().addScaledVector(UP, 0.8), big ? 26 : 9, big ? 26 : 20, [0.16, big ? 0.95 : 0.55]);
     this.sparks.burst({ at, dir: dir.clone().addScaledVector(UP, 0.5), spread: 0.9, count: big ? 150 : 60, speed: [14, big ? 90 : 60], life: [0.3, 1.5], size: [0.03, 0.1], color: EMBER, drag: 1.4 });
-    if (big) this.sound()?.play('tear', 0.8 * this.near(at));
+    this.crowd('wreck', big ? 1 : 0.55, at);
   }
 
   /** 관이 터져 증기와 불꽃이 뿜는다. */
@@ -978,7 +1171,7 @@ export class Show {
     const at = this.under(actor.position);
     const n = this.near(at) * (hero ? 1 : this.rival.look.weight.step * 0.8);
     if (e.type === 'leap') {
-      this.sound()?.play('leap', n);
+      this.hear('leap', hero ? 1 : this.rival.look.weight.step * 0.8, at);
       if (hero) this.burst = Math.max(this.burst, 0.8);
       this.snow(at, 14, 4.6, 0.8);
       this.spray(at, 130, 25);
@@ -987,7 +1180,7 @@ export class Show {
       return;
     }
     const k = clamp(e.speed / 26, 0.25, 1.5);
-    this.sound()?.play('land', k * n);
+    this.hear('land', k * (hero ? 1 : this.rival.look.weight.step * 0.8), at);
     this.snow(at, Math.round(14 * k) + 6, 2 + 4.2 * k, 0.85);
     this.spray(at, Math.round(150 * k), 23);
     this.sparks.burst({ at, dir: UP, spread: 1.6, count: Math.round(16 * k), speed: [6, 28], life: [0.2, 0.7], size: [0.03, 0.08], color: HOT });
@@ -1014,12 +1207,49 @@ export class Show {
     this.spray(p, 200, 30);
   }
 
-  /** 촘촘히 겹치는 소리는 하나만 낸다. */
-  private crowd(id: keyof typeof CROWD, power: number): void {
+  /** 소리를 낸다. at은 소리가 난 자리다. 적지 않으면 내 몸이나 계기에서 나는 것으로 친다. */
+  private hear(id: ShotId, power = 1, at?: Vector3, after = 0): void {
+    this.sound()?.play(id, power, at && this.bearing(at), after);
+  }
+
+  /** 이 자리의 소리가 얼마나 가깝고 어느 쪽에서 오나. */
+  private bearing(at: Vector3): Spot {
+    const { x, z } = at.clone().applyMatrix4(this.view.camera.matrixWorldInverse);
+    // 코앞에서는 조금만 비켜나도 방향이 크게 튀므로 눌러 둔다
+    return { near: this.near(at), pan: clamp(x / Math.max(Math.hypot(x, z), CLOSE), -1, 1) * PAN };
+  }
+
+  /** 촘촘히 겹치는 소리는 하나만 낸다. 낸 쪽(who)이 다르면 따로 세어, 남의 연발이 내 발사음을 지우지 않는다. */
+  private crowd(id: keyof typeof CROWD, power: number, at?: Vector3, who: Who | '' = ''): void {
     const now = this.clock();
-    if (now - (this.heard.get(id) ?? -Infinity) < CROWD[id]) return;
-    this.heard.set(id, now);
-    this.sound()?.play(id, power);
+    const key = `${id}${who}`;
+    if (now - (this.heard.get(key) ?? -Infinity) < CROWD[id]) return;
+    this.heard.set(key, now);
+    this.hear(id, power, at);
+  }
+
+  /** 스친 것이 터지기 전에 결과가 먼저 들린다. 돌이 튀고, 정적이 오고, 그다음에 맞는다. */
+  private portend(battle: Battle): void {
+    const left = this.omenAt && battle.omen;
+    // 화면 한 장 앞서 걸어 두어야 정확한 때에 난다
+    if (!this.omenAt || left === null || left > OMEN + 1 / 30) return;
+    this.hear('omen', 1, this.omenAt, Math.max(left - OMEN, 0));
+    // 터질 때 정적을 깨므로, 끝은 조금 늦어도 된다
+    this.sound()?.still(Math.max(left - STILL, 0), STILL * 1.5);
+    this.omenAt = null;
+  }
+
+  /** 늘 도는 것들. 태엽은 purr만큼 들리고, 도시는 이따금 숨을 쉰다. */
+  private hum(real: number, boost: number, charge: number, battle: Battle): void {
+    const sound = this.sound();
+    this.purred += (this.purr - this.purred) * follow(1.6, real);
+    const { graft } = battle.hero;
+    sound?.drive({ jet: boost, charge, hum: this.purred * (charge > 0 ? HUSHED : 1), bore: battle.grafting && graft ? Math.max(graft.t / GRAFT.seconds, 0.03) : 0 });
+    if (!sound) return;
+    this.sighIn -= real;
+    if (this.sighIn > 0) return;
+    this.sighIn = SIGH[0] + Math.random() * (SIGH[1] - SIGH[0]);
+    sound.play('sigh', 1, { near: 1, pan: 0 });
   }
 
   /** 쏜 쪽과 탄의 종류마다 다른 빛. 여명의 어깨 포와 칼이 날린 것은 음조로 빛난다. */
@@ -1055,8 +1285,9 @@ export class Show {
       }
       this.flare(at, 0.16 * k * n, light);
       // 저격은 멀리서도 들린다
-      if (troop && kind === 'bolt') this.sound()?.play('cannon', 0.55 + 0.35 * n);
-      this.crowd('gun', (kind === 'pellet' ? 1.5 : kind === 'bolt' ? 1.05 : troop ? 0.6 : 0.8) * n);
+      if (troop && kind === 'bolt') this.hear('cannon', 0.7, at);
+      else this.crowd(hero ? 'gun' : 'volley', (kind === 'pellet' ? 1.5 : kind === 'bolt' ? 1.05 : troop ? 0.6 : 0.8) * (!hero && this.clock() - this.firedAt < 0.25 ? UNDER : 1), hero ? undefined : at, e.who);
+      if (hero) this.firedAt = this.clock();
       if (hero) this.shove(dir.clone().negate(), kind === 'pellet' ? 34 : 3.4, 0.8);
       return;
     }
@@ -1064,17 +1295,26 @@ export class Show {
       const k = kind === 'torpedo' ? 1.9 : 1;
       this.clouds.puff({ kind: 'flash', at, life: 0.12, size: [0.6, 3.6 * k], color: scaled(color, 0.4) });
       this.steam(at, dir.clone().negate().addScaledVector(UP, -0.4), Math.round(2 * k), 10, 2.2 * k);
-      this.crowd('missile', k * n);
+      this.crowd('missile', k, hero ? undefined : at, e.who);
+      return;
+    }
+    if (kind === 'scrap') {
+      // 쏘는 것이 아니라 철퇴로 쳐 날린다. 불길 없이 친 자리에서 불똥과 부스러기가 튄다
+      this.clouds.puff({ kind: 'flash', at, life: 0.06, size: [0.5, 2.6], color: [5, 2.4, 0.8] });
+      this.sparks.burst({ at, dir, spread: 0.75, count: 46, speed: [14, 95], life: [0.12, 0.6], size: [0.03, 0.09], color: HOT, gravity: 20, drag: 2.5 });
+      this.chips('foe').scatter(at, dir, 3, 26, [0.12, 0.4]);
+      this.flare(at, 0.22 * n, light);
+      this.crowd('hit', 1, at);
       return;
     }
     if (kind === 'crescent') {
       this.clouds.puff({ kind: 'flash', at, life: 0.16, size: [2, 9], color: scaled(color, 0.45) });
-      this.sound()?.play('flash');
+      this.hear('crescent', 1, at);
       return;
     }
     // 어깨 포. 음조로 쏘면 포구 앞에 고리가 줄지어 울리고, 아니면 불길이 터진다. 양옆으로는 증기가 빠진다
     const song = sung(e.who, kind);
-    this.sound()?.play('cannon', n);
+    this.hear('cannon', 1, hero ? undefined : at);
     this.clouds.puff({ kind: 'flash', at: at.clone().addScaledVector(dir, 1.4), life: 0.17, size: [2, song ? 7.5 : 10], color: scaled(color, song ? 0.4 : 0.55) });
     this.sparks.burst({ at, dir, spread: song ? 0.12 : 0.4, count: song ? 90 : 150, speed: [30, 170], life: [0.1, 0.5], size: [0.04, 0.12], color, drag: 4 });
     if (song) for (let i = 0; i < 5; i++) this.tones.strike({ at: at.clone().addScaledVector(dir, 1.5 + i * i * 1.5), axis: dir, size: [0.8, 5.6 - i * 0.75], life: 0.42, color: scaled(color, 0.26), pitch: 10 + i * 4, delay: i * 0.022 });
@@ -1110,7 +1350,7 @@ export class Show {
     this.clouds.puff({ kind: 'flash', at: at.clone().addScaledVector(dir, -0.8), life: 0.09, size: [0.6, heavy ? 6.5 : 2.4], color: [6, 3, 1] });
     if (armor) armor.uniforms.uHit.value = Math.max(armor.uniforms.uHit.value, heavy ? 1 : 0.22);
     if (e.blast > 0) this.pop(at, e.blast, kind, null);
-    else this.crowd('ping', (heavy ? 1.8 : kind === 'pellet' ? 0.7 : 1) * this.near(at));
+    else this.crowd('ping', heavy ? 1.8 : kind === 'pellet' ? 0.7 : 1, at, who);
     if (who !== 'hero') {
       this.hud.mark(heavy);
       // 음조로 꿰뚫은 자리에서 고리가 되울린다
@@ -1162,7 +1402,7 @@ export class Show {
       }
     }
     this.flare(at, (0.25 + r * 0.075) * n, 0xff9140);
-    this.crowd('blast', clamp(r / 5, 0.45, 1.8) * n);
+    this.crowd('blast', clamp(r / 5, 0.45, 1.8), at);
     this.shock(at, 0.003 * r * n, 2);
     this.chase.push(0, -4.5 * r * n, 0);
     if (kind === 'shell') this.chase.punch(-5 * r * n);
@@ -1207,45 +1447,135 @@ export class Show {
   }
 
   private addCut(at: Vector3, normal: Vector3, length: number, heat: number): void {
-    const chest = this.rival.body.bones.chest;
-    chest.updateWorldMatrix(true, false);
-    const inv = chest.matrixWorld.clone().invert();
-    this.cuts[this.cutHead] = { at: at.clone().applyMatrix4(inv), normal: normal.clone().transformDirection(inv), length, heat };
-    this.cutHead = (this.cutHead + 1) % MAX_CUTS;
+    const bone = this.rival.body.bones.chest;
+    bone.updateWorldMatrix(true, false);
+    const inv = bone.matrixWorld.clone().invert();
+    this.cuts[this.cutHead] = { bone, at: at.clone().applyMatrix4(inv), normal: normal.clone().transformDirection(inv), length, heat };
+    this.cutHead = (this.cutHead + 1) % (MAX_CUTS - SEAMS);
   }
 
-  private tear(bones: readonly BoneName[], dir: Vector3): void {
-    const from = this.rival.debris.wrecks.length;
-    for (const name of bones) {
-      const bone = this.rival.body.bones[name];
-      const mesh = this.rival.body.mesh(name);
-      if (!mesh || !mesh.visible) continue;
-      const at = bone.getWorldPosition(new Vector3());
-      const away = at.clone().sub(this.foe.heart(new Vector3())).setY(0).normalize();
-      const v = dir.clone().multiplyScalar(9 + Math.random() * 7).addScaledVector(away, 8).addScaledVector(UP, 13 + Math.random() * 6);
-      this.rival.debris.detach(mesh, v, jitter(9));
-      for (const part of this.rival.arms.on(name)) this.rival.debris.detach(part, v.clone().add(jitter(5)), jitter(11));
-      bone.visible = false;
-      this.sparks.burst({ at, dir: away.clone().addScaledVector(UP, 0.6), spread: 0.9, count: 110, speed: [8, 55], life: [0.3, 1.3], size: [0.03, 0.1], color: HOT });
-      this.rival.debris.scatter(at, away, 10, 19, [0.2, 0.8]);
-      this.smoke(at, 5, 2.8);
+  /** 이음매가 지금 세계의 어디에 있나. */
+  private seamsOf(slot: TearSlot): { seam: Seam; at: Vector3; normal: Vector3 }[] {
+    return this.rival.look.seams[slot].map((seam) => {
+      const m = this.rival.body.bones[seam.bone].matrixWorld;
+      return { seam, at: new Vector3(...seam.at).applyMatrix4(m), normal: new Vector3(...seam.normal).transformDirection(m) };
+    });
+  }
+
+  /** 열린 이음매를 달군다. 금이 갈수록 밝고, 무너지기 전에는 숨 쉬듯 어렴풋하다. */
+  private smoulder(dt: number, { seam, cracks }: Battle): void {
+    const { slot, lit } = seam;
+    const want = !slot ? 0 : lit ? SEAM_GLOW.lit + SEAM_GLOW.crack * cracks[slot] : SEAM_GLOW.hint * (0.75 + 0.25 * Math.sin(this.now * 5.2));
+    this.seamGlow += (want - this.seamGlow) * follow(want > this.seamGlow ? 22 : 9, dt);
+    const { uCutAt, uCutPlane } = this.rival.armor.uniforms;
+    const open = slot ? this.seamsOf(slot) : [];
+    for (let i = 0; i < SEAMS; i++) {
+      const s = open[i];
+      const k = MAX_CUTS - SEAMS + i;
+      if (!s) {
+        uCutPlane.value[k]!.set(0, 0, 0, 0);
+        continue;
+      }
+      uCutAt.value[k]!.set(s.at.x, s.at.y, s.at.z, s.seam.reach);
+      uCutPlane.value[k]!.set(s.normal.x, s.normal.y, s.normal.z, this.seamGlow);
     }
-    this.torn = this.rival.debris.wrecks.slice(from);
+    this.seamAt -= dt;
+    if (!lit || !open.length || this.seamAt > 0) return;
+    this.seamAt = SEAM_TOLL;
+    for (const { at, normal, seam: s } of open) {
+      this.tones.strike({ at, axis: normal, size: [s.reach * 0.8, s.reach * 2.1], life: 0.5, color: BRASS, pitch: 18 });
+      this.steam(at, normal, 2, 9, 1.1);
+    }
+  }
+
+  /** 값을 치르는 유물에 금이 비친다. 바랜 것이 많을수록 밝다. */
+  private flaw(dt: number, battle: Battle): void {
+    const { uCutAt, uCutPlane } = this.heroArmor.uniforms;
+    const rest = FLAW.rest + (FLAW.pale * battle.hero.pale) / battle.hero.max;
+    let i = 0;
+    for (const [slot, heat] of this.flaws) {
+      const next = heat + (rest - heat) * follow(3.2, dt);
+      this.flaws.set(slot, next);
+      const at = this.spot(slot);
+      const n = new Vector3(0.5, 0.7, 0.4).normalize().applyQuaternion(this.heroBody.bones.chest.getWorldQuaternion(new Quaternion()));
+      uCutAt.value[i]!.set(at.x, at.y, at.z, 2.4);
+      uCutPlane.value[i]!.set(n.x, n.y, n.z, next);
+      i++;
+    }
+    for (; i < SLOTS.length; i++) uCutPlane.value[i]!.set(0, 0, 0, 0);
+  }
+
+  /** 떨어진 것을 몸에 대는 동안. 톱니가 물릴 때마다 한 번씩 걸리고, 카메라가 다가선다. */
+  private press(dt: number, battle: Battle): void {
+    const { graft } = battle.hero;
+    const full = graft ? clamp(graft.t / GRAFT.seconds, 0, 1) : 0;
+    this.loot.update(dt, battle.drops.list, graft && { id: graft.id, full });
+    this.beacons.keep((id) => battle.drops.list.some((d) => d.part.id === id));
+    this.chase.close = battle.grafting ? full : 0;
+    const bites = Math.min(Math.floor(full * TEETH), TEETH - 1);
+    if (battle.grafting && bites > this.bites) {
+      const slot = this.loot.part(graft!.id)?.slot;
+      this.chase.push(0, -9, 0);
+      if (slot) this.sparks.burst({ at: this.spot(slot), dir: UP, spread: 1.5, count: 40, speed: [5, 26], life: [0.15, 0.6], size: [0.02, 0.06], color: HOT });
+    }
+    this.bites = bites;
+    const chief = battle.cargo ? battle.troops.list.find((t) => t.kind === 'bastion' && !t.gone) : undefined;
+    this.loot.carry(chief ? battle.cargo : null, chief ? this.squad.hull(chief.id) : null, CARGO);
+  }
+
+  /** 뜯어 온 것이 몸에 박힌다. 벗겨진 것은 튕겨 나가 구른다. */
+  private graft(part: Part): void {
+    const { slot } = part;
+    const heart = this.hero.heart(new Vector3());
+    for (const mesh of this.wardrobe.meshes(slot)) {
+      const at = mesh.getWorldPosition(new Vector3());
+      const away = at.clone().sub(heart).setY(0);
+      if (away.lengthSq() < 0.5) away.copy(this.behind(1)).sub(heart).setY(0);
+      this.squad.debris.toss(mesh, away.normalize().multiplyScalar(13 + Math.random() * 6).addScaledVector(UP, 11 + Math.random() * 5), jitter(12));
+    }
+    this.dress({ ...this.worn, [slot]: part });
+    this.mounting = { slot, t: MOUNT * PRESSED, rung: true };
+    this.ripple(this.hero.position, 22, GLOW[part.grade], 0.7);
+    this.toll(heart, 13, null, 3, GLOW[part.grade]);
+    this.steam(heart, UP, 10, 18, 3);
+    this.hear('graft');
+    this.sound()?.skip('hum', SKIP.graft);
+    this.hud.breach(0.5, 0.45);
+    this.shock(heart, 0.03, 1.5);
+    this.chase.punch(-24);
+  }
+
+  /** 이음매가 터지며 부품이 통째로 떨어져 나간다. 깨뜨렸으면 조각이 더 많이 튄다. */
+  private tear(slot: TearSlot, clean: boolean, dir: Vector3): void {
+    const { rival } = this;
+    const heart = this.foe.heart(new Vector3());
+    rival.strip(slot);
+    for (const { at } of this.seamsOf(slot)) {
+      const away = at.clone().sub(heart).setY(0).normalize();
+      this.sparks.burst({ at, dir: away.clone().addScaledVector(dir, 0.6).addScaledVector(UP, 0.6), spread: 0.9, count: clean ? 150 : 220, speed: [8, 60], life: [0.3, 1.4], size: [0.03, 0.1], color: HOT });
+      rival.debris.scatter(at, away.addScaledVector(dir, 0.5), clean ? 8 : 24, clean ? 17 : 25, [0.2, clean ? 0.7 : 1.1]);
+      this.clouds.puff({ kind: 'flash', at, life: 0.2, size: [1, 6], color: BREATH });
+      this.steam(at, UP, 9, 22, 3);
+      this.smoke(at, 4, 2.8);
+    }
+    this.flare(heart, 1.1, FURNACE_LIGHT);
+    this.hud.torn(slot, clean);
+    if (clean) this.toll(heart, 15, dir, 3, BRASS);
+    else this.chase.push(dir.x * 20, -30, 0);
   }
 
   private explode(at: Vector3): void {
-    const old = this.rival.debris.wrecks.length;
     this.rival.body.group.updateMatrixWorld(true);
     for (const mesh of [...this.rival.body.meshes, ...this.rival.arms.meshes]) {
-      if (!mesh.visible || !mesh.parent!.visible) continue;
+      if (!mesh.visible) continue;
       const from = mesh.parent!.getWorldPosition(new Vector3()).sub(at);
       const v = from.setY(from.y * 0.5 + 2).normalize().multiplyScalar(16 + Math.random() * 20).addScaledVector(UP, 12 + Math.random() * 14);
       this.rival.debris.detach(mesh, v, jitter(12));
     }
-    this.torn = this.rival.debris.wrecks.slice(old);
-    this.rival.body.group.visible = false;
     this.rival.debris.scatter(at, UP, 70, 38, [0.3, 1.7]);
+    // 터지는 빛은 아직 서 있는 상대의 것이다. 몸은 그 뒤에 지운다
     this.detonate(at);
+    this.rival.body.group.visible = false;
   }
 
   /** 큰 기체의 속이 터진다. */
@@ -1354,6 +1684,9 @@ export class Show {
     this.aimCannons(flow, battle);
     rival.struts.update();
     this.thrust(flow, boost, battle);
+    this.press(flow, battle);
+    this.smoulder(flow, battle);
+    this.flaw(flow, battle);
     for (const [actor, heavy] of [[this.hero, false], [this.foe, look.weight.step > 1]] as const) if (stepped > 0) this.scrape(actor, heavy, stepped);
 
     // 뿜으며 미끄러지면 눈보라가 뒤로 인다
@@ -1385,10 +1718,16 @@ export class Show {
     if (breathes && rival.shown) {
       const hurt = 1 - battle.foe.hp / battle.foe.max;
       for (const [bone, x, y, z] of look.vents.at) {
-        const vent = foeBody.bones[bone];
-        const at = vent.localToWorld(new Vector3(x, y, z));
+        if (!rival.whole(bone)) continue;
+        const at = foeBody.bones[bone].localToWorld(new Vector3(x, y, z));
         this.clouds.puff({ kind: 'dust', at, velocity: [(Math.random() - 0.5) * 2, 6, (Math.random() - 0.5) * 2 - 1], life: 1.6, size: [0.6, 3], color: SOOT, alpha: look.vents.alpha + hurt * 0.35 });
-        if (!vent.visible) this.sparks.burst({ at, dir: UP, spread: 1, count: 5, speed: [4, 18], life: [0.2, 0.8], size: [0.02, 0.05], color: HOT });
+      }
+      // 뜯긴 자리에서는 끊긴 관이 증기를 흘리고 가끔 불꽃이 튄다
+      for (const { bone, at: spot } of rival.sores) {
+        if (Math.random() < 0.55) continue;
+        const at = bone.localToWorld(spot.clone());
+        this.clouds.puff({ kind: 'steam', at, velocity: [(Math.random() - 0.5) * 7, 3 + Math.random() * 4, (Math.random() - 0.5) * 7], life: 0.9, size: [0.4, 2.4], color: STEAM, alpha: 0.4 });
+        if (Math.random() < 0.3) this.sparks.burst({ at, dir: UP, spread: 1.4, count: 7, speed: [4, 20], life: [0.2, 0.8], size: [0.02, 0.05], color: HOT });
       }
       if (look.embers) this.sparks.burst({ at: foeBody.bones.chest.localToWorld(new Vector3(...look.hearth)).add(jitter(0.9)), dir: UP, spread: 1.5, count: battle.foe.raged ? 9 : 3, speed: [1, 7], life: [0.6, 1.7], size: [0.03, 0.08], color: look.embers, gravity: -3, drag: 1 });
       if (battle.foe.mode === 'fall') {
@@ -1417,12 +1756,12 @@ export class Show {
       if (rival.shown && (mode === 'slip' || mode === 'attack' || raged) && Math.hypot(this.foe.velocity.x, this.foe.velocity.z) > 26) rival.ghosts.trace(this.now, this.foe.position);
       rival.ghosts.update(this.now);
     }
-    const chest = foeBody.bones.chest.matrixWorld;
     this.cuts.forEach((c, i) => {
       if (!c) return;
+      const { matrixWorld } = c.bone;
       c.heat = Math.max(0.02, c.heat - stepped * (c.heat > 0.6 ? 0.9 : 0.22));
-      const at = c.at.clone().applyMatrix4(chest);
-      const n = c.normal.clone().transformDirection(chest);
+      const at = c.at.clone().applyMatrix4(matrixWorld);
+      const n = c.normal.clone().transformDirection(matrixWorld);
       foe.uCutAt.value[i]!.set(at.x, at.y, at.z, c.length);
       foe.uCutPlane.value[i]!.set(n.x, n.y, n.z, c.heat);
     });
@@ -1450,6 +1789,8 @@ export class Show {
     const warp = calm() ? 0 : 1;
     fx.radial = this.radial * warp;
     fx.split = this.split * warp;
+    // 세계는 계기보다 먼저 맞물린다. 싸움이 오래 가려지지 않는다
+    fx.rift = this.hud.rent ** 2 * warp;
     const quiet = Math.max(this.cool, this.hush > 0 ? 0.75 : 0);
     fx.desaturate += (quiet * 0.6 - fx.desaturate) * follow(14, real);
     fx.tint.set(1 - quiet * 0.16, 1 + quiet * 0.05, 1 + quiet * 0.04);
@@ -1471,7 +1812,8 @@ export class Show {
       slot.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, w.t * w.speed, p.z < 1 ? w.power * fade * fade * warp : 0);
     }
     for (let i = this.waves.length - 1; i >= 0; i--) if (this.waves[i]!.t > 0.5) this.waves.splice(i, 1);
-    this.sound()?.drive(boost, charge);
+    this.portend(battle);
+    this.hum(real, boost, charge, battle);
     // 멀리 떨어져 싸워도 겨누는 것의 그림자까지 남는다. 임무에서는 둘레의 건물도 담는다
     const a = this.hero.position;
     const b = prey?.exposed && battle.away < REACH ? prey.at : rival.shown && battle.foe.mode !== 'gone' ? this.foe.position : a;

@@ -3,3 +3,9 @@ declare module 'virtual:own-lore' {
   const own: import('./lore').Lore | null;
   export default own;
 }
+
+/** 제목의 글자를 그린 글꼴의 주소. */
+declare module 'virtual:title-face' {
+  const url: string;
+  export default url;
+}

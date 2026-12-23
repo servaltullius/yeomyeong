@@ -13,7 +13,7 @@ import type { PartSet, Proportions } from './skeleton';
 
 export const AFTER_BODY: Proportions = { ...HERO_BODY, neck: [0, 3.0, 0.3], tail: [0.62, -0.75, -0.7] };
 /** 날개는 뻣뻣하고, 허리 뒤의 긴 판은 옷자락처럼 늦게 따라온다. */
-export const AFTER_RIG: RigSpec = { offGrip: BLADE.offGrip, wing: [30, 26], tail: [9, 7] };
+export const AFTER_RIG: RigSpec = { offGrip: BLADE.offGrip, wing: [30, 26], fore: 36, tail: [9, 7] };
 
 const revive = (sink: Sink): BufferGeometry => repaint(sink.toGeometry(), REVIVED);
 
@@ -110,14 +110,9 @@ const COMB = ['Hho', 'hHHo', 'HHd', 'Hh', 'd'] as const;
 /** 가슴을 안는 수금의 팔. 아래 가운데서 갈라져 어깨로 솟는다. */
 const HARP = smooth([[0.12, -0.1], [0.86, 0.06], [1.36, 0.66], [1.42, 1.46], [1.36, 2.1], [1.62, 2.6]], 14);
 
-function chest(): BufferGeometry {
+/** 가둔 불 여럿을 담은 벌집 우리. */
+function comb(): Sink {
   const s = new Sink();
-  const f = new Frame(s, [0, 0, 0]);
-  // 가슴 속의 어두운 종
-  const core = new Sink();
-  core.lathe({ seg: 30, paint: BR.dark, paints: { 0: BR.gold, 1: BR.gold, 2: BR.gold }, profile: [[0.7, -0.12], [0.98, -0.1], [0.98, 0.08], [0.86, 0.14], [0.9, 0.5], [1.06, 1.1], [1.3, 1.9], [1.34, 2.3], [1.1, 2.7], [0.6, 2.95], [0.5, 3.1]] });
-
-  // 벌집 우리
   const c = new Frame(s, [0, 1.25, 1.02], [-5, 0, 0]);
   const R = 0.32;
   COMB.forEach((row, j) => [...row].forEach((kind, i) => {
@@ -128,6 +123,16 @@ function chest(): BufferGeometry {
     const paint = kind === 'H' ? G.heart : kind === 'h' ? G.line : A.deep;
     g.gem([0, 0, 0.05], R * 0.64, 0.42, paint, [90, 0, 0]);
   }));
+  return s;
+}
+
+function chest(): BufferGeometry {
+  const s = new Sink();
+  const f = new Frame(s, [0, 0, 0]);
+  // 가슴 속의 어두운 종
+  const core = new Sink();
+  core.lathe({ seg: 30, paint: BR.dark, paints: { 0: BR.gold, 1: BR.gold, 2: BR.gold }, profile: [[0.7, -0.12], [0.98, -0.1], [0.98, 0.08], [0.86, 0.14], [0.9, 0.5], [1.06, 1.1], [1.3, 1.9], [1.34, 2.3], [1.1, 2.7], [0.6, 2.95], [0.5, 3.1]] });
+
   // 벌집 앞을 가로지른 하프의 줄. 목가리개와 아래 받침에 매었고, 왼쪽 것은 끊어져 말렸다
   const bridge = (a: number, r: number): [number, number] => [Math.sin(a * DEG) * r, Math.cos(a * DEG) * r];
   for (let i = 0; i < 6; i++) {
@@ -362,7 +367,7 @@ function pack(): BufferGeometry {
 }
 
 export function afterParts(): PartSet {
-  const out: PartSet = { head: head(), chest: chest(), waist: revive(waist()), hips: revive(hips()), pack: pack(), skirtB: revive(skirtBack()) };
+  const out: PartSet = { head: head(), chest: chest(), core: revive(comb()), waist: revive(waist()), hips: revive(hips()), pack: pack(), skirtB: revive(skirtBack()) };
   const pairs = {
     arm: upperArm(), fore: afterForeArm(), hand: hand(), pauldron: afterPauldron(), thigh: thigh(), shin: afterShin(), foot: foot(), skirtF: skirtFront(), skirtS: skirtSide(), tail: tail(),
   };

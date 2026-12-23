@@ -12,11 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GAME = HERE.parent / 'src/audio/recorded'
-FOUND = sorted((Path.home() / '.claude/plugins/cache/sfx-skill').glob('**/sound-effects/scripts/sfxkit.py'))
-if not FOUND:
-    sys.exit('sfx-skill이 없다. README의 "소리 만들기"대로 먼저 설치한다.')
-TOOLS = FOUND[-1].parent
-sys.path.insert(0, str(TOOLS))
+from kit import TOOLS  # noqa: E402
 from sfxkit import *  # noqa: E402,F403
 
 DEV, EVAL = 'fsd50k-dev', 'fsd50k-eval'
