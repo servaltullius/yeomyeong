@@ -21,7 +21,11 @@ async function banned() {
   return { names: NAMES, texts: onlyTheirs(own, DAWN) };
 }
 
+// vite는 파일을 읽으며 NODE_ENV를 development로 바꿔 놓는다. 그대로 두면 뒤이은 빌드가 물려받아 개발용이 된다
+const { NODE_ENV } = process.env;
 const off = await banned();
+if (NODE_ENV === undefined) delete process.env.NODE_ENV;
+else process.env.NODE_ENV = NODE_ENV;
 
 /** 글에 섞인 것을 앞뒤와 함께 돌려준다. 없으면 null이다. */
 export const spill = (text) => off && leaked(text, off.names, off.texts);

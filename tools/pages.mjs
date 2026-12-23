@@ -1,7 +1,7 @@
 // 지금 커밋한 판을 빌드해 gh-pages 가지에 올린다. 원본 소리(originals)가 git에 없어서 GitHub가 아니라 이 PC에서 빌드한다.
 // 뒤에 적은 말은 커밋 설명 끝에 붙는다: npm run pages -- "덧붙일 말"
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +35,10 @@ const files = await readdir(DIST, { recursive: true });
 const loose = files.filter((f) => /\.(ogg|wav|mp3|flac)$/i.test(f));
 if (loose.length > 0) stop(`낱개 소리 파일이 배포본에 있습니다: ${loose.join(', ')}`);
 halt('배포본', await spilled(DIST, files));
+// 개발용으로 빌드된 판은 개발 서버에서 부품을 읽으려다 링크에서 열리지 않는다
+for (const file of files.filter((f) => f.endsWith('.js'))) {
+  if ((await readFile(join(DIST, file), 'utf8')).includes('/__stock')) stop(`${file}이 개발용으로 빌드되었습니다. NODE_ENV를 지우고 다시 해 주세요.`);
+}
 await writeFile(join(DIST, '.nojekyll'), '');
 
 const source = git(['rev-parse', '--short', 'HEAD']);
