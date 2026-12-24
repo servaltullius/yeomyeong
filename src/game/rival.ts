@@ -8,6 +8,7 @@ import { repaint } from '../geo/repaint';
 import { weld } from '../geo/carve';
 import type { Paint } from '../geo/solid';
 import { armorMaterial, type ArmorOptions } from '../gfx/armor';
+import { quarried } from '../gfx/quarry';
 import { Actor } from '../mech/actor';
 import { Armory } from '../mech/armory';
 import { AFTER_BODY, AFTER_RIG, afterParts, afterSword } from '../mech/after';
@@ -93,7 +94,7 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
   mute: {
     body: FOE_BODY,
     rig: FOE_RIG,
-    parts: foeParts,
+    parts: () => quarried('mute') ?? foeParts(),
     weapon: () => foeMaul().toGeometry(),
     armor: { kind: 'other', wear: 0.85 },
     struts: { list: FOE_STRUTS, paints: [MU.under, MU.iron, MU.rim] },
@@ -126,7 +127,7 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
   after: {
     body: AFTER_BODY,
     rig: AFTER_RIG,
-    parts: afterParts,
+    parts: () => quarried('after') ?? afterParts(),
     weapon: afterSword,
     armor: { kind: 'other', wear: 0.7 },
     struts: { list: HERO_STRUTS, paints: [AFTER.deep, AFTER.silver, AK.bone] },

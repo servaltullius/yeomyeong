@@ -91,8 +91,14 @@ export class Quilt extends Mesh<BufferGeometry, Material> {
   }
 }
 
+/** 꿰매기만 하고 아직 세우지 않은 덩어리. */
+export interface Sewn {
+  readonly geometry: BufferGeometry;
+  readonly patches: readonly Patch[];
+}
+
 /** 조각들의 점과 색인을 한 덩어리로 잇는다. */
-function sew(parts: readonly BufferGeometry[], material: Material): Quilt {
+function sew(parts: readonly BufferGeometry[]): Sewn {
   const geometry = new BufferGeometry();
   const points = parts.map((p) => p.getAttribute('position').count);
   const total = points.reduce((a, b) => a + b, 0);
@@ -117,11 +123,11 @@ function sew(parts: readonly BufferGeometry[], material: Material): Quilt {
     return patch;
   });
   geometry.setIndex(new BufferAttribute(index, 1));
-  return new Quilt(geometry, patches, material);
+  return { geometry, patches };
 }
 
 /** 조각들을 올리기 좋은 크기로 나눠 하나씩 꿰맨다. */
-export function* quilts(parts: readonly BufferGeometry[], material: Material): Generator<Quilt, void> {
+export function* sews(parts: readonly BufferGeometry[]): Generator<Sewn, void> {
   const loads: BufferGeometry[][] = [];
   let left = 0;
   for (const p of parts) {
@@ -133,5 +139,5 @@ export function* quilts(parts: readonly BufferGeometry[], material: Material): G
     loads[loads.length - 1]!.push(p);
     left -= size;
   }
-  for (const l of loads) yield sew(l, material);
+  for (const l of loads) yield sew(l);
 }

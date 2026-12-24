@@ -239,6 +239,8 @@ function ownLore() {
 export default defineConfig({
   base: './',
   plugins: [reels(), ownLore(), picks(), stock()],
+  // 일꾼의 코드는 따로 묶는다. 도시와 거신을 깎는 일꾼이 부품의 목록을 거쳐 이름표까지 읽는다
+  worker: { plugins: () => [ownLore()] },
   // 글꼴은 작아도 코드에 박지 않고 파일로 둔다. 일꾼이 코드에 박힌 글꼴(data: 주소)을 부르면 엣지 159가 탭을 죽인다(STATUS_BREAKPOINT)
   build: { assetsInlineLimit: (file) => (/\.woff2$/i.test(file) ? false : undefined) },
   // 끝까지 싸우는 모의전은 PC가 바쁘면 기본값인 5초를 넘긴다

@@ -18,6 +18,7 @@ import { armorMaterial, MAX_CUTS } from '../gfx/armor';
 import { weld } from '../geo/carve';
 import { MAX_WAVES } from '../gfx/pipeline';
 import { Portraits } from '../gfx/portraits';
+import { quarried } from '../gfx/quarry';
 import type { View } from '../gfx/renderer';
 import { LORE } from '../lore';
 import { Actor } from '../mech/actor';
@@ -301,7 +302,7 @@ export class Show {
     private readonly clock: () => number,
   ) {
     const { scene, fxScene, pipeline } = view;
-    this.heroBody = new Body(HERO_BODY, heroParts(), this.heroArmor.material);
+    this.heroBody = new Body(HERO_BODY, quarried('hero') ?? heroParts(), this.heroArmor.material);
     const heroRig = new Rig(this.heroBody, HERO_RIG);
     const blade = heroBlade();
     const heroWeapon = new Mesh(weld(blade.body.append(blade.edge).toGeometry()), this.heroArmor.material);

@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rng } from '../core/math';
 import { Sink, upturn, type Paint, type Vec3 } from '../geo/solid';
 import { DEG, Frame, RU } from '../mech/brass';
-import { quilts } from './quilt';
+import { quarried } from './quarry';
+import { Quilt, sews, type Sewn } from './quilt';
 
 /** 오래 만져 닳은 높은 곳. 테두리와 못에만 쓴다. */
 const WORN: Paint = { color: 0xc49a55, metal: 0.95, rough: 0.3 };
@@ -1196,9 +1197,8 @@ function approach(): BufferGeometry {
 /** 머리가 묻힌 자리와 기울기. */
 const HEAD_SPOT = { at: [150, 26, 210], rot: [-14, 209, 28], size: 0.95 } as const satisfies { at: Vec3; rot: Vec3; size: number };
 
-/** 거신의 머리와 손(near), 톱니 원형 문(far). */
-export function buildColossi(material: Material): Object3D {
-  const group = new Object3D();
+/** 거신의 머리와 손(near), 톱니 원형 문(far)의 모양. */
+export function cutColossi(): Sewn[] {
   const near = fuse([
     stand(godHead(), HEAD_SPOT.at, HEAD_SPOT.rot, HEAD_SPOT.size),
     stand(grave(), [136, 0, 213], [0, 215.5, 0]),
@@ -1206,6 +1206,11 @@ export function buildColossi(material: Material): Object3D {
     stand(godHand(), [85, 0, 165], [0, 172, 0], 0.78),
   ]);
   const far = stand(greatGate(), [-40, 0, 330], [0, 180, 0]);
-  for (const whole of [near, far]) group.add(...quilts(carve(whole, 32), material));
+  return [near, far].flatMap((whole) => [...sews(carve(whole, 32))]);
+}
+
+export function buildColossi(material: Material): Object3D {
+  const group = new Object3D();
+  for (const { geometry, patches } of quarried('colossi') ?? cutColossi()) group.add(new Quilt(geometry, patches, material));
   return group;
 }

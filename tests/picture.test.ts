@@ -8,7 +8,7 @@ import { Sink, type Paint } from '../src/geo/solid';
 import { buildColossi } from '../src/gfx/colossi';
 import { buildPeaks } from '../src/gfx/peaks';
 import { Governor, LEVELS } from '../src/gfx/quality';
-import { quilts, sparse, type Quilt } from '../src/gfx/quilt';
+import { Quilt, sews, sparse } from '../src/gfx/quilt';
 import { Still } from '../src/gfx/still';
 import { Town } from '../src/gfx/town';
 import { TRACK_SPAN, Tracks } from '../src/gfx/tracks';
@@ -64,7 +64,8 @@ describe('조각 꿰매기', () => {
     for (let x = -120; x <= 120; x += 40) for (let z = -120; z <= 120; z += 40) s.box({ size: [4, 6, 5], at: [x + 3, 3, z + 3], bevel: 0.3, paint: BRASS });
     return s.toGeometry();
   };
-  const one = (): Quilt => [...quilts(carve(field(), 40), new MeshBasicMaterial())][0]!;
+  const quilts = (): Quilt[] => [...sews(carve(field(), 40))].map(({ geometry, patches }) => new Quilt(geometry, patches, new MeshBasicMaterial()));
+  const one = (): Quilt => quilts()[0]!;
   const view = (at: readonly [number, number, number], to: readonly [number, number, number]): PerspectiveCamera => {
     const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
     camera.position.set(...at);
@@ -74,7 +75,7 @@ describe('조각 꿰매기', () => {
   };
 
   it('꿰매도 삼각형은 하나도 바뀌지 않고, 모두 보이는 자리에서는 빠짐없이 한 번씩 고른다', () => {
-    const all = [...quilts(carve(field(), 40), new MeshBasicMaterial())];
+    const all = quilts();
     expect(triangles(...all.map((q) => q.geometry))).toEqual(triangles(field()));
     for (const quilt of all) {
       quilt.pick(view([0, 500, 1], [0, 0, 0]));

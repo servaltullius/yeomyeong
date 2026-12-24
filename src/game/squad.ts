@@ -1,11 +1,11 @@
 // 잡졸을 그린다. 몸은 규칙의 자리를 따라가고, 다리는 발을 땅에 붙인 채 몸이 멀어지면 옮긴다.
 import { Color, type InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
-import { weld } from '../geo/carve';
+import { quarried } from '../gfx/quarry';
 import { herd } from '../gfx/herd';
 import { clamp, follow, smooth, Spring } from '../core/math';
 import { Debris } from '../fx/debris';
 import { GUARD } from '../mech/paints';
-import { BASTION_LEG, buildLimb, LIMBS, WALKER_LEG, type LegSpec, type Limb } from '../mech/troopers';
+import { BASTION_LEG, cutLimbs, LIMBS, WALKER_LEG, type LegSpec, type Limb } from '../mech/troopers';
 import { ARRIVE, type Troop, type TroopKind } from './troops';
 
 /** 부위마다 한꺼번에 그릴 수 있는 수. 구역에 나오는 부대보다 넉넉하다. */
@@ -123,7 +123,7 @@ export class Squad {
   private readonly tint = new Color();
 
   constructor(scene: Object3D, private readonly material: Material) {
-    this.geometry = Object.fromEntries(LIMBS.map((l) => [l, weld(buildLimb[l]().toGeometry())])) as Record<Limb, BufferGeometry>;
+    this.geometry = quarried('limbs') ?? cutLimbs();
     this.meshes = Object.fromEntries(LIMBS.map((l) => {
       const mesh = herd(this.geometry[l], material, MOST[l]);
       mesh.castShadow = mesh.receiveShadow = true;

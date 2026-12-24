@@ -5,7 +5,8 @@ const CELL = 2;
 /** 판정의 윗면에서 이보다 덜 솟은 것은 난간이나 장식이라 적지 않는다. */
 const LEAST = 4;
 
-interface Chart {
+/** 건물 하나의 표. */
+export interface Chart {
   readonly nx: number;
   readonly nz: number;
   /** 칸마다 그려진 가장 높은 곳. */
@@ -43,6 +44,16 @@ export class RoofChart implements Roofs {
       }
     }
     this.charts.set(b, { nx, nz, high });
+  }
+
+  /** 적어 둔 표. 적지 않은 건물은 null이다. */
+  of(b: Block): Chart | null {
+    return this.charts.get(b) ?? null;
+  }
+
+  /** 다른 곳에서 읽은 표를 옮겨 적는다. */
+  put(b: Block, chart: Chart): void {
+    this.charts.set(b, chart);
   }
 
   at(b: Block, x: number, z: number, fat: number): number {

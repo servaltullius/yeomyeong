@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, ShaderMaterial, Sphere, UniformsLib, UniformsUtils, Vector3 } from 'three';
 import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
 import { PRESS_GLSL, PRESS_UNIFORMS } from './press';
-import { Quilt, type Patch } from './quilt';
+import { quarried } from './quarry';
+import { Quilt, type Patch, type Sewn } from './quilt';
 import { STONE_UNIFORMS } from './stone';
 import { READ_GLSL } from './stone.glsl';
 
@@ -42,8 +43,8 @@ const PARTS = 12;
 /** 산이 시작하는 거리. 임무 전장이 있는 남쪽은 멀리 물러난다. */
 const foot = (deg: number): number => 640 + 420 * Math.max(0, Math.cos(((deg - 180) * Math.PI) / 180)) ** 3;
 
-/** 구름바다 위로 솟은 봉우리들. 안개와 햇빛은 하늘과 같은 식을 쓴다. */
-export function buildPeaks(): Quilt {
+/** 구름바다 위로 솟은 봉우리들의 모양. */
+export function cutPeaks(): Sewn {
   const [around, deep] = [760, 110];
   const position = new Float32Array((around + 1) * (deep + 1) * 3);
   const tops = PEAKS.map(([deg, r, h, w]) => [Math.sin((deg * Math.PI) / 180) * r, Math.cos((deg * Math.PI) / 180) * r, h, w] as const);
@@ -78,6 +79,17 @@ export function buildPeaks(): Quilt {
   geometry.setAttribute('position', new BufferAttribute(position, 3));
   geometry.setIndex(parts.flat());
   geometry.computeVertexNormals();
+  const patches: Patch[] = [];
+  let start = 0;
+  for (const index of parts) {
+    patches.push({ start, count: index.length, ball: new Sphere().setFromPoints(index.map((i) => new Vector3().fromArray(position, i * 3))) });
+    start += index.length;
+  }
+  return { geometry, patches };
+}
+
+/** 안개와 햇빛은 하늘과 같은 식을 쓴다. */
+export function buildPeaks(): Quilt {
   const material = new ShaderMaterial({
     fog: true,
     uniforms: { ...UniformsUtils.clone(UniformsLib.fog), ...NOISE_UNIFORMS, ...STONE_UNIFORMS, ...PRESS_UNIFORMS },
@@ -130,12 +142,7 @@ void main(){
   gl_FragColor.rgb = pressed(gl_FragColor.rgb);
 }`,
   });
-  const patches: Patch[] = [];
-  let start = 0;
-  for (const index of parts) {
-    patches.push({ start, count: index.length, ball: new Sphere().setFromPoints(index.map((i) => new Vector3().fromArray(position, i * 3))) });
-    start += index.length;
-  }
+  const { geometry, patches } = quarried('peaks') ?? cutPeaks();
   const all = new Quilt(geometry, patches, material);
   all.renderOrder = 60;
   return all;

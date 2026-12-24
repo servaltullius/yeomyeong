@@ -1,7 +1,9 @@
 import { fetchTapes } from './audio/tapes';
 import { Game } from './game/game';
 import { Hud, SIGNS, WORDS } from './game/hud';
+import { dig, ready } from './gfx/quarry';
 import { View } from './gfx/renderer';
+import { SLOTS } from './parts/catalog';
 import { fresh, type Stock } from './parts/hangar';
 import { Store, Unreadable } from './parts/store';
 import { heat } from './ui/foundry';
@@ -27,15 +29,22 @@ const heatUp = (k: number): void => boot.style.setProperty('--done', k.toFixed(3
 async function run(stock: Stock): Promise<void> {
   // 가림막은 마우스만 막는다. 다 될 때까지 자판으로도 뒤에 있는 단추를 누르지 못하게 한다
   ui.inert = true;
+  // 모양은 일꾼들이 깎는다. 여기서는 다 된 것을 받아 세운다
+  await ready('peaks');
   const view = new View(document.querySelector<HTMLCanvasElement>('#view')!);
   heatUp(0.05);
   await breath();
+  // 다른 계열의 부품을 입고 나오면 서자마자 드러나므로 그 옷장까지 기다린다
+  const garbs = SLOTS.map((slot) => stock.worn[slot].line).filter((line) => line !== 'dawn').map((line) => `${line}Garb` as const);
+  await ready('hero', 'mute', 'after', 'muteWounds', 'afterWounds', 'arms', 'limbs', ...garbs);
   const game = new Game(view, hud, ui, stock, store);
   heatUp(0.2);
   await breath();
-  // 셰이더는 그래픽 장치가 만들고, 그동안 이쪽에서는 시설과 부품을 깎는다
+  // 셰이더는 그래픽 장치가 만들고, 그동안 이쪽에서는 시설을 세운다
   const lit = view.light((k) => heatUp(0.2 + k * 0.7));
+  await ready('colossi', 'stage');
   for (const _ of view.raise()) await breath();
+  await ready('muteGarb', 'afterGarb');
   game.show.wardrobe.prepare();
   await lit;
   heatUp(0.95);
@@ -91,18 +100,24 @@ saved.catch((error: unknown) => {
     hud.fail('부품을 읽지 못했습니다', `${why} 처음부터 시작해도 망가진 것은 지우지 않고 따로 남겨 둡니다.`, { label: '처음부터 시작', run: () => {
       hud.close();
       boot.classList.remove('off');
-      later(() => void start(fresh()));
+      assemble(Promise.resolve(fresh()));
     } });
   } else hud.fail('부품을 읽지 못했습니다', `모아 둔 부품은 그대로 있습니다. ${why}`);
 });
 
-const assemble = (): void => later(() => void saved.then(start, () => {}));
-if (window.matchMedia('(any-pointer: fine)').matches) assemble();
+let dug = false;
+/** 모양을 일꾼들에게 맡기고 조립을 시작한다. 망가진 부품을 알리고 다시 시작할 때는 이미 맡겼을 수 있다. */
+function assemble(stock: Promise<Stock>): void {
+  if (!dug) dig();
+  dug = true;
+  later(() => void stock.then(start, () => {}));
+}
+if (window.matchMedia('(any-pointer: fine)').matches) assemble(saved);
 else {
   boot.classList.add('off');
   hud.handheld(() => {
     hud.close();
     boot.classList.remove('off');
-    assemble();
+    assemble(saved);
   });
 }

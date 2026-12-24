@@ -5,7 +5,8 @@ import type { Mount } from '../game/events';
 import { repaint, type Swap } from '../geo/repaint';
 import { weld } from '../geo/carve';
 import type { Sink, Vec3 } from '../geo/solid';
-import type { Line } from '../parts/catalog';
+import { quarried } from '../gfx/quarry';
+import { LINES, type Line } from '../parts/catalog';
 import { AFTER_GUN_AXIS, AFTER_POD_HINGE, beam, chimes, lance } from './armsAfter';
 import { blossom, DAWN_CANNON_FURL, DAWN_GUN_AXIS, DAWN_POD_HINGE, organ, rotary } from './armsDawn';
 import { TUCK, type GunSet, type Shape } from './armsKit';
@@ -97,6 +98,17 @@ const OWN: Readonly<Record<'mute' | 'after', Readonly<Partial<Record<Mount, (rel
 };
 const MOUNTS = ['gun', 'pod', 'cannon'] as const satisfies readonly Mount[];
 
+/** 유물을 뺀 모든 무기의 모양. 이름은 carve가 찾는 것과 같다. 통째로 건네질 것이라 여기에는 남기지 않는다. */
+export function cutArms(): Record<string, readonly BufferGeometry[]> {
+  for (const mount of MOUNTS) {
+    for (const line of LINES) armShapes(mount, line, false);
+    for (const foe of [OWN.mute, OWN.after]) foe[mount]?.(false);
+  }
+  const all = Object.fromEntries(geometries);
+  geometries.clear();
+  return all;
+}
+
 /** 기체 하나가 실은 무기 셋. 규칙이 쏘았다고 알리면 움직인다. */
 export class Armory {
   readonly gun: Model;
@@ -136,6 +148,7 @@ export class Armory {
     this.gun = model('foreL');
     this.pod = model('chest');
     this.cannon = model('chest', true);
+    for (const [key, shape] of Object.entries(quarried('arms') ?? {})) geometries.set(key, shape);
     for (const mount of MOUNTS) this.restore(mount);
   }
 

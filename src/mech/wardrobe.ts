@@ -3,6 +3,7 @@ import { CARRIES } from '../game/arms';
 import { weld } from '../geo/carve';
 import { repaint } from '../geo/repaint';
 import type { Sink } from '../geo/solid';
+import { digging, quarried } from '../gfx/quarry';
 import { LINES, SLOTS, type Line, type Slot, type TearSlot } from '../parts/catalog';
 import type { Outfit, Part } from '../parts/part';
 import { afterCore, afterJets } from './afterDrive';
@@ -31,7 +32,9 @@ export interface Cast {
 /** 뼈의 차례대로 늘어놓는다. */
 export const pour = ({ one, pair }: Cast): BufferGeometry[] => [...(one ? [one] : []), ...(pair ? [pair, pair.mirrored()] : [])].map((s) => weld(s.toGeometry()));
 
-const SHAPES: Readonly<Record<Exclude<Line, 'dawn'>, Readonly<Record<Slot, () => Cast>>>> = {
+/** 여명 것이 아닌 계열. */
+type Foreign = Exclude<Line, 'dawn'>;
+const SHAPES: Readonly<Record<Foreign, Readonly<Record<Slot, () => Cast>>>> = {
   mute: {
     blade: () => ({ one: muteBlade() }),
     arms: () => ({ pair: muteForeArm() }),
@@ -57,6 +60,9 @@ const SHAPES: Readonly<Record<Exclude<Line, 'dawn'>, Readonly<Record<Slot, () =>
     core: () => ({ one: afterCore().core }),
   },
 };
+
+/** 한 계열의 모양 모두. */
+export const cutGarb = (line: Foreign): Record<Slot, BufferGeometry[]> => Object.fromEntries(SLOTS.map((slot) => [slot, pour(SHAPES[line][slot]())])) as Record<Slot, BufferGeometry[]>;
 
 /** 새 부품이 날아오는 쪽. 왼쪽 부품 기준이고, 오른쪽은 뒤집는다. */
 const FROM: Readonly<Record<Slot, readonly [number, number, number]>> = { blade: [0, 7, 0], arms: [4.5, 0, 1], shoulders: [4.5, 2.5, 0], legs: [2.5, 0, 4], back: [1.5, 2, -5], jets: [2, -3, -4.5], core: [0, 0, 6] };
@@ -111,10 +117,18 @@ export class Wardrobe {
     const key = `${slot}-${line}${relic ? '-proto' : ''}`;
     let shape = this.made.get(key);
     if (!shape) {
-      shape = relic ? this.shape({ slot, line, grade: 'stock' }).map((g) => repaint(g, PROTO)) : pour(SHAPES[line as Exclude<Line, 'dawn'>][slot]());
+      shape = relic ? this.shape({ slot, line, grade: 'stock' }).map((g) => repaint(g, PROTO)) : this.cut(slot, line as Foreign);
       this.made.set(key, shape);
     }
     return shape;
+  }
+
+  /** 일꾼이 이 계열을 다 깎아 두었으면 통째로 들이고, 아직 깎고 있으면 이 자리만 직접 깎는다. */
+  private cut(slot: Slot, line: Foreign): readonly BufferGeometry[] {
+    const garb = digging(`${line}Garb`) ? undefined : quarried(`${line}Garb`);
+    // 이미 만든 자리는 입고 있을 수 있으니 그대로 둔다
+    if (garb) for (const other of SLOTS) if (!this.made.has(`${other}-${line}`)) this.made.set(`${other}-${line}`, garb[other]);
+    return garb?.[slot] ?? pour(SHAPES[line][slot]());
   }
 
   /** 달기 전의 부품을 이루는 덩어리들. 함께 실려 오는 무기까지다. */

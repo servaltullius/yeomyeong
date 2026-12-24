@@ -1,4 +1,6 @@
 // 자동 기계 넷의 부위 목록과 다리의 틀. 모양은 troopersDrone, troopersWalker, troopersTurret, troopersBastion에 나누어 두었다.
+import type { BufferGeometry } from 'three';
+import { weld } from '../geo/carve';
 import type { Sink, Vec3 } from '../geo/solid';
 import { bastionFoot, bastionGuns, bastionHull, bastionShin, bastionThigh } from './troopersBastion';
 import { drone } from './troopersDrone';
@@ -30,3 +32,6 @@ export const BASTION_LEG: LegSpec = { hip: [4.1, 6.3, 3.5], foot: [8.3, 0, 7.1],
 export const buildLimb: Readonly<Record<Limb, () => Sink>> = {
   drone, walkerBody, walkerGuns, walkerThigh, walkerShin, walkerFoot, turretBase, turretHead, turretGun, bastionHull, bastionGuns, bastionThigh, bastionShin, bastionFoot,
 };
+
+/** 모든 부위의 모양. */
+export const cutLimbs = (): Record<Limb, BufferGeometry> => Object.fromEntries(LIMBS.map((l) => [l, weld(buildLimb[l]().toGeometry())])) as Record<Limb, BufferGeometry>;

@@ -8,8 +8,9 @@ import type { Block } from '../game/terrain';
 import { carve, weld } from '../geo/carve';
 import { Heap, Sink, type Paint, type Vec3 } from '../geo/solid';
 import { AK, DEG, Frame, RU } from '../mech/brass';
-import { quilts } from './quilt';
-import { RoofChart } from './roofs';
+import { digging, quarried } from './quarry';
+import { Quilt, sews, type Sewn } from './quilt';
+import { RoofChart, type Chart } from './roofs';
 
 type Random = () => number;
 type Uv = readonly [number, number];
@@ -1642,13 +1643,68 @@ interface Door {
   open: boolean;
 }
 
+/** 건물과 문의 번호. 1부터 센다. */
+const HOMES: ReadonlyMap<Block, number> = new Map([...PLOTS, ...DOORS].map((p, i) => [p, i + 1]));
+
+/** 도시의 모양. */
+interface TownCut {
+  readonly sewn: readonly Sewn[];
+  /** DOORS의 차례다. */
+  readonly doors: readonly { readonly leaves: readonly [BufferGeometry, BufferGeometry]; readonly shut: BufferGeometry; readonly pass: BufferGeometry }[];
+  /** 지붕의 표. PLOTS의 차례다. */
+  readonly roofs: readonly (Chart | null)[];
+}
+
+/** 도시를 깎는다. 건물 하나마다 쉬므로 부른 쪽이 화면에 틈을 줄 수 있다. */
+export function* cutTown(): Generator<void, TownCut> {
+  // 화면 밖의 것을 통째로 건너뛰게 구역과 좌우로 나눠 담는다
+  const chunks = new Map<string, Yard>();
+  const chunk = (x: number, z: number): Yard => {
+    const key = `${DOORS.filter((d) => z > d.z).length}/${Math.floor((z % 1000) / 80)}/${Math.sign(Math.round((x - AXIS) / 20))}`;
+    const found = chunks.get(key) ?? new Yard();
+    chunks.set(key, found);
+    return found;
+  };
+  const roofs = new RoofChart();
+  const count = new Map<Skin, number>();
+  for (const [i, p] of PLOTS.entries()) {
+    if (p.skin === 'gate') continue;
+    const nth = count.get(p.skin) ?? 0;
+    count.set(p.skin, nth + 1);
+    const yard = chunk(p.x, p.z);
+    const before = yard.size;
+    BUILD[p.skin](new Spot(yard, [p.x, 0, p.z], [0, p.yaw / DEG, 0]), p, nth, rng(i * 7919 + 23));
+    roofs.read(p, yard.corners(before));
+    yard.claim(HOMES.get(p)!, before);
+    yield;
+  }
+  const small = new Yard();
+  litter(small, rng(20261223));
+  const parts: BufferGeometry[] = [];
+  for (const yard of [...chunks.values(), small]) {
+    yield;
+    parts.push(...carve(yard.toGeometry(), CELL));
+  }
+  const sewn: Sewn[] = [];
+  for (const one of sews(parts)) {
+    yield;
+    sewn.push(one);
+  }
+  yield;
+  const doors = DOORS.map((p) => {
+    const cut = (yard: Yard): BufferGeometry => weld(yard.claim(HOMES.get(p)!).toGeometry());
+    return { leaves: [cut(leaf(p, -1)), cut(leaf(p, 1))] as const, shut: cut(lamps(p, EMBER)), pass: cut(lamps(p, RU.lamp)) };
+  });
+  return { sewn, doors, roofs: PLOTS.map((p) => roofs.of(p)) };
+}
+
 /** 임무 전장의 건물과 문. */
 export class Town {
   readonly group = new Object3D();
   /** 카메라가 지붕에 들거나 가렸는지 보는 표. */
   readonly roofs = new RoofChart();
   /** 건물과 문의 번호. 1부터 센다. */
-  readonly homes: ReadonlyMap<Block, number> = new Map([...PLOTS, ...DOORS].map((p, i) => [p, i + 1]));
+  readonly homes = HOMES;
   private doors: readonly Door[] = [];
   /** 처음에 열어 둘 문의 수. 문이 서기 전에 정해질 수도 있다. */
   private opened = 0;
@@ -1665,9 +1721,9 @@ export class Town {
     return !this.rising;
   }
 
-  /** 남은 건물을 이만큼의 시간(밀리초) 안에서만 짓는다. 이번에 마지막 하나까지 섰으면 true. */
+  /** 남은 건물을 이만큼의 시간(밀리초) 안에서만 짓는다. 일꾼이 깎고 있으면 기다리되, 끝까지 지으라고 하면(Infinity) 직접 깎는다. 이번에 마지막 하나까지 섰으면 true. */
   step(ms: number): boolean {
-    if (!this.rising) return false;
+    if (!this.rising || (ms !== Infinity && digging('town'))) return false;
     const until = performance.now() + ms;
     while (this.rising && performance.now() < until) if (this.rising.next().done) this.rising = null;
     return !this.rising;
@@ -1675,54 +1731,25 @@ export class Town {
 
   private *rise(): Generator<void, void> {
     const { material } = this;
-    // 화면 밖의 것을 통째로 건너뛰게 구역과 좌우로 나눠 담는다
-    const chunks = new Map<string, Yard>();
-    const chunk = (x: number, z: number): Yard => {
-      const key = `${DOORS.filter((d) => z > d.z).length}/${Math.floor((z % 1000) / 80)}/${Math.sign(Math.round((x - AXIS) / 20))}`;
-      const found = chunks.get(key) ?? new Yard();
-      chunks.set(key, found);
-      return found;
-    };
-    const count = new Map<Skin, number>();
-    for (const [i, p] of PLOTS.entries()) {
-      if (p.skin === 'gate') continue;
-      const nth = count.get(p.skin) ?? 0;
-      count.set(p.skin, nth + 1);
-      const yard = chunk(p.x, p.z);
-      const before = yard.size;
-      BUILD[p.skin](new Spot(yard, [p.x, 0, p.z], [0, p.yaw / DEG, 0]), p, nth, rng(i * 7919 + 23));
-      this.roofs.read(p, yard.corners(before));
-      yard.claim(this.homes.get(p)!, before);
-      yield;
-    }
-    const small = new Yard();
-    litter(small, rng(20261223));
-    const parts: BufferGeometry[] = [];
-    for (const yard of [...chunks.values(), small]) {
-      yield;
-      parts.push(...carve(yard.toGeometry(), CELL));
-    }
-    for (const quilt of quilts(parts, material)) {
-      yield;
-      this.group.add(quilt);
-    }
-    yield;
-    this.doors = DOORS.map((p): Door => {
-      const home = this.homes.get(p)!;
-      const leaves = [-1, 1].map((side) => {
-        const mesh = this.mesh(leaf(p, side).claim(home), material);
+    const { sewn, doors, roofs } = quarried('town') ?? (yield* cutTown());
+    PLOTS.forEach((p, i) => roofs[i] && this.roofs.put(p, roofs[i]));
+    for (const { geometry, patches } of sewn) this.group.add(new Quilt(geometry, patches, material));
+    this.doors = DOORS.map((p, i): Door => {
+      const cut = doors[i]!;
+      const leaves = cut.leaves.map((g) => {
+        const mesh = this.mesh(g, material);
         mesh.position.set(p.x, 0, p.z);
         return mesh;
       }) as [Mesh, Mesh];
-      const door = { leaves, half: p.w / 2, shut: this.mesh(lamps(p, EMBER).claim(home), material), pass: this.mesh(lamps(p, RU.lamp).claim(home), material), k: 0, open: false };
+      const door = { leaves, half: p.w / 2, shut: this.mesh(cut.shut, material), pass: this.mesh(cut.pass, material), k: 0, open: false };
       this.group.add(...leaves, door.shut, door.pass);
       return door;
     });
     this.reset(this.opened);
   }
 
-  private mesh(yard: Yard, material: Material): Mesh {
-    const mesh = new Mesh(weld(yard.toGeometry()), material);
+  private mesh(geometry: BufferGeometry, material: Material): Mesh {
+    const mesh = new Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   }

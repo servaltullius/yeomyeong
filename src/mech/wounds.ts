@@ -4,6 +4,7 @@ import { weld } from '../geo/carve';
 import { repaint } from '../geo/repaint';
 import type { FoeKind } from '../game/tune';
 import type { Sink } from '../geo/solid';
+import { quarried } from '../gfx/quarry';
 import type { TearSlot } from '../parts/catalog';
 import * as after from './afterWounds';
 import * as mute from './muteWounds';
@@ -14,7 +15,7 @@ import type { BoneName } from './skeleton';
 export type Wound = Readonly<Partial<Record<BoneName, BufferGeometry | null>>>;
 
 /** 왼팔은 팔꿈치부터 통째로, 오른팔은 무기를 쥐어야 하니 겉판만 뜯긴다. */
-export function wounds(kind: FoeKind): Readonly<Record<TearSlot, Wound>> {
+export function cutWounds(kind: FoeKind): Readonly<Record<TearSlot, Wound>> {
   const from = { mute, after }[kind];
   // 남은 조각도 그 몸의 것이라 몸과 같은 빛깔이어야 한다
   const cast = (s: Sink): BufferGeometry => weld(kind === 'after' ? repaint(s.toGeometry(), SHROUD) : s.toGeometry());
@@ -29,3 +30,6 @@ export function wounds(kind: FoeKind): Readonly<Record<TearSlot, Wound>> {
     core: { core: cast(from.bareCore().core) },
   };
 }
+
+/** 뜯긴 자리의 모양을 꺼낸다. 일꾼이 깎아 둔 것이 있으면 그것을 쓴다. */
+export const wounds = (kind: FoeKind): Readonly<Record<TearSlot, Wound>> => quarried(`${kind}Wounds`) ?? cutWounds(kind);

@@ -6,7 +6,8 @@ import { clamp, lerp, rng } from '../core/math';
 import { carve } from '../geo/carve';
 import { Heap, Sink, type BoxSpec, type Paint, type Vec3 } from '../geo/solid';
 import { DEG, Frame, RU } from '../mech/brass';
-import { quilts } from './quilt';
+import { quarried } from './quarry';
+import { Quilt, sews, type Sewn } from './quilt';
 
 type Random = () => number;
 type Uv = readonly [number, number];
@@ -964,8 +965,8 @@ function temple(f: Spot): void {
   dome(f, [0, y + 4, 6], 17.6, true);
 }
 
-export function buildStage(material: Material): Object3D {
-  const group = new Object3D();
+/** 광장의 둘레(near)와 먼 도시(far)의 모양. vents는 증기가 새는 자리다. */
+export function cutStage(): { sewn: Sewn[]; vents: Vec3[] } {
   const rnd = rng(20261223);
   const near = new Yard();
   const far = new Yard();
@@ -973,8 +974,13 @@ export function buildStage(material: Material): Object3D {
 
   plaza(near, rnd, vents);
   city(far, rnd);
+  return { sewn: ([[near, 32], [far, 80]] as const).flatMap(([yard, cell]) => [...sews(carve(yard.toGeometry(), cell))]), vents };
+}
 
-  for (const [yard, cell] of [[near, 32], [far, 80]] as const) group.add(...quilts(carve(yard.toGeometry(), cell), material));
+export function buildStage(material: Material): Object3D {
+  const group = new Object3D();
+  const { sewn, vents } = quarried('stage') ?? cutStage();
+  for (const { geometry, patches } of sewn) group.add(new Quilt(geometry, patches, material));
   // 증기가 새는 자리. 연출이 읽어 김을 피운다
   group.userData['vents'] = vents;
   return group;
