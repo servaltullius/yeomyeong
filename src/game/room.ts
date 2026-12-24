@@ -21,7 +21,7 @@ const button = (cls: string, html: string, onClick: () => void): HTMLButtonEleme
 /** 파형 그림의 칸 수. */
 const BARS = 150;
 
-/** 소리 고르는 방. 자리마다 황동 거신의 소리와 앞서 쓰던 것들을 견주어 하나를 고른다. */
+/** 소리 고르는 방. 자리마다 여러 안을 견주어 하나를 고른다. */
 export class Room {
   private readonly root = document.createElement('div');
   private readonly main = document.createElement('section');
@@ -317,7 +317,7 @@ export class Room {
       spar.setAttribute('aria-pressed', String(this.sparring));
     }
     const former = root.querySelector<HTMLElement>('.former');
-    if (former) former.textContent = !this.reverted ? '전에 고른 소리로' : aside() ? '되돌리기 전 소리로' : '황동 거신의 소리로';
+    if (former) former.textContent = !this.reverted ? '전에 고른 소리로' : aside() ? '되돌리기 전 소리로' : '처음 소리로';
     root.querySelector('.count')!.textContent = `${CUES.length}개 중 ${CUES.filter((c) => picks[c.id]).length}개 정함`;
   }
 

@@ -3,7 +3,7 @@ import { CUES, cueOf, type Cue, type CueId } from '../audio/catalog';
 import type { Take } from '../audio/cues';
 import { makeMaterials, type Materials } from '../audio/materials';
 import { render } from '../audio/synth';
-import { loadTapes } from '../audio/tapes';
+import { has, Shelf } from '../audio/tapes';
 
 const RATE = 48000;
 /** 크게 들리는 순간을 재는 창(초). 귀가 짧은 소리를 모아 듣는 길이쯤이다. */
@@ -27,21 +27,21 @@ export interface Heard {
 /** 귀 대신 재는 도구. 개발 서버에서 `__dev.ear`로 쓴다. */
 export class Ear {
   private readonly materials: Materials = makeMaterials(RATE);
-  private readonly loading = loadTapes(new OfflineAudioContext(1, 1, RATE), this.materials.tapes);
+  private readonly shelf = new Shelf(new OfflineAudioContext(1, 1, RATE), this.materials.tapes);
 
   /** 읽지 못한 녹음이 있으면 없는 소리를 재게 되므로 멈춘다. */
-  private async loaded(): Promise<void> {
-    for (const [name, ok] of this.loading) if (!(await ok)) throw new Error(`녹음을 읽지 못해 잴 수 없다: ${name}`);
+  private async load(take: Take | BedTake): Promise<void> {
+    for (const name of ('tapes' in take && take.tapes) || []) if (!(await this.shelf.read(name))) throw new Error(`녹음을 읽지 못해 잴 수 없다: ${name}`);
   }
 
   /** 이 컴퓨터에 파일이 있는 안만. 완성된 소리는 git에 올리지 않아 없을 수 있다. */
   private takesOf(cue: Cue): (Take | BedTake)[] {
-    return cue.takes.filter((t) => (('tapes' in t && t.tapes) || []).every((name) => this.loading.has(name)));
+    return cue.takes.filter((t) => (('tapes' in t && t.tapes) || []).every(has));
   }
 
   /** 우연이 섞인 소리라 세 번 넘게 돌려 평균을 낸다. 녹음은 변형을 하나씩 돌아가며 모두 잰다. */
   async hear(cue: Cue, take: Take | BedTake, power?: number): Promise<Heard> {
-    await this.loaded();
+    await this.load(take);
     const { tapes } = this.materials;
     const names = ('tapes' in take && take.tapes) || [];
     const runs = Math.max(3, ...names.map((n) => tapes.get(n)!.length));
@@ -106,7 +106,7 @@ export class Ear {
 
   /** 소리마다 파형과 높낮이 그림을 나란히 그린다. 눈으로 서로 다른지 본다. */
   async sheet(ids: readonly CueId[]): Promise<void> {
-    await this.loaded();
+    for (const id of ids) for (const take of this.takesOf(cueOf(id))) await this.load(take);
     document.querySelector('#ear')?.remove();
     const c = document.createElement('canvas');
     c.id = 'ear';

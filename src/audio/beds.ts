@@ -57,7 +57,9 @@ function original(file: string, name: string, note: string, trim: number, from: 
   };
 }
 
-/** 황동 거신의 소리로 새로 만든 안. 만든 법은 sound/brass에 있다. */
+/** 지금 나는 소리. 겹친 표는 sound/titan에 있고, git에 올리지 않아 없는 컴퓨터에서는 황동 거신의 소리가 난다. */
+const titan = (of: BedId, note: string, trim: number, from: number, swell: number): BedTake => original(`${of}_titan`, '거신의 무게', note, trim, from, swell);
+/** 황동 거신의 소리로 만든 안. 만든 법은 sound/brass에 있다. */
 const brass = (of: BedId, note: string, trim: number, from: number, swell: number): BedTake => original(`${of}_brass`, '황동 거신', note, trim, from, swell);
 
 const ramp = (t: number, from: number, to: number): number => Math.min(Math.max((t - from) / (to - from), 0), 1);
@@ -66,6 +68,7 @@ const jet: Bed = {
   kind: 'bed', id: 'jet', name: '분사 이동', when: '등에서 불을 뿜는 동안. Shift로 달릴 때 가장 크다', loud: -28.5, lane: 'floor', seconds: 2.4,
   rehearse: (t) => ramp(t, 0, 0.35) * (1 - ramp(t, 1.7, 2.1)),
   takes: [
+    titan('jet', '큰 불길이 몸을 떠받친다', 0.17, 0.4, 1),
     brass('jet', '굵은 관을 지나는 증기가 몸을 떠받친다', 0.81, 0.4, 1),
     original('jet_flame', '타오르는 불길', '공장 보일러의 가스 불길을 가까이서 녹음했다. 고르게 뿜는다', 0.32, 0.5, 1),
     original('jet_liner', '여객기', '나는 비행기 안에서 녹음한 진짜 제트 소리. 가장 낮다', 1.45, 0.5, 1),
@@ -92,6 +95,7 @@ const charge: Bed = {
   kind: 'bed', id: 'charge', name: '힘 모으기', when: '오른쪽 버튼을 누르고 있는 동안', loud: -23.5, lane: 'world', seconds: 1.8,
   rehearse: (t) => (t < 1.35 ? ramp(t, 0, 0.7) : 0),
   takes: [
+    titan('charge', '굵은 기관이 치솟고 톱니가 버틴다', 0.34, 2.1, 0.5),
     brass('charge', '톱니가 물리고 판이 버틴다. 다 차면 터질 듯이 떤다', 1.44, 0.7, 0.5),
     original('charge_rev', '치솟는 엔진', '큰 트럭이 가속 페달을 밟는다. 누르고 있으면 점점 올라간다', 0.92, 2.1, 0.5),
     original('charge_spell', '모이는 번개', '전기가 지직거리며 부풀어 오른다. 다 모일 때쯤 가장 크다', 0.26, 0.45, 0.5),
@@ -174,13 +178,19 @@ const wind: Bed = {
 const hum: Bed = {
   kind: 'bed', id: 'hum', name: '거신의 공회전', when: '내 거신 안에서 태엽과 축이 도는 소리. 공방에서는 또렷하고 싸울 때는 멀다', loud: -27, lane: 'floor', seconds: 5,
   rehearse: () => 1,
-  takes: [brass('hum', '큰 축이 눈금을 하나씩 넘긴다. 한 치도 어긋나지 않는다', 1.09, 0, 1)],
+  takes: [
+    titan('hum', '깊은 곳에서 큰 기관이 돈다', 0.27, 0, 1),
+    brass('hum', '큰 축이 눈금을 하나씩 넘긴다. 한 치도 어긋나지 않는다', 1.09, 0, 1),
+  ],
 };
 
 const bore: Bed = {
   kind: 'bed', id: 'bore', name: '부품을 밀어 넣는 동안', when: 'F를 누르고 있는 동안', loud: -24, lane: 'clear', seconds: 1.4,
   rehearse: (t) => (t < 0.75 ? ramp(t, 0, 0.7) : 0),
-  takes: [brass('bore', '굵은 톱니가 한 이씩 물리며 몸에 파고든다', 0.96, 0.7, 0)],
+  takes: [
+    titan('bore', '굵은 톱니가 쇠를 파고든다', 0.35, 0.7, 0),
+    brass('bore', '굵은 톱니가 한 이씩 물리며 몸에 파고든다', 0.96, 0.7, 0),
+  ],
 };
 
 export const BEDS = { jet, charge, wind, hum, bore } as const satisfies Record<BedId, Bed>;

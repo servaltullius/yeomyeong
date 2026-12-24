@@ -1,9 +1,9 @@
 import { BEDS, type BedId, type BedTake, type Lever } from './beds';
-import { takeOf, type Cue, type CueId, type Picks } from './catalog';
+import { cueOf, CUES, takeOf, type Cue, type CueId, type Picks } from './catalog';
 import { SHOTS, type Shot, type ShotId, type Take } from './cues';
 import { Desk, Voice, type Spot } from './desk';
 import type { Materials } from './materials';
-import { loadTapes } from './tapes';
+import { fetchTapes, has, Shelf } from './tapes';
 import { rng } from '../core/math';
 
 interface Running {
@@ -12,35 +12,55 @@ interface Running {
   set: Lever;
 }
 
+/** 이 안에 잇달아 난 것은 한 번에 난 것으로 친다(초). */
+const TOGETHER = 0.09;
+/** 앞선 타격의 꼬리가 물러나는 몫. 늘 깔리던 소리가 비켜서는 폭에 곱한다. */
+const TAIL = 1.2;
+/** 타격의 꼬리가 가장 오래 남는 시간(초). */
+const LINGER = 2.5;
+
 const tapesOf = (take: Take | BedTake): readonly string[] => ('tapes' in take && take.tapes) || [];
+
+/** 이 자리에서 낼 안의 차례. 고른 안이 먼저이고, 이 컴퓨터에 파일이 없는 안은 뺀다. */
+function order(cue: Cue, picks: Picks): readonly (Take | BedTake)[] {
+  const want = takeOf(cue, picks);
+  return [want, ...cue.takes.filter((t) => t !== want)].filter((t) => tapesOf(t).length === 0 || tapesOf(t).some(has));
+}
+
+/** 고른 소리의 녹음을 미리 받아 둔다. 소리 장치를 켜기 전에 불러 두면 첫 소리부터 나온다. */
+export function prefetch(picks: Picks): void {
+  fetchTapes(CUES.flatMap((cue) => tapesOf(order(cue, picks)[0]!)));
+}
 
 /** 소리 하나를 악보에 얹는다. 게임과 파형 그리기, 크기 재기가 모두 이것을 쓴다. */
 export function perform(desk: Desk, cue: Cue, take: Take | BedTake, at: number, power?: number, spot?: Spot): Voice {
-  const voice = new Voice(desk, at, take.trim, cue.lane, spot);
   if (cue.kind === 'shot') {
-    (take as Take).play(voice, power ?? cue.power);
+    const force = power ?? cue.power;
+    const voice = new Voice(desk, at, take.trim, typeof cue.lane === 'function' ? cue.lane(force) : cue.lane, spot);
+    (take as Take).play(voice, force);
     return voice;
   }
+  const voice = new Voice(desk, at, take.trim, cue.lane, spot);
   const set = (take as BedTake).build(voice);
   for (let t = 0; t < cue.seconds; t += 0.05) set(cue.rehearse(t), at + t);
   set(0, at + cue.seconds);
   return voice;
 }
 
-/** 화면 밖에서 미리 돌려 본 소리. 왼쪽 귀의 파형이다. */
+/** 화면 밖에서 미리 돌려 본 소리. 왼쪽 귀의 파형이다. 천장에 눌리지 않은 제 크기를 재야 하므로 게임처럼 키우지 않는다. */
 export async function render(cue: Cue, take: Take | BedTake, materials: Materials, seconds: number, seed = 1, power?: number): Promise<AudioBuffer> {
   const rate = materials.room.sampleRate;
   const ctx = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate);
-  perform(new Desk(ctx, materials, rng(seed)), cue, take, 0, power);
+  perform(new Desk(ctx, materials, rng(seed), 1), cue, take, 0, power);
   return ctx.startRendering();
 }
 
 /** 싸움의 사건을 고른 소리로 바꾸어 낸다. */
 export class Synth {
   readonly desk: Desk;
-  /** 녹음을 다 읽으면 끝난다. 읽지 못한 소리가 있으면 false다. */
+  /** 고른 소리의 녹음을 다 읽으면 끝난다. 읽지 못한 소리가 있으면 false다. */
   readonly loaded: Promise<boolean>;
-  private readonly loading: ReadonlyMap<string, Promise<boolean>>;
+  private readonly shelf: Shelf;
   private readonly beds = new Map<BedId, Running>();
   private levels: Record<BedId, number> = { jet: 0, charge: 0, wind: 1, hum: 0, bore: 0 };
   /** 이어지는 소리가 끊긴 채 기다리는 때. 지나면 처음부터 다시 돈다. */
@@ -48,10 +68,12 @@ export class Synth {
   /** 지금 들어 보는 안. 고르기 전에도 싸움에 잠깐 얹어 본다. */
   private trial: Picks = {};
   private sample: Voice | null = null;
-  /** 녹음 읽기가 모두 끝났나. 그 전에는 못 내는 안도 곧 낼 수 있을지 모른다. */
-  private settled = false;
+  /** 녹음을 읽고 있는 자리. 읽는 중에는 못 내는 안도 곧 낼 수 있을지 모른다. */
+  private readonly pending = new Map<CueId, symbol>();
   /** 앞날에 걸어 둔 소리와 그것이 날 때. */
   private ahead: { readonly at: number; readonly voice: Voice }[] = [];
+  /** 꼬리가 남아 있을 수 있는 타격과 그것이 난 때. */
+  private tails: { readonly at: number; readonly voice: Voice }[] = [];
   /** 장치가 켜지기를 기다리는 소리. 하나씩만 걸어, 켜지는 순간 한꺼번에 터지지 않게 한다. */
   private readonly stalled = new Set<ShotId>();
 
@@ -60,15 +82,25 @@ export class Synth {
     private readonly picks: Picks,
   ) {
     this.desk = new Desk(ctx);
-    this.loading = loadTapes(ctx, this.desk.materials.tapes);
-    this.loaded = Promise.all(this.loading.values()).then((all) => all.every(Boolean));
+    this.shelf = new Shelf(ctx, this.desk.materials.tapes);
+    this.loaded = Promise.all(CUES.map((cue) => this.fill(cue))).then((all) => all.every(Boolean));
     this.swap();
-    // 이어지는 소리는 부를 때마다 고르지 않으므로, 고른 녹음을 읽는 대로 갈아 끼운다
-    for (const take of Object.values(BEDS).flatMap((bed) => bed.takes)) if (tapesOf(take).length) void this.ready(take).then(() => this.swap());
-    void this.loaded.then(() => {
-      this.settled = true;
-      this.swap();
-    });
+  }
+
+  /** 자리 하나에서 낼 안을 읽는다. 읽지 못하면 다음 안을 읽는다. 부른 녹음을 빠짐없이 읽었는지 알려 준다. */
+  private async fill(cue: Cue): Promise<boolean> {
+    const mine = Symbol();
+    this.pending.set(cue.id, mine);
+    let whole = true;
+    for (const take of order(cue, this.picks)) {
+      const all = await Promise.all(tapesOf(take).filter(has).map((name) => this.shelf.read(name)));
+      whole &&= all.every(Boolean);
+      if (this.playable(take)) break;
+    }
+    if (this.pending.get(cue.id) === mine) this.pending.delete(cue.id);
+    // 이어지는 소리는 부를 때마다 고르지 않으므로, 읽는 대로 갈아 끼운다
+    if (cue.kind === 'bed') this.swap();
+    return whole;
   }
 
   private get using(): Picks {
@@ -87,14 +119,20 @@ export class Synth {
     else this.stalled.add(id);
     const at = this.ctx.currentTime + after;
     const near = Math.max(spot?.near ?? 1, cue.carry ?? 0);
+    this.tails = this.tails.filter((t) => t.at > at - LINGER);
     // 멀리서 난 것까지 비켜 주면 바닥이 까닭 없이 꺼진다
     const [depth, seconds] = cue.stir?.(power) ?? [0, 0];
-    if (depth * near > 1) this.desk.yield(depth * near, at, seconds);
+    if (depth * near > 1) {
+      this.desk.yield(depth * near, at, seconds);
+      // 함께 터진 것은 한 덩어리로 두고, 먼저 난 것의 꼬리만 밟는다
+      for (const t of this.tails) if (t.at < at - TOGETHER) t.voice.cede(depth * near * TAIL, at);
+    }
     if (cue.hush) {
       const [far, tone, long] = cue.hush;
       this.desk.hush(far, tone, at, long);
     }
     const voice = perform(this.desk, cue, take, at, power, spot && { ...spot, near });
+    if (cue.brief?.(power)) this.tails.push({ at, voice });
     if (after > 0) this.ahead = [...this.ahead.filter((a) => a.at > this.ctx.currentTime), { at, voice }];
   }
 
@@ -122,21 +160,19 @@ export class Synth {
 
   /** 이 안의 녹음을 다 읽을 때까지 기다린 뒤, 낼 수 있는지 알려 준다. */
   async ready(take: Take | BedTake): Promise<boolean> {
-    await Promise.all(tapesOf(take).map((name) => this.loading.get(name)));
+    await Promise.all(tapesOf(take).map((name) => this.shelf.read(name)));
     return this.playable(take);
   }
 
   /** 이 컴퓨터에 파일이 아예 없는 안인가. 다시 읽어도 나지 않는다. */
   absent(take: Take | BedTake): boolean {
-    return tapesOf(take).some((name) => !this.loading.has(name));
+    return tapesOf(take).some((name) => !has(name));
   }
 
   /** 이 자리에서 게임이 실제로 내는 안. 고른 녹음을 읽지 못했으면 대신 나는 안이다. */
   async standing(cue: Cue): Promise<Take | BedTake | undefined> {
-    const want = takeOf(cue, this.picks);
-    if (await this.ready(want)) return want;
-    await this.loaded;
-    return cue.takes.find((t) => this.playable(t));
+    await this.fill(cue);
+    return order(cue, this.picks).find((t) => this.playable(t));
   }
 
   /** 이어지는 소리들의 세기(0~1)를 매 프레임 알린다. 적지 않은 것은 그대로 둔다. */
@@ -160,6 +196,7 @@ export class Synth {
   /** 소리 하나를 고르거나 되돌린 뒤에 부른다. 들어 보던 안이 고른 것을 가리지 않게 거둔다. */
   chosen(id: CueId): void {
     if (id in this.trial) this.trial = {};
+    void this.fill(cueOf(id));
     this.swap();
   }
 
@@ -169,7 +206,7 @@ export class Synth {
       const want = takeOf(bed, this.using);
       const old = this.beds.get(bed.id);
       // 고른 녹음을 아직 읽는 중이면 울리던 것을 그대로 둔다. 먼저 읽힌 다른 안을 거치면 소리가 겹친다
-      const spare = (!this.settled && old?.take) || bed.takes.find((t) => this.playable(t));
+      const spare = (this.pending.has(bed.id) && old?.take) || bed.takes.find((t) => this.playable(t));
       const take = this.playable(want) ? want : spare ?? want;
       if (old?.take === take) continue;
       old?.voice.fade(0.3);

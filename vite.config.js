@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { front } from './src/audio/front.ts';
 
 const FILE = fileURLToPath(new URL('./src/audio/choices.json', import.meta.url));
 const SAVE = fileURLToPath(new URL('./save/', import.meta.url));
@@ -156,7 +157,7 @@ function stock() {
 }
 
 /**
- * 소리 파일 목록(virtual:reels). 개발 서버는 파일마다 주소를 주고, 배포본은 모두 한 묶음으로 합친다.
+ * 소리 파일 목록(virtual:reels). 개발 서버는 파일마다 주소를 주고, 배포본은 두 묶음으로 합친다. 앞 묶음은 고르지 않았을 때 나는 소리, 뒤 묶음은 나머지 안이다.
  * originals의 이용 약관은 게임에 넣는 것만 허락하고 소리 파일로 내주는 것은 막는다. 받아 오는 횟수도 준다.
  */
 function reels() {
@@ -165,24 +166,32 @@ function reels() {
   let building = false;
 
   const pack = async () => {
-    const parts = [];
-    const slices = {};
-    let at = 0;
+    const files = [];
     for (const folder of ['recorded', 'originals']) {
       const names = await readdir(`${AUDIO}${folder}`).catch((error) => {
         // originals는 git에 없으므로 받은 그대로 빌드하면 없을 수 있다
         if (error.code === 'ENOENT') return [];
         throw error;
       });
-      for (const name of names.filter((n) => n.endsWith('.ogg')).sort()) {
+      for (const file of names.filter((n) => n.endsWith('.ogg')).sort()) {
         // 게임이 쓰지 않는 파일이 묶음에 섞여 나가지 않게 한다
-        if (!/^[a-z_]+_\d+\.ogg$/.test(name)) throw new Error(`src/audio/${folder}/${name}: 소리 파일 이름은 hit_fist_01.ogg처럼 지어야 합니다`);
-        const bytes = await readFile(`${AUDIO}${folder}/${name}`);
-        parts.push(bytes);
-        slices[`/src/audio/${folder}/${name}`] = [at, (at += bytes.length)];
+        const [, name] = /^([a-z_]+)_\d+\.ogg$/.exec(file) ?? [];
+        if (!name) throw new Error(`src/audio/${folder}/${file}: 소리 파일 이름은 hit_fist_01.ogg처럼 지어야 합니다`);
+        files.push({ path: `/src/audio/${folder}/${file}`, name, bytes: await readFile(`${AUDIO}${folder}/${file}`) });
       }
     }
-    return { bytes: Buffer.concat(parts), slices };
+    const names = new Set(files.map((f) => f.name));
+    return [true, false].map((first) => {
+      const parts = [];
+      const slices = {};
+      let at = 0;
+      for (const { path, name, bytes } of files) {
+        if (front(name, names) !== first) continue;
+        parts.push(bytes);
+        slices[path] = [at, (at += bytes.length)];
+      }
+      return { bytes: Buffer.concat(parts), slices };
+    });
   };
 
   return {
@@ -199,10 +208,12 @@ function reels() {
         return `const files = import.meta.glob(['/src/audio/recorded/*.ogg', '/src/audio/originals/*.ogg'], { query: '?url', import: 'default', eager: true });
 export default Object.fromEntries(Object.entries(files).map(([path, url]) => [path, { url }]));`;
       }
-      const { bytes, slices } = await pack();
-      const file = this.emitFile({ type: 'asset', name: 'sound.pack', source: bytes });
-      return `const url = import.meta.ROLLDOWN_FILE_URL_${file};
-export default Object.fromEntries(Object.entries(${JSON.stringify(slices)}).map(([path, [from, to]]) => [path, { url, from, to }]));`;
+      const packs = (await pack()).filter((p) => p.bytes.length > 0);
+      const lists = packs.map(({ bytes, slices }) => {
+        const file = this.emitFile({ type: 'asset', name: 'sound.pack', source: bytes });
+        return `[import.meta.ROLLDOWN_FILE_URL_${file}, ${JSON.stringify(slices)}]`;
+      });
+      return `export default Object.fromEntries([${lists.join(', ')}].flatMap(([url, slices]) => Object.entries(slices).map(([path, [from, to]]) => [path, { url, from, to }])));`;
     },
   };
 }

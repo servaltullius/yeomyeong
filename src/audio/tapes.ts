@@ -3,9 +3,9 @@ import reels from 'virtual:reels';
 /** 녹음으로 만든 소리들. 이름마다 조금씩 다른 변형이 여러 개다. */
 export type Tapes = Map<string, readonly AudioBuffer[]>;
 
-/** recorded는 겹쳐 만든 것, originals는 전문가가 완성한 것을 잘라 내기만 한 것이다. originals는 이용 약관 때문에 git에 올리지 않아 없을 수 있다. */
+/** recorded는 CC0 녹음으로만 만든 것이고, originals는 이용 약관 때문에 git에 올리지 않는 것이라 없을 수 있다. */
 const FILES = Object.keys(reels);
-/** 답이 없는 서버를 끝없이 기다리지 않는다. 배포본의 묶음(9MB쯤)을 1Mbps 회선으로도 받을 만큼은 준다. */
+/** 답이 없는 서버를 끝없이 기다리지 않는다. 배포본의 큰 묶음(9MB쯤)을 1Mbps 회선으로도 받을 만큼은 준다. */
 const PATIENCE = 120000;
 
 /** 파일 이름 끝의 번호가 변형이다: hit_fist_01.ogg */
@@ -33,27 +33,47 @@ function download(url: string): Promise<ArrayBuffer | null> {
   return file;
 }
 
+/** 이 컴퓨터에 파일이 있는 녹음인가. */
+export const has = (name: string): boolean => REELS.has(name);
+
 /** 녹음 파일을 미리 내려받는다. 처음 누르기 전에 불러 두면 첫 소리부터 나온다. */
-export function fetchTapes(): void {
-  for (const { url } of Object.values(reels)) void download(url);
+export function fetchTapes(names: readonly string[]): void {
+  for (const url of new Set(names.flatMap((name) => REELS.get(name) ?? []).map((path) => reels[path]!.url))) void download(url);
 }
 
-/** 녹음을 풀어 into에 채운다. 준비된 소리부터 쓸 수 있다. 이름마다, 변형을 하나라도 읽었는지 알려 준다. */
-export function loadTapes(ctx: BaseAudioContext, into: Tapes): Map<string, Promise<boolean>> {
-  const read = async (path: string): Promise<AudioBuffer | null> => {
+/** 녹음을 이름으로 꺼내는 자리. 부른 것만 받아 풀고, 다 푼 것부터 into에 채운다. */
+export class Shelf {
+  private readonly jobs = new Map<string, Promise<boolean>>();
+
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    private readonly into: Tapes,
+  ) {}
+
+  /** 변형을 하나라도 읽었는지 알려 준다. 읽지 못한 것은 다음에 부르면 다시 읽는다. */
+  read(name: string): Promise<boolean> {
+    let job = this.jobs.get(name);
+    if (!job) {
+      job = Promise.all((REELS.get(name) ?? []).map((path) => this.open(path))).then((all) => {
+        const takes = all.filter((b) => b !== null);
+        if (takes.length > 0) this.into.set(name, takes);
+        else this.jobs.delete(name);
+        return takes.length > 0;
+      });
+      this.jobs.set(name, job);
+    }
+    return job;
+  }
+
+  private async open(path: string): Promise<AudioBuffer | null> {
     const { url, from, to } = reels[path]!;
     const bytes = await download(url);
     try {
       // 풀면서 원본을 가져가 버리므로 제 구간만 베껴 준다
-      return bytes && (await ctx.decodeAudioData(bytes.slice(from, to)));
+      return bytes && (await this.ctx.decodeAudioData(bytes.slice(from, to)));
     } catch (error) {
       console.warn(`녹음을 풀지 못했다: ${path}`, error);
       return null;
     }
-  };
-  return new Map([...REELS].map(([name, paths]) => [name, Promise.all(paths.map(read)).then((all) => {
-    const takes = all.filter((b) => b !== null);
-    if (takes.length > 0) into.set(name, takes);
-    return takes.length > 0;
-  })]));
+  }
 }

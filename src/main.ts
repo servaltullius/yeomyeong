@@ -1,4 +1,5 @@
-import { fetchTapes } from './audio/tapes';
+import { loadPicks } from './audio/picks';
+import { prefetch } from './audio/synth';
 import { Game } from './game/game';
 import { Hud, SIGNS, WORDS } from './game/hud';
 import { dig, ready } from './gfx/quarry';
@@ -14,8 +15,8 @@ const hud = new Hud(ui);
 const store = new Store();
 // 화면의 틀을 굽는 동안 이쪽에서는 거신과 도시를 짓는다. 굽지 못해도 글과 단추는 그대로 쓴다
 const casts = heat(WORDS, SIGNS).catch((error: unknown) => console.error('화면의 틀을 굽지 못했다', error));
-// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 녹음을 미리 받아 둔다. 9MB라 글꼴과 틀이 온 다음에 부른다
-void casts.then(fetchTapes);
+// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 고른 녹음을 미리 받아 둔다. 5MB라 글꼴과 틀이 온 다음에 부른다
+void casts.then(() => prefetch(loadPicks()));
 window.addEventListener('pagehide', () => void store.flush());
 
 /** 안내 글이 먼저 그려진 다음에 무거운 일을 시작한다. */

@@ -65,7 +65,7 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 
 모은 부품은 `save/hangar.json`에 남고 git에는 올리지 않는다. 부품은 떨어지는 순간 저장되어, 싸우다 창을 닫아도 남는다. 읽지 못하는 것이 섞여 있으면 살릴 수 있는 것만 읽고, 다음에 저장할 때 원래 파일을 `save/hangar.broken-….json`으로 남긴다. 게임을 두 창에서 열면 늦게 저장하려는 창은 저장하지 않고 화면에 알린다. 링크로 하는 판에서는 그 브라우저에만 남고, 방문 기록과 함께 사이트 데이터를 지우면 사라진다.
 
-싸우다 Esc로 멈춘 화면의 '소리 고르기'에서 소리 60가지를 하나씩 정한다. 개발 서버에서는 첫 화면에도 단추가 있다. 자리마다 새 소리가 있고, 전에 나던 소리가 남아 있는 자리에는 그것도 함께 있다. 새로 나눈 자리 가운데 몇은 새 소리만 있다. 고르면 바로 게임에 들어간다. '전에 고른 소리로'를 누르면 소리를 새로 만들기 전에 골랐던 것으로 한꺼번에 돌아가고, 다시 누르면 되돌리기 전에 고르고 있던 것으로 돌아온다.
+싸우다 Esc로 멈춘 화면의 '소리 고르기'에서 소리 60가지를 하나씩 정한다. 개발 서버에서는 첫 화면에도 단추가 있다. 맨 위의 안이 고르지 않았을 때 나는 소리이고, 그 아래에 전에 나던 소리가 있다. 고르면 바로 게임에 들어간다. 링크로 하는 판은 고르지 않은 안(9MB)을 이 방에 들어올 때 받는다. '전에 고른 소리로'를 누르면 소리를 새로 만들기 전에 골랐던 것으로 한꺼번에 돌아가고, 다시 누르면 되돌리기 전에 고르고 있던 것으로 돌아온다.
 
 | 소리 고르기 | 키 |
 |---|---|
@@ -85,7 +85,7 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 - `src/geo`, `src/mech`: 코드로 깎는 거신. 굽은 장갑판(`shell.ts`), 황동 물감(`brass.ts`), 관절과 유압 통 같은 속 기계(`works.ts`), 자주 쓰는 판(`plates.ts`), 뼈대, 자세, 동작, 여명(`hero*.ts`), 묵언(`foe*.ts`, 동작은 `foeMotions.ts`), 잔광(`after*.ts`, 동작은 `afterMotions.ts`), 무기(`arms*.ts`), 잡졸(`troopers*.ts`), 관절을 따라 늘고 줄어드는 유압 피스톤(`struts.ts`). 모형을 짓는 문법은 [모형 짓기](docs/model.md)에 있다
 - `src/gfx`: 하늘(`sky.ts`), 둘러선 산(`peaks.ts`), 바닥 반사(`ground.ts`), 신의 광장(`stage.ts`)과 임무의 도시(`town.ts`), 카메라가 보는 지붕의 높이(`roofs.ts`), 그 너머에 앉고 선 거대한 상(`colossi.ts`), 이것들과 거신의 모양을 일꾼들에게 깎게 하고 받아 오는 창구(`quarry.ts`, 깎을 것은 `cuts.ts`에 적는다), 황동과 돌의 재질(`armor.ts`)과 그 위의 새김 도안(`decals.ts`), 후처리(`pipeline.ts`). 결을 미리 굽는 일과 기기에 맞춰 화질을 고르는 일은 [그림과 속도](docs/picture.md)에 있다
 - `src/fx`: 불꽃, 연기, 궤적, 방향별 분사(`flames.ts`), 떠다니는 재와 안개(`air.ts`), 떨어진 부품의 빛기둥(`beacon.ts`), 잔광이 지나간 자리의 잔상(`ghosts.ts`), 파편, 날아가는 총알과 구체와 파동(`tracers.ts`), 소리가 고리로 퍼지는 모습(`tones.ts`)
-- `src/audio`: 소리. 자리마다 첫 안은 황동 거신을 위해 새로 만든 소리(`recorded/*_brass*`)이고, 크게 치거나 시간이 부러질 때는 더 큰 벌(`_big`, `_max`)을 튼다. 비교할 안으로 전문가가 완성한 소리(`originals/`), 앞서 녹음을 겹쳐 만든 소리(`recorded/`의 나머지), 계산으로 만든 소리(`materials.ts`)가 남아 있다. 파일은 `tapes.ts`가 읽고, 모두 `desk.ts`에서 합친다. 한 번 나는 소리(`cues.ts`)와 이어지는 소리(`beds.ts`)마다 하나에서 다섯 가지 안이 있고, `synth.ts`가 고른 안을 낸다. 고른 것을 파일에 적는 일은 `vite.config.js`가 맡는다
+- `src/audio`: 소리. 자리마다 첫 안은 거신의 무게(`originals/*_titan*`)이고, 크게 치거나 시간이 부러질 때는 더 큰 벌(`_big`, `_max`)을 튼다. 먼저 튀는 돌과 바람은 황동 거신의 소리(`recorded/*_brass*`)를 쓴다. 견줄 안으로 황동 거신의 소리, 전문가가 완성한 소리(`originals/`의 나머지), 앞서 녹음을 겹쳐 만든 소리(`recorded/`의 나머지), 계산으로 만든 소리(`materials.ts`)가 남아 있다. 파일은 `tapes.ts`가 부른 것만 읽고, 모두 `desk.ts`에서 합친다. `desk.ts`는 큰 것이 울릴 때 걸음과 분사와 포성이 비켜서게 한다. 한 번 나는 소리(`cues.ts`)와 이어지는 소리(`beds.ts`)마다 안이 몇 가지씩 있고, `synth.ts`가 고른 안을 낸다. 배포본은 고르지 않았을 때 나는 소리(`front.ts`)를 먼저 받는다. 고른 것을 파일에 적는 일은 `vite.config.js`가 맡는다
 - `src/game/room.ts`: 소리 고르는 방
 - `src/ui`: 화면의 틀. 황동 물건의 모양(`fittings.ts`, `casts.ts`)을 두께와 빗면이 있는 주물로 굽고(`forge.ts`, 일꾼은 `foundry.worker.ts`), 그 위에서 움직이는 빛과 글을 긋는다(`scope.ts`). 시간이 갈라지는 연출은 `rift.ts`, 싸우지 않는 동안의 큰 고리는 `orrery.ts`에 있다. 글꼴은 `tools/face.py`(숫자와 영문, 제목)와 `tools/hangul.py`가 만든다
 - `src/game/hud.ts`: 싸우는 동안의 화면. 붙박이 계기(`dials.ts`), 조준 고리(`ring.ts`), 세계에 붙는 표시(`sight.ts`), 결과 화면에 적을 것(`ending.ts`)을 묶는다
@@ -104,13 +104,35 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 
 ## 소리 만들기
 
-`src/audio/originals`는 [Sonniss의 무료 묶음](https://sonniss.com/gameaudiogdc) GDC 2021-2023 2번 압축 파일(3.01GB)에서 잘라 낸 것이다. `sound/originals.py`가 어느 파일의 어디를 쓰는지 적어 두고 만든다. FFmpeg가 있어야 한다. 음색은 건드리지 않고, 터지기 직전에서 시작하도록 앞을 자르고 긴 것은 뒤를 줄인다. 누르고 있는 동안 이어지는 분사와 힘 모으기는 되풀이되는 자리의 끝을 시작과 겹쳐 이음매를 없앤다(`LOOPS`).
+`src/audio/originals`에는 이용 약관 때문에 git에 올리지 않는 소리가 있다. 이 폴더가 없으면 자리마다 황동 거신의 소리가 난다. 만들려면 FFmpeg와 NumPy가 있는 Python이 필요하다. 아래 '전문가가 완성한 소리'를 먼저 만든다. 거신의 무게가 그 가운데 하나를 쓴다.
+
+### 전문가가 완성한 소리
+
+[Sonniss의 무료 묶음](https://sonniss.com/gameaudiogdc) GDC 2021-2023 2번 압축 파일(3.01GB)에서 잘라 낸 것이다. `sound/originals.py`가 어느 파일의 어디를 쓰는지 적어 두고 만든다. 음색은 건드리지 않고, 터지기 직전에서 시작하도록 앞을 자르고 긴 것은 뒤를 줄인다. 누르고 있는 동안 이어지는 분사와 힘 모으기는 되풀이되는 자리의 끝을 시작과 겹쳐 이음매를 없앤다(`LOOPS`).
 
 ```powershell
 python sound/originals.py "$HOME\Downloads\Sonniss.com-GDC2023-GameAudioBundle2of14.zip"
 ```
 
-[이용 약관](https://sonniss.com/gdc-bundle-license)은 게임에 넣는 것은 허락하지만, 소리 파일을 따로 공개하는 것과 AI를 가르치는 데 쓰는 것은 막는다. 그래서 `originals`는 git에 올리지 않는다. 이 폴더가 없으면 그 소리를 고를 수 없고, 골라 두었던 자리에서는 황동 거신의 소리가 난다.
+[이용 약관](https://sonniss.com/gdc-bundle-license)은 게임에 넣는 것은 허락하지만, 소리 파일을 따로 공개하는 것과 AI를 가르치는 데 쓰는 것은 막는다.
+
+### 거신의 무게
+
+지금 게임에서 나는 소리다. 몸통은 완성된 타격음이 맡고, 쇠와 돌의 결을 얇게 얹는다. `sound/titan/plan.py`에 자리마다 무엇을 어떻게 겹치는지 적혀 있고, `mix.py`가 겹친다. 재료는 세 가지다.
+
+- [일레븐랩스](https://elevenlabs.io/sound-effects-terms)의 `eleven_text_to_sound_v3`로 만든 효과음. 문장은 `sound/titan/prompts.json`에 있고, `plan.py`의 `raw('slam', 3)`은 `slam` 문장으로 네 개를 만든 것 가운데 세 번째다. 같은 문장으로 다시 만들어도 같은 소리가 나오지는 않는다. 약관이 낱개 소리 파일로 나누어 주는 것을 막으므로 `~/.sfx-skill/yeomyeong/raw`에 `slam_p1_s3.mp3`처럼 따로 둔다.
+- Sonniss의 무료 묶음에서 꺼낸 전문가 녹음 39개. `unpack.py`가 `~/.sfx-skill/yeomyeong/pro`에 넣는다.
+- 아래에 나오는 황동 거신의 소리와 앞서 만든 소리(CC0).
+
+```powershell
+python -I sound/titan/unpack.py "$HOME\Downloads\Sonniss.com-GDC2023-GameAudioBundle2of14.zip"
+```
+
+```powershell
+python sound/titan/make.py
+```
+
+`make.py hit slam`처럼 자리 이름을 적으면 그것만 다시 만든다. 큰 타격은 첫 0.1초가 가장 커야 하고(`PUNCH`), 분사처럼 늘 깔리는 소리는 80Hz 아래를 비워 타격에 내준다.
 
 ### 황동 거신의 소리
 
@@ -122,7 +144,7 @@ python sound/brass/make.py <작업 폴더>
 
 `make.py`는 네 갈래(`build_core.py` 여명의 몸과 칼, `build_foe.py` 상대와 부품, `build_rest.py` 사격과 이동, `build_sign.py` 신호와 메뉴와 도시)를 차례로 짜고 렌더해 WAV로 내놓은 뒤 `pack.py`로 게임에 넣는다. 설계와 난수 씨앗이 같으면 늘 같은 파일이 나온다. `make.py <작업 폴더> foe`처럼 갈래를 적으면 그것만 다시 만들고 게임에는 넣지 않는다.
 
-`pack.py`는 완성한 WAV를 재서 늦게 시작하거나 끝이 잘리거나 이음매가 튀는 것이 하나라도 있으면 멈추고, 없으면 OGG로 바꿔 넣고 목록을 다시 쓴다. `pack.py <작업 폴더> tear volley`처럼 이름의 앞부분을 적으면 그것만 바꿔 넣는다. 넣은 뒤에는 `__dev.ear.match()`로 크기를 맞춘다. 세게 치면 `_big`과 `_max` 녹음으로 갈아타는 소리는 `__dev.ear.steps()`로 갈아타기 바로 앞과 뒤의 크기를 재고, 3dB 넘게 뛰면 `cues.ts`의 `level`을 낮춘다.
+`pack.py`는 완성한 WAV를 재서 늦게 시작하거나 끝이 잘리거나 이음매가 튀는 것이 하나라도 있으면 멈추고, 없으면 OGG로 바꿔 넣고 목록을 다시 쓴다. `pack.py <작업 폴더> tear volley`처럼 이름의 앞부분을 적으면 그것만 바꿔 넣는다. 넣은 뒤에는 `__dev.ear.match()`로 크기를 맞춘다. 거신의 무게도 이렇게 맞춘다. 세게 치면 `_big`과 `_max` 녹음으로 갈아타는 소리는 `__dev.ear.steps()`로 갈아타기 바로 앞과 뒤의 크기를 재고, 3dB 넘게 뛰면 `cues.ts`의 `level`을 낮춘다.
 
 ### 앞서 만든 소리
 
@@ -132,11 +154,11 @@ python sound/brass/make.py <작업 폴더>
 python sound/build.py drop_ mount_
 ```
 
-두 도구 모두 처음 한 번은 Claude Code에 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)을 깔고 녹음을 받아야 한다(풀면 4.1GB, `~/.sfx-skill/library`). Python에 NumPy가 있어야 하고 FFmpeg도 필요하다. 게임을 하는 데에는 필요 없다.
+황동 거신의 소리와 이 소리를 만들려면 먼저 Claude Code에 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)을 깔고 녹음을 받아야 한다(풀면 4.1GB, `~/.sfx-skill/library`). Python에 NumPy가 있어야 하고 FFmpeg도 필요하다. 게임을 하는 데에는 필요 없다.
 
 ### 녹음의 출처
 
-두 가지 모두 녹음은 [FSD50K](https://zenodo.org/records/4060432)에서 CC0로 공개된 것만 썼다. `build.py`와 `made.json`의 번호는 Freesound의 소리 번호다. 만든 뒤에는 `__dev.ear.match()`로 `cues.ts`의 크기(`trim`)를 다시 맞춘다. `__dev.ear.report()`의 '울림'은 때린 뒤에 남는 소리가 몇 개의 음에 몰린 정도로, 클수록 종처럼 띵 하고 울린다.
+`src/audio/recorded`의 녹음은 모두 [FSD50K](https://zenodo.org/records/4060432)에서 CC0로 공개된 것이다. `build.py`와 `made.json`의 번호는 Freesound의 소리 번호다. 만든 뒤에는 `__dev.ear.match()`로 `cues.ts`의 크기(`trim`)를 다시 맞춘다. `__dev.ear.report()`의 '울림'은 때린 뒤에 남는 소리가 몇 개의 음에 몰린 정도로, 클수록 종처럼 띵 하고 울린다.
 
 ### 다른 사람의 코드
 
@@ -148,7 +170,7 @@ python sound/build.py drop_ mount_
 npm run pages
 ```
 
-커밋한 판에 빠진 소리가 없는지 보고, 빌드해 `gh-pages` 가지에 올린다. `private`에 혼자 쓰는 이름표가 있으면, 그 이름이나 글이 소스와 커밋과 배포본에 섞이지 않았는지, 제목 글꼴에 공개판 제목의 글자만 있는지 훑고 어긋나면 멈춘다(`tools/guard.mjs`). `originals`가 git에 없어서 GitHub Actions가 아니라 소리를 만들어 둔 PC에서 빌드한다. 배포본은 소리를 낱개 파일로 두지 않고 묶음 하나(`sound-….pack`)로 합친다(`vite.config.js`의 `reels()`). 글꼴은 작아도 코드에 박지 않고 파일로 둔다. 일꾼(worker)이 코드에 박힌 글꼴을 부르면 엣지 159가 탭을 죽이기 때문이고, 박혀 있으면 올리지 않는다. 이 저장소를 받은 그대로 빌드하면 `recorded`의 소리와 계산으로 만든 소리만 난다.
+커밋한 판에 빠진 소리가 없는지 보고, 빌드해 `gh-pages` 가지에 올린다. `private`에 혼자 쓰는 이름표가 있으면, 그 이름이나 글이 소스와 커밋과 배포본에 섞이지 않았는지, 제목 글꼴에 공개판 제목의 글자만 있는지 훑고 어긋나면 멈춘다(`tools/guard.mjs`). `originals`가 git에 없어서 GitHub Actions가 아니라 소리를 만들어 둔 PC에서 빌드한다. 배포본은 소리를 낱개 파일로 두지 않고 묶음 둘(`sound-….pack`)로 합친다(`vite.config.js`의 `reels()`). 하나는 고르지 않았을 때 나는 소리이고, 다른 하나는 나머지 안이다. 글꼴은 작아도 코드에 박지 않고 파일로 둔다. 일꾼(worker)이 코드에 박힌 글꼴을 부르면 엣지 159가 탭을 죽이기 때문이고, 박혀 있으면 올리지 않는다. 이 저장소를 받은 그대로 빌드하면 `recorded`의 소리와 계산으로 만든 소리만 난다.
 
 ## 시험
 
