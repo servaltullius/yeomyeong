@@ -1,192 +1,124 @@
-// 잔광 계열의 추진기 「긴 꼬리 깃」과 화로 「가둔 불」. 풀무와 나팔과 소리굽쇠로 짜였고, 가슴과 등에 물린 자리만 새 황동이다.
+// 잔광의 화로와 추진기. 벌집에 가둔 불과 등의 두 나팔, 부챗살로 펼친 꼬리.
+import { oval } from '../geo/shell';
 import { Sink, type Paint, type Vec3 } from '../geo/solid';
 import { BR, DEG, Frame } from './brass';
 import { CORE } from './hero';
-import { COPPER, dial, fork, post, ribbon, twin, wire } from './lineAfter';
+import { CHIME, COPPER, flange, horn, leaf, tine, wire } from './afterKit';
+import { sym } from './plates';
 import { AFTER as A, GHOST as G } from './paints';
+import { bolt, cheek } from './works';
 
-/** 불빛이 번진 벽. 불에서 멀수록 짙게 가라앉아, 등이 아니라 깊은 구멍으로 보인다. */
+/** 불빛이 번진 벽과, 옆 칸의 불이 비친 어슴푸레한 바닥. 불에서 멀수록 짙게 가라앉는다. */
 const HAZE: Paint = { ...G.heart, color: 0x8a5cff, glow: 1.5 };
-const DUSK: Paint = { ...G.heart, color: 0x5e3ab8, glow: 0.95 };
-const MURK: Paint = { ...G.heart, color: 0x35205e, glow: 0.35 };
-/** 불꽃의 뿌리에서 끝까지. 배만 희게 타고, 끝으로 갈수록 보랏빛이 짙다. */
-const FLAME = [[2.4, 0x7c58fa], [3.9, G.heart.color], [3.9, G.heart.color], [3.2, 0x9470ff], [2.6, 0x8a62ff], [2.0, 0x7c50fa]] as const;
+const DUSK: Paint = { ...G.heart, color: 0x4a2f8c, glow: 0.5 };
 
-/** 불이 타는 바닥의 높이. 가슴의 황동이 이 아래까지 솟아 있다. */
-const FLOOR = 0.12;
+/** 벌집의 칸. [가로, 세로(칸의 축 좌표), 벽이 솟은 높이, 바닥까지의 깊이]. 고르지 않게 솟아 짐승의 집처럼 보인다. */
+const CELLS = [
+  [0, 0, 0.3, 0.16], [1, 0, 0.42, 0.2], [0, -1, 0.45, 0.21],
+  [1, -1, 0.34, 0.3], [-1, 0, 0.24, 0.2], [-1, 1, 0.16, 0.14], [0, 1, 0.22, 0.2],
+  [2, 0, 0.26, 0.24], [2, -1, 0.22, 0.22], [2, -2, 0.17, 0.17], [1, -2, 0.17, 0.13], [0, -2, 0.4, 0.28], [-1, -1, 0.17, 0.15], [-2, 0, 0.17, 0.13], [-2, 1, 0.12, 0.1], [-2, 2, 0.2, 0.18], [-1, 2, 0.1, 0.1], [0, 2, 0.16, 0.12], [1, 1, 0.14, 0.12],
+] as const;
 
-/** 곧게 선 불꽃. 뿌리가 원점이고 +y로 탄다. */
-const flame = (f: Frame, at: Vec3, r: number, h: number): void => void f.lathe(at, [[0, 0], [r * 0.8, h * 0.1], [r, h * 0.24], [r * 0.86, h * 0.42], [r * 0.6, h * 0.6], [r * 0.32, h * 0.78], [0, h]], G.heart, {
-  seg: 6, paints: Object.fromEntries(FLAME.map(([glow, color], i) => [i, { ...G.heart, color, glow }])),
-});
-
-/** 불 하나를 가둔 여섯 모 관. 뿌리가 원점이고 입이 +z를 보며, 위아래가 평평하다. fire는 불꽃의 크기고, 0이면 꺼진 칸이다. */
-function cell(f: Frame, at: Vec3, r: number, long: number, fire: number): void {
-  const here = new Frame(f.s, f.at(at), f.rot());
-  const well = Math.max(long - r * 1.2, fire ? FLOOR : -0.14);
-  const [far, near] = fire > 0.8 ? [HAZE, DUSK] : fire ? [DUSK, MURK] : [BR.dark, BR.dark];
-  new Frame(f.s, f.at(at), f.rot([0, 0, 30])).lathe([0, 0, 0], [
-    [r * 0.94, -0.17], [r * 0.94, long - r * 0.42], [r * 1.02, long - r * 0.36], [r * 1.02, long - r * 0.06], [r * 0.96, long], [r * 0.84, long], [r * 0.8, long - r * 0.16], [r * 0.78, (long + well) / 2], [r * 0.76, well], [r * 0.46, well], [0, well],
-  ], A.indigo, { rot: [90, 0, 0], seg: 6, paints: { 1: COPPER, 2: COPPER, 3: A.pale, 4: A.pale, 5: BR.dark, 6: fire ? MURK : BR.dark, 7: near, 8: near, 9: far } });
-  if (!fire) return;
-  // 관 바닥의 화구에 선 불꽃과, 불이 넘치지 못하게 그 양옆에 세운 살
-  const z = Math.max(long - r * 0.56, well + r * 0.26);
-  here.lathe([0, -r * 0.7, z], [[r * 0.3, 0], [r * 0.3, r * 0.12], [r * 0.2, r * 0.2], [0, r * 0.22]], BR.iron, { seg: 6 });
-  flame(here, [0, -r * 0.5, z], r * 0.23, r * 1.12 * fire);
-  for (const x of [-0.36, 0.36]) here.box([r * 0.075, r * 1.46, r * 0.09], [r * x, 0, long - r * 0.12], A.silver, { bevel: 0 });
+/** 여섯 모 칸을 붙여 지은 화로. 겉이 +z를 보고, 한가운데 셋에만 불이 산다. r은 칸의 반지름이다. gutted면 가운데가 뽑혀 가장자리 칸만 이가 빠진 채 남는다. */
+export function comb(f: Frame, at: Vec3, r: number, gutted = false): void {
+  CELLS.forEach(([q, w, high, deep], i) => {
+    if (gutted && (i < 7 || i % 5 === 3)) return;
+    const g = f.sub([at[0] + r * 1.5 * q, at[1] + r * Math.sqrt(3) * (w + q / 2), at[2]], [90, 0, 0]).sub([0, 0, 0], [0, 30, 0]);
+    const lit = i < 3;
+    const low = high - deep;
+    const floor: Paint = lit ? G.heart : i < 7 ? DUSK : BR.dark;
+    g.lathe([0, 0, 0], [[r * 1.02, -0.12], [r * 1.02, high - 0.03], [r * 0.97, high], [r * 0.8, high], [r * 0.75, high - 0.04], [r * 0.7, low], ...(lit ? [[r * 0.5, low + 0.02] as const, [0, low + 0.12] as const] : [[0, low] as const])], COPPER, { seg: 6, paints: { 1: A.pale, 2: A.pale, 3: A.pale, 4: lit ? HAZE : BR.dark, 5: lit ? HAZE : floor, 6: floor } });
+  });
 }
 
-/** 벌집의 칸. [열, 반 칸으로 센 줄, 관의 길이, 불꽃의 크기]. 수염이 드리우는 위쪽은 짧고, 아래로 갈수록 길게 내민다. */
-const CELLS = [[0, 2, 0.02, 0], [-1, 1, 0.44, 0.92], [1, 1, 0.38, 0.6], [0, 0, 0.35, 1.12], [-1, -1, 0.62, 0.66], [1, -1, 0.76, 1.12], [0, -2, 0.94, 0.96]] as const;
-
-/** 가슴에 박은 화로: 길이가 저마다 다른 여섯 모 관 일곱에 작은 불을 하나씩 가두고, 굽은 소리굽쇠가 다발을 아래에서 안았다. */
+/** 여명의 가슴에 박는 화로. 벌집을 구리 활 한 쌍이 안고, 앞에 다섯 현이 걸렸다. */
 export function afterCore(): { core: Sink } {
   const s = new Sink();
-  const c = new Frame(s, CORE.at, CORE.lean);
-  // 가슴의 둥근 자리에 새로 물린 황동 고리와, 관의 뿌리를 모은 접시
-  c.lathe([0, 0, 0], [[1.4, -0.24], [1.46, -0.18], [1.46, -0.04], [1.4, 0.02], [1.32, 0.02], [1.32, 0.12], [1.26, 0.18], [1.12, 0.18], [1.08, -0.16], [0, -0.17]], A.deep, { rot: [90, 0, 0], seg: 36, paints: { 0: BR.gold, 1: BR.gold, 2: BR.gold, 7: BR.dark, 8: BR.dark } });
-  // 관이 선 바닥. 수염이 드리우는 위쪽은 터놓았다
-  const plate = Array.from({ length: 25 }, (_, i): [number, number] => {
-    const a = (34 + (i / 24) * 292) * DEG;
-    return [Math.sin(a) * 1.1, Math.cos(a) * 1.1];
-  });
-  c.extrude([...plate, [-0.62, 0.6], [0.62, 0.6]], 0.26, [0, 0, -0.03], BR.dark, { bevel: 0.02 });
-  const pitch = 0.4;
-  for (const [col, row, long, fire] of CELLS) cell(c, [col * pitch * 1.5, row * pitch * 0.866, 0], pitch, long, fire);
-  // 위가 트인 굽쇠. 녹청이 앉은 바닥판 위로 맨 주석이 솟아, 가슴의 황동과 섞이지 않는다
-  const arc = Array.from({ length: 25 }, (_, i): [number, number] => {
-    const a = (46 + (i / 24) * 268) * DEG;
-    return [Math.sin(a) * 1.25, Math.cos(a) * 1.25];
-  });
-  const slim = (w: number) => (t: number): number => w * (0.62 + 0.38 * Math.sin(Math.PI * t));
-  c.extrude(ribbon(arc, slim(0.42)), 0.18, [0, 0, 0.2], A.indigo, { bevel: 0.04 });
-  c.extrude(ribbon(arc, slim(0.28)), 0.42, [0, 0, 0.3], A.silver, { bevel: 0.08, edgePaint: A.pale });
-  c.extrude(ribbon(arc.slice(2, -2), slim(0.11)), 0.48, [0, 0, 0.3], A.indigo, { bevel: 0.03 });
-  // 굽쇠의 자루를 가슴에 박은 물림쇠
-  c.box([0.56, 0.3, 0.74], [0, -1.33, 0.18], BR.gold, { cut: dial(0.8), bevel: 0.05 });
+  const f = new Frame(s, CORE.at, CORE.lean);
+  flange(f, [0, 0, 0.02], [90, 0, 0], 1.38, { bore: 1.0, turn: 30 });
+  f.lathe([0, 0, 0], [[1.14, -0.16], [1.14, 0.1], [1.02, 0.14], [0, 0.14]], A.deep, { rot: [90, 0, 0], seg: 26, paints: { 2: BR.dark } });
+  comb(f, [0, 0, 0.2], 0.225);
+  const arm: readonly (readonly [number, number, number, number])[] = [[0.06, -1.5, 0.62, 0.11], [0.5, -1.34, 0.6, 0.15], [1.0, -0.78, 0.52, 0.18], [1.2, 0, 0.46, 0.17], [1.1, 0.52, 0.52, 0.14], [1.02, 0.9, 0.58, 0.11], [1.16, 1.26, 0.56, 0.04]];
+  sym(s, (k) => void tine(k.sub(CORE.at, CORE.lean), arm.map(([x, y, z, w]) => ({ at: [x, y, z] as Vec3, w, d: w * 1.1 })), COPPER, { face: [0.2, 0, 1], bend: 13 }));
+  tine(f, [{ at: [-1.06, 0.56, 0.6], w: 0.07, d: 0.09 }, { at: [0, 0.6, 0.98], w: 0.08, d: 0.1 }, { at: [1.06, 0.56, 0.6], w: 0.07, d: 0.09 }], A.silver, { face: [0, 1, 0], bend: 14 });
+  for (let i = -2; i <= 2; i++) wire(f, [i * 0.28, 0.58, 0.97 - 0.05 * i * i], [i * 0.13, -1.38, 0.76 - 0.03 * i * i], 0.03);
   return { core: s };
 }
 
-/** 깃 하나를 이루는 값. 뿌리의 x, 길이, 너비, 뿌리에서 벌어지는 각도, 겹친 순서, 맨살로 드러난 깃대의 길이. */
-interface Quill {
-  x: number;
-  long: number;
-  wide: number;
-  turn: number;
-  over: number;
-  bare: number;
-  vane: Paint;
-}
-
-/** 얇은 판을 비늘처럼 이어 붙인 깃. 위가 원점이고 -y로 늘어지며, 겉이 -z를 본다. 바깥(+x)은 좁고 곧게 바람을 가르고, 안쪽은 넓게 갈라져 바람을 흘린다. */
-function plume(f: Frame, { x, long, wide, turn, over, bare, vane }: Quill): void {
-  const g = new Frame(f.s, f.at([x, 0, over * -0.13]), f.rot([0, 0, turn]));
-  const spot = (y: number): Vec3 => [0.07 * (y / long) ** 2 * long, -y, 0.15 * (y / long) ** 2 * long];
-  const width = (y: number): number => {
-    const u = (y - bare) / (long - bare);
-    return wide * (0.42 + 0.58 * Math.sin(Math.PI * Math.min(u * 0.92 + 0.2, 1)) ** 0.8);
-  };
-  const n = Math.round((long - bare) / 1.05);
-  for (let i = n - 1; i >= 0; i--) {
-    const [y0, y1] = [bare + ((long - bare) * i) / n, bare + ((long - bare) * (i + 1)) / n];
-    const [a, b] = [spot(y0), spot(y1)];
-    const h = y1 - y0;
-    const k = new Frame(g.s, g.at(a), g.rot([Math.atan2(a[2] - b[2] + 0.07, h) / DEG, 0, Math.atan2(b[0] - a[0], h) / DEG]));
-    const last = i === n - 1;
-    const lead = (t: number): number => (last ? 0.03 + (width(y0) * 0.36 - 0.03) * (1 - t) ** 0.7 : width(y0 + h * t) * 0.36);
-    const trail = (t: number): number => -(last ? 0.03 + (width(y0) * 0.68 - 0.03) * (1 - t) ** 0.7 : width(y0 + h * t) * 0.68);
-    // 안쪽 가장자리에서 깃대 쪽으로 비스듬히 갈라진 틈
-    const barbs = [0.36, 0.7].flatMap((t): [number, number][] => [[trail(t), -h * t], [trail(t) * 0.5, -h * t + 0.15], [trail(t) * 0.94, -h * t - 0.06]]);
-    const end: [number, number][] = last ? [[-0.03, -h], [0.03, -h]] : [[trail(1), -h - 0.02], [trail(1) * 0.3, -h - 0.2], [lead(1), -h + 0.02]];
-    k.extrude([[lead(0), 0.04], [trail(0), 0.04], ...barbs, ...end, [lead(0.5), -h * 0.5]], 0.09, [0, 0, 0], vane, { bevel: 0.022, edgePaint: A.pale });
-    // 판의 머리를 깃대에 문 고리
-    k.box([0.19, 0.09, 0.18], [0, -0.1, -0.06], COPPER, { cut: dial(0.8), bevel: 0 });
-  }
-  g.tube(Array.from({ length: 6 }, (_, i) => { const [px, py, pz] = spot((long * 0.94 * i) / 5); return [px, py, pz - 0.07] as Vec3; }), 0.066, A.silver, { steps: 10, seg: 6 });
-}
-
-/** 허리 뒤로 드리운 깃 셋. 짧은 것이 긴 것을 덮으며 층지고, 증기가 지나는 높이에서는 깃대만 남는다. */
-function plumes(): Sink {
+/** 등의 바람통. 두 나팔로 갈라지고, 등줄기를 따라 긴 잎 하나가 덮는다. root는 꼬리가 달리는 자리다. */
+export function windchest(root: Vec3): Sink {
   const s = new Sink();
-  const f = new Frame(s, [0.7, -0.1, 0], [-8, 0, -8]);
-  // 등의 돌쩌귀에서 나온 흔들대와, 깃대 셋을 꿴 가로대
-  new Frame(s, [0.42, -0.05, 0], [0, 0, -9]).box([0.62, 0.2, 0.2], [0, 0, 0], COPPER, { cut: [[0, 1, 1, 0.78], [0, 1, -1, 0.78], [0, -1, 1, 0.78], [0, -1, -1, 0.78]], bevel: 0.03 });
-  new Frame(s, [0.7, -0.1, 0]).lathe([0, 0, 0], [[0, -0.5], [0.12, -0.5], [0.17, -0.42], [0.17, -0.3], [0.12, -0.26], [0.12, 0.26], [0.17, 0.3], [0.17, 0.42], [0.12, 0.5], [0, 0.5]], BR.iron, { rot: [0, 0, 90], seg: 12, paints: { 1: BR.gold, 2: BR.gold, 3: BR.gold, 5: BR.gold, 6: BR.gold, 7: BR.gold } });
-  const list: readonly Quill[] = [
-    { x: -0.14, long: 6.3, wide: 0.62, turn: -2, over: 0, bare: 1.3, vane: A.indigo },
-    { x: 0.06, long: 5.0, wide: 0.58, turn: 3, over: 1, bare: 1.15, vane: A.silver },
-    { x: 0.26, long: 3.7, wide: 0.52, turn: 8, over: 2, bare: 1.0, vane: A.indigo },
-  ];
-  for (const q of list) plume(f, q);
+  const f = new Frame(s, [0, 0, 0]);
+  f.shell({ closed: true, plain: true, paint: BR.iron, bend: 20, bevel: 0.05, stations: [{ y: -1.1, ring: oval(0.4, 0.26, 2.6) }, { y: -0.6, ring: oval(0.86, 0.4, 2.8) }, { y: 0.4, ring: oval(0.98, 0.46, 2.8) }, { y: 1.1, ring: oval(0.6, 0.36, 2.6) }] });
+  // 등줄기의 잎. 두 굽쇠 사이로 솟아 나팔 위에서 끝난다
+  leaf(f, [
+    { at: [0, -1.16, -0.86], w: 0.03, d: 0.03 }, { at: [0, -0.66, -1.02], w: 0.24, d: 0.22, k: 0.1 }, { at: [0, 0.16, -1.02], w: 0.44, d: 0.38, k: 0.16 },
+    { at: [0, 1.0, -0.78], w: 0.42, d: 0.36, k: 0.14 }, { at: [0, 1.66, -0.44], w: 0.18, d: 0.16, k: 0.05 }, { at: [0, 2.02, -0.26], w: 0.02, d: 0.03 },
+  ], { paint: A.silver, trim: COPPER, face: [0, 0.1, -1], wrap: 84, thick: 0.11, hem: 0.07 });
+  // 잎을 등줄기에 붙든 굄대 둘
+  for (const [y, z] of [[0.06, -1.3], [0.86, -1.06]] as const) f.toward([0, y * 0.9, -0.36], [0, y, z]).lathe([0, 0, 0], [[0.2, 0], [0.2, 0.12], [0.12, 0.2], [0.12, -0.36 - z]], BR.iron, { seg: 12, paints: { 1: COPPER } });
+  sym(s, (k) => {
+    horn(k, [0.72, -1.24, -0.98], [26, 0, 0], 0.62, 0.1);
+    // 바람통에서 나팔로 내려가는 목. 나팔의 열린 입구는 조임 고리가 막는다
+    k.tube([[0.5, 0.42, -0.42], [0.66, 0.1, -0.82], [0.7, -0.4, -0.7], [0.72, -0.7, -0.72]], 0.2, BR.iron, { steps: 9, seg: 10, rib: 0.03 });
+    k.sub([0.72, -1.24, -0.98], [26, 0, 0]).lathe([0, 0.56, 0], [[0.29, 0], [0.35, 0.03], [0.35, 0.13], [0.29, 0.17], [0, 0.17]], BR.iron, { seg: 18, paints: { 1: COPPER } });
+    // 굽쇠를 문 받침
+    k.sub([0.95, 0.75, -0.55], [-30, 0, -26]).lathe([0, -0.3, 0], [[0.3, 0], [0.48, 0.03], [0.5, 0.1], [0.44, 0.16], [0.4, 0.16], [0.4, 0.24], [0.44, 0.28], [0.3, 0.3]], BR.iron, { seg: 18, paints: { 1: COPPER, 4: BR.dark, 5: COPPER } });
+    k.shell({ closed: true, plain: true, paint: BR.iron, bend: 18, bevel: 0.03, stations: [{ at: [0.6, 0.34, -0.2], rot: [-30, 0, -26], ring: oval(0.34, 0.3) }, { at: [0.88, 0.62, -0.46], rot: [-30, 0, -26], ring: oval(0.36, 0.34) }] });
+    // 굽쇠의 받침 밑에서 옆으로 흘러내린 겉잎
+    leaf(k, [
+      { at: [1.72, -1.16, -0.62], w: 0.03, d: 0.03 }, { at: [1.52, -0.66, -0.76], w: 0.23, d: 0.17, k: 0.07 }, { at: [1.26, -0.14, -0.84], w: 0.32, d: 0.22, k: 0.09 }, { at: [1.02, 0.28, -0.86], w: 0.22, d: 0.15, k: 0.06 }, { at: [0.88, 0.56, -0.92], w: 0.03, d: 0.03 },
+    ], { paint: A.indigo, trim: COPPER, face: [0.5, 0.1, -0.86], wrap: 74, thick: 0.09, hem: 0.055 });
+    // 꼬리의 경첩이 물리는 귀
+    const [x, y, z] = root;
+    for (const dx of [-0.24, 0.24]) cheek(k, [x + dx, y, z], 0.15, 0.4, 0.1, CHIME, { rot: [-120, 0, 0], foot: 1.3, holes: false });
+  });
   return s;
 }
 
-/** 나팔. 입이 -y를 보고, 목이 +y로 길게 빠진다. 벌어진 벽에 이음매가 돌아가며 섰다. */
-function horn(f: Frame, at: Vec3, rot: Vec3): void {
-  const g = new Frame(f.s, f.at(at), f.rot(rot));
-  const wall = [[0.65, -0.1], [0.5, 0.04], [0.38, 0.22], [0.3, 0.46], [0.23, 0.76]] as const;
-  g.lathe([0, 0, 0], [[0, 0.42], [0.2, 0.42], [0.29, 0.16], [0.42, -0.08], [0.6, -0.22], [0.67, -0.2], ...wall, [0.15, 0.84]], COPPER, { seg: 20, paints: { 0: BR.amber, 1: BR.dark, 2: BR.dark, 3: BR.gold, 4: A.pale, 5: A.pale } });
-  for (let i = 0; i < 8; i++) {
-    const a = ((i + 0.5) / 8) * Math.PI * 2;
-    g.tube(wall.map(([r, y]) => [Math.sin(a) * r, y, Math.cos(a) * r] as Vec3), 0.028, A.silver, { steps: 5, seg: 4 });
-  }
-  g.lathe([0, 0.62, 0], [[0.24, -0.08], [0.33, -0.05], [0.33, 0.05], [0.24, 0.08]], BR.gold, { seg: 18 });
+/** 막의 뒷자락. 뿌리보다 한 층 짙다. */
+const SHADE: Paint = { ...A.indigo, color: 0x40574c };
+
+/** 부챗살 하나: 벌어진 각도와 길이. 바깥으로 갈수록 벌어지며 짧아진다. */
+const RIBS = [[-8, 4.3], [4, 5.4], [16, 4.8], [28, 3.9], [41, 2.9]] as const;
+
+/** 꼬리의 부채. 큰 경첩에서 다섯 살이 나뭇가지처럼 갈라지고, 그 사이에 얇은 막이 늘어졌다. */
+export function fan(at: Vec3 = [0, 0, 0]): Sink {
+  const s = new Sink();
+  const f = new Frame(s, at);
+  // 뒤로 갈수록 활처럼 휜다
+  const on = (a: number, d: number, lift = 0): Vec3 => {
+    const turn = (a + (a - 4) * 0.075 * d) * DEG;
+    return [Math.sin(turn) * d, -Math.cos(turn) * d, -0.034 * d * d - 0.05 + lift];
+  };
+  f.lathe([0, 0, -0.06], [[0, -0.16], [0.24, -0.16], [0.36, -0.1], [0.36, 0.1], [0.24, 0.16], [0, 0.16]], COPPER, { rot: [90, 0, 0], seg: 18, paints: { 1: A.silver, 3: A.silver } });
+  bolt(f.sub([0, 0, -0.22], [-90, 0, 0]), [0, 0, 0], 0.13, BR.iron);
+  RIBS.forEach(([a, long], i) => {
+    // 살은 뿌리가 굵고, 막 밖으로 나온 끝이 잎처럼 한 번 부풀었다 뾰족해진다
+    tine(f, ([[0.1, 0.085], [0.4, 0.06], [0.74, 0.045], [0.86, 0.095], [1, 0.012]] as const).map(([t, w]) => ({ at: on(a, long * t), w, d: t < 0.8 ? 0.09 * (1.1 - t) : 0.03 })), A.silver, { bend: 14 });
+    const next = RIBS[i + 1];
+    if (!next) return;
+    // 막은 두 살 사이에서 앞으로 처지고, 뒷자락은 살과 살 사이에서 오목하게 팬다. 넷째 칸만 찢겼다
+    const [b, far] = next;
+    const end = Math.min(long, far) * 0.84;
+    const sheet = (from: number, to: number, paint: Paint, lift: number, bay: number): void => void f.shell({
+      plain: true, thick: 0.035, paint, back: paint, bevel: 0.006, bend: 11, out: [0, 0, -1],
+      hem: { width: [0, 0, 0.05, 0], height: 0.014, paint: A.pale }, lo: i === 2 ? [[0, 0], [0.2, bay * 0.7], [0.36, bay * 0.6, 1], [0.46, bay * 2.6, 1], [0.6, bay * 0.8, 1], [0.8, bay * 0.7], [1, 0]] : [[0, 0], [0.22, bay * 0.72], [0.5, bay], [0.78, bay * 0.72], [1, 0]],
+      stations: [to, (from + to) / 2, from].map((d) => {
+        const wide = d * (b - a) * (1 + 0.075 * d) * DEG;
+        return { at: on((a + b) / 2, d, lift), rot: [0, 0, (a + b) / 2 + ((a + b) / 2 - 4) * 0.075 * d] as Vec3, ring: [-0.5, -0.26, 0, 0.26, 0.5].map((u) => [u * wide * 1.02, (0.25 - u * u) * wide * 0.7] as const) };
+      }),
+    });
+    sheet(end * 0.5, end, SHADE, 0.02, 0.2);
+    sheet(0.4, end * 0.62, A.indigo, -0.03, 0.14);
+  });
+  return s;
 }
 
-/** 부채처럼 접힌 풀무가 굴대통에 물려 있고, 그 북판에 선 소리굽쇠가 떨면 줄이 풀무의 두 끝판을 당긴다. 밀려난 숨은 끝판의 관을 돌아 나팔로 나간다. */
+/** 여명의 등에 다는 추진기와 꼬리. */
 export function afterJets(): { pack: Sink; tailL: Sink } {
-  const s = new Sink();
-  const f = new Frame(s, [0, 0, 0]);
-  // 등판에서 솟은 울림통. 바닥에서 두 번 물러난다
-  const lute = (k: number): [number, number][] => {
-    const half = [[0.9, -0.95], [1.42, -0.7], [1.5, -0.4], [1.3, -0.1], [1.0, 0.16], [0.98, 0.42], [1.14, 0.74], [1.04, 1.12], [0.6, 1.32]].map(([x, y]): [number, number] => [x! * k, 0.18 + (y! - 0.18) * k]);
-    return [...half, ...[...half].reverse().map(([x, y]): [number, number] => [-x, y])];
-  };
-  f.extrude(lute(1), 0.5, [0, 0, -0.2], A.deep, { bevel: 0.06 });
-  f.extrude(lute(0.92), 0.16, [0, 0, -0.48], COPPER, { bevel: 0.04 });
-  f.extrude(lute(0.84), 0.2, [0, 0, -0.54], A.indigo, { bevel: 0.05 });
-
-  // 풀무. 주름마다 주석 살을 물렸고, 가운데의 굴대통으로 모인다. 가운데 주름이 가장 길다
-  const root: Vec3 = [0, -0.3, -1.54];
-  const [near, deep, n, step] = [0.34, 0.72, 11, 11.4];
-  const reach = (deg: number): number => 1.36 + 0.34 * Math.cos(deg * 1.45 * DEG);
-  for (let i = 0; i < n; i++) {
-    const turn = (i - (n - 1) / 2) * step;
-    const p = new Frame(s, root, [0, 0, 90 - turn]);
-    const long = reach(turn) - near;
-    const mid = near + long / 2;
-    for (const k of [1, -1]) p.box([long, 0.15, deep], [mid, k * 0.075, 0], i % 2 ? A.indigo : A.deep, { rot: [k > 0 ? 0 : 180, 0, 0], top: [0.78, 0.6], cut: post(0.86), bevel: 0, omit: [0, -1, 0] });
-    p.box([long + 0.08, 0.04, deep + 0.08], [mid, 0, 0], A.silver, { cut: post(0.86), bevel: 0 });
-  }
-  twin(s, (k) => {
-    const turn = (n / 2) * step + 2;
-    const p = new Frame(k.s, root, [0, 0, 90 - turn]);
-    const mid = (near + reach(turn)) / 2;
-    p.box([1.28, 0.16, deep + 0.22], [mid, 0, 0], COPPER, { cut: post(0.84), bevel: 0.04 });
-    p.box([0.86, 0.1, deep - 0.16], [mid, -0.1, 0], BR.gold, { cut: post(0.84), bevel: 0.03 });
-    // 끝판에서 나와 나팔의 목으로 말려 들어가는 관
-    k.tube([[0.84, 0.0, -1.54], [1.02, -0.28, -1.5], [1.12, -0.48, -1.18], [1.02, -0.36, -0.82], [0.82, -0.28, -0.68], [0.72, -0.46, -0.6], [0.72, -0.58, -0.66]], 0.15, BR.iron, { steps: 15, seg: 8 });
-    horn(k, [0.72, -1.24, -0.98], [26, 0, 0]);
-    // 꼬리의 흔들대가 도는 자리
-    k.box([0.26, 0.46, 0.5], [1.02, -0.5, -0.56], A.deep, { cut: [[0, 1, -1, 0.76], [0, -1, -1, 0.76]], bevel: 0.05 });
-    k.lathe([1.12, -0.5, -0.6], [[0.2, 0], [0.2, 0.09], [0.12, 0.12]], BR.gold, { rot: [0, 0, -90], seg: 12 });
-    // 굽쇠와 끝판 사이에 맨 줄
-    for (const [y, r] of [[2.0, 1.34], [1.62, 1.06], [1.24, 0.78]] as const) {
-      const end: Vec3 = [Math.sin(turn * DEG) * r, root[1] + Math.cos(turn * DEG) * r, root[2] - 0.48];
-      wire(k, [0.24, y, -2.27], end, 0.028);
-      k.lathe(end, [[0.07, -0.04], [0.07, 0.06], [0.035, 0.09], [0.035, 0.16], [0, 0.17]], BR.gold, { rot: [-90, 0, 0], seg: 6 });
-    }
-  });
-  // 굴대통. 주름의 뿌리를 두 테 사이에 물었고, 뒤로는 울림통에 박혔다
-  f.lathe(root, [
-    [0.36, -1.0], [0.36, -0.84], [0.54, -0.74], [0.6, -0.68], [0.6, -0.54], [0.5, -0.46], [0.42, -0.4], [0.42, 0.4], [0.5, 0.42], [0.6, 0.46], [0.6, 0.56], [0.54, 0.6], [0.46, 0.58], [0.4, 0.62], [0, 0.62],
-  ], A.deep, { rot: [-90, 0, 0], seg: 20, paints: { 0: BR.iron, 1: COPPER, 2: COPPER, 3: BR.gold, 8: COPPER, 9: BR.gold, 10: BR.gold, 11: BR.gold, 13: A.indigo } });
-  // 박자를 잡는 굽쇠. 자루를 굴대통의 북판에 세워, 떨림이 풀무로 건너간다
-  fork(f, [0, 0.04, -2.27], [0, 0, 0], { gap: 0.32, wide: 0.125, thick: 0.2, long: [2.1, 2.1], taper: 0.76 }, A.silver, A.pale);
-  f.lathe([0, 0, -2.27], [[0, -0.82], [0.1, -0.78], [0.13, -0.7], [0.1, -0.62], [0.075, -0.56], [0.085, 0.0], [0.13, 0.1]], A.silver, { seg: 10 });
-  f.box([0.36, 0.2, 0.34], [0, -0.3, -2.24], BR.gold, { cut: dial(0.8), bevel: 0.04 });
-  // 두 갈래 사이의 화구에서 풀무가 부는 불이 길게 선다
-  f.lathe([0, 0.14, -2.27], [[0.12, 0], [0.12, 0.12], [0.075, 0.18], [0.075, 0.26], [0.11, 0.34], [0, 0.36]], COPPER, { seg: 8 });
-  flame(f, [0, 0.46, -2.27], 0.096, 1.16);
-  return { pack: s, tailL: plumes() };
+  const pack = windchest([1.14, -0.56, -0.66]);
+  flange(new Frame(pack, [0, 0, 0]), [0, 0.1, -0.12], [90, 0, 0], 1.12, { bore: 0.66, turn: 30 });
+  // 여명의 꼬리 뼈는 나팔 바로 위에 있다. 선 자세에서 경첩이 귀에 물리는 자리까지 부채를 바깥으로 옮긴다
+  return { pack, tailL: fan([0.24, -0.18, -0.03]) };
 }

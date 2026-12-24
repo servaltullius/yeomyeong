@@ -1,6 +1,7 @@
 import { fetchTapes } from './audio/tapes';
 import { Game } from './game/game';
 import { Hud, SIGNS, WORDS } from './game/hud';
+import { View } from './gfx/renderer';
 import { fresh, type Stock } from './parts/hangar';
 import { Store, Unreadable } from './parts/store';
 import { heat } from './ui/foundry';
@@ -9,22 +10,39 @@ const boot = document.querySelector<HTMLElement>('#boot')!;
 const ui = document.querySelector<HTMLElement>('#ui')!;
 const hud = new Hud(ui);
 const store = new Store();
-// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 녹음을 미리 받아 둔다
-fetchTapes();
 // 화면의 틀을 굽는 동안 이쪽에서는 거신과 도시를 짓는다. 굽지 못해도 글과 단추는 그대로 쓴다
 const casts = heat(WORDS, SIGNS).catch((error: unknown) => console.error('화면의 틀을 굽지 못했다', error));
+// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 녹음을 미리 받아 둔다. 9MB라 글꼴과 틀이 온 다음에 부른다
+void casts.then(fetchTapes);
 window.addEventListener('pagehide', () => void store.flush());
 
 /** 안내 글이 먼저 그려진 다음에 무거운 일을 시작한다. */
 const later = (go: () => void): void => void requestAnimationFrame(() => requestAnimationFrame(go));
 
-function run(stock: Stock): void {
+/** 밀린 그림을 그릴 틈을 준다. */
+const breath = (): Promise<void> => new Promise((go) => setTimeout(go));
+/** 불을 넣는 줄의 길이(0~1). */
+const heatUp = (k: number): void => boot.style.setProperty('--done', k.toFixed(3));
+
+async function run(stock: Stock): Promise<void> {
   // 가림막은 마우스만 막는다. 다 될 때까지 자판으로도 뒤에 있는 단추를 누르지 못하게 한다
   ui.inert = true;
-  const game = new Game(document.querySelector<HTMLCanvasElement>('#view')!, hud, ui, stock, store);
+  const view = new View(document.querySelector<HTMLCanvasElement>('#view')!);
+  heatUp(0.05);
+  await breath();
+  const game = new Game(view, hud, ui, stock, store);
+  heatUp(0.2);
+  await breath();
+  // 셰이더는 그래픽 장치가 만들고, 그동안 이쪽에서는 시설과 부품을 깎는다
+  const lit = view.light((k) => heatUp(0.2 + k * 0.7));
+  for (const _ of view.raise()) await breath();
+  game.show.wardrobe.prepare();
+  await lit;
+  heatUp(0.95);
+  await breath();
   // 한 걸음 나아가 카메라와 몸이 자리를 잡은 다음, 싸울 때 쓸 것을 미리 그린다
   game.tick(1 / 60);
-  game.show.warm(() => game.view.render(0, 0));
+  game.show.warm(() => view.render(0, 0));
   // 틀이 다 구워진 다음에 연다. 그래야 첫 화면이 온전한 채로 갈라졌다가 맞물린다
   void casts.then(() => {
     ui.inert = false;
@@ -38,7 +56,9 @@ function run(stock: Stock): void {
     requestAnimationFrame(loop);
     const real = (now - last) / 1000;
     last = now;
-    if (!manual) game.tick(real);
+    if (manual) return;
+    view.pace(real * 1000);
+    game.tick(real);
   };
   requestAnimationFrame(loop);
   if (import.meta.env.DEV) {
@@ -49,9 +69,9 @@ function run(stock: Stock): void {
   }
 }
 
-function start(stock: Stock): void {
+async function start(stock: Stock): Promise<void> {
   try {
-    run(stock);
+    await run(stock);
   } catch (error) {
     console.error(error);
     ui.inert = false;
@@ -71,7 +91,7 @@ saved.catch((error: unknown) => {
     hud.fail('부품을 읽지 못했습니다', `${why} 처음부터 시작해도 망가진 것은 지우지 않고 따로 남겨 둡니다.`, { label: '처음부터 시작', run: () => {
       hud.close();
       boot.classList.remove('off');
-      later(() => start(fresh()));
+      later(() => void start(fresh()));
     } });
   } else hud.fail('부품을 읽지 못했습니다', `모아 둔 부품은 그대로 있습니다. ${why}`);
 });

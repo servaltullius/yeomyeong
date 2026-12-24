@@ -159,9 +159,12 @@ void main(){
     const { stand, camera } = this;
     const dots: Vector3[] = [];
     for (const m of stand.children as Mesh[]) {
+      const { index } = m.geometry;
       const at = m.geometry.getAttribute('position');
-      const skip = Math.max(1, Math.floor(at.count / 1500));
-      for (let i = 0; i < at.count; i += skip) dots.push(new Vector3().fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld));
+      // 같은 점을 함께 쓰는 모형에서도 면이 많은 쪽을 그만큼 많이 뽑는다
+      const count = index?.count ?? at.count;
+      const skip = Math.max(1, Math.floor(count / 1500));
+      for (let i = 0; i < count; i += skip) dots.push(new Vector3().fromBufferAttribute(at, index ? index.getX(i) : i).applyMatrix4(m.matrixWorld));
     }
     const look = dots.reduce((sum, d) => sum.add(d), new Vector3()).divideScalar(Math.max(dots.length, 1));
     let away = 60;

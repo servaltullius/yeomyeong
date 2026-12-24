@@ -164,6 +164,8 @@ describe('더 멀리 물러난 여명', () => {
     const { battle: b, hero, foe, events, strip, guard } = meet('mute', 1);
     strip(['back', 'jets']);
     b.foe.mode = 'stalk';
+    // 첫 합의 승부수를 노리며 다가오는 동안은 지났다
+    b['due'] = false;
     hero.position.set(57, 12, -285);
     foe.position.set(42, 0, -368);
     events.length = 0;

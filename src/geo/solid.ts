@@ -20,6 +20,8 @@ export interface Paint {
   metal: number;
   rough: number;
   glow?: number;
+  /** 면 전체를 모서리로 적는다(0~1). 수정에서는 모서리만 스스로 빛나므로, 온통 빛날 금과 날 끝에 쓴다. */
+  edge?: number;
 }
 
 export interface FaceOp {
@@ -93,8 +95,8 @@ type Uv = readonly [number, number];
 type Unrolled = readonly [Uv, Uv, Uv, Uv];
 
 /** 넓은 면에 두르는 테두리의 너비. 좁은 면에는 홈 한 줄이 들어갈 만큼만 두른다. */
-const BORDER = 0.42;
-const HEM = 0.16;
+export const BORDER = 0.42;
+export const HEM = 0.16;
 
 interface Polygon {
   pts: Vector3[];
@@ -107,7 +109,7 @@ interface Plane {
   d: number;
 }
 
-function placementMatrix(p: Placement): Matrix4 {
+export function placementMatrix(p: Placement): Matrix4 {
   const [rx, ry, rz] = p.rot ?? [0, 0, 0];
   const q = new Quaternion().setFromEuler(new Euler(rx * DEG, ry * DEG, rz * DEG, 'YXZ'));
   const at = p.at ?? [0, 0, 0];
@@ -121,6 +123,11 @@ function faceBasis(n: Vector3): [Vector3, Vector3] {
   const v = new Vector3().crossVectors(n, u);
   return [u, v];
 }
+
+const UP = new Vector3(0, 1, 0);
+
+/** 놓인 다음에 면의 위쪽이 아래를 보면 -1이다. 두 축을 함께 뒤집어야 녹물이 아래로 흐른다. 옆으로 누운 면은 그대로 둔다. */
+export const upturn = (v: Vector3, nm: Matrix3): 1 | -1 => (v.clone().applyMatrix3(nm).normalize().y < -0.2 ? -1 : 1);
 
 function clip(poly: Polygon, plane: Plane, id: number): Polygon {
   const out: Polygon = { pts: [], nb: [] };
@@ -217,64 +224,131 @@ function insetPolygon(pts: readonly Vector3[], n: Vector3, by: number): Vector3[
   return poly.pts;
 }
 
+/** 점 하나에 싣는 값들과 그 수. 그릇에는 이 차례로 이어서 담긴다. */
+const ROWS = [['position', 3], ['normal', 3], ['color', 3], ['aSurf', 4], ['aFace', 3], ['aSeed', 1]] as const;
+const WIDE = 17;
+
+const tints = new Map<number, Color>();
+/** 도장 색을 빛의 세기로 바꾼 것. 몇십 가지뿐이라 한 번만 셈한다. */
+function tint(hex: number): Color {
+  let c = tints.get(hex);
+  if (!c) tints.set(hex, (c = new Color(hex)));
+  return c;
+}
+
+/** 점을 차례로 담는 그릇. 자리가 모자라면 두 배로 넓힌다. */
+export class Heap {
+  // 64비트로 담는다. 지붕 높이표가 이 자리를 읽는데, 32비트로 깎으면 칸의 경계에 걸친 모서리가 옆 칸으로 넘어간다
+  private data = new Float64Array(WIDE * 512);
+  /** 담긴 점의 수. */
+  size = 0;
+
+  private room(more: number): number {
+    const at = this.size * WIDE;
+    const need = at + more * WIDE;
+    if (need > this.data.length) {
+      const wider = new Float64Array(Math.max(need, this.data.length * 2));
+      wider.set(this.data.subarray(0, at));
+      this.data = wider;
+    }
+    this.size += more;
+    return at;
+  }
+
+  put(x: number, y: number, z: number, nx: number, ny: number, nz: number, paint: Paint, edge: number, u: number, v: number, dist: number, seed: number): void {
+    const o = this.room(1);
+    const { data } = this;
+    const c = tint(paint.color);
+    data[o] = x; data[o + 1] = y; data[o + 2] = z;
+    data[o + 3] = nx; data[o + 4] = ny; data[o + 5] = nz;
+    data[o + 6] = c.r; data[o + 7] = c.g; data[o + 8] = c.b;
+    data[o + 9] = paint.metal; data[o + 10] = paint.rough; data[o + 11] = paint.glow ?? 0; data[o + 12] = paint.edge ?? edge;
+    data[o + 13] = u; data[o + 14] = v; data[o + 15] = dist;
+    data[o + 16] = seed;
+  }
+
+  append(other: Heap): void {
+    const { data, size } = other;
+    // room이 그릇을 바꿀 수 있어, 자리를 넓힌 다음에 this.data를 읽는다
+    const at = this.room(size);
+    this.data.set(data.subarray(0, size * WIDE), at);
+  }
+
+  /** x에 대해 뒤집은 것을 더한다. 부호가 뒤집힌 난수는 재질에게 거울상이라고 알린다. */
+  mirror(other: Heap): void {
+    const from = other.data;
+    let o = this.room(other.size);
+    const { data } = this;
+    for (let t = 0; t < other.size; t += 3) for (const k of [t, t + 2, t + 1]) {
+      const at = k * WIDE;
+      for (let i = 0; i < WIDE; i++) data[o + i] = from[at + i]!;
+      data[o] = -data[o]!;
+      data[o + 3] = -data[o + 3]!;
+      data[o + 13] = -data[o + 13]!;
+      data[o + 16] = -data[o + 16]!;
+      o += WIDE;
+    }
+  }
+
+  /** from번째 점부터의 자리. 점마다 x, y, z가 이어진다. */
+  corners(from = 0): number[] {
+    const out: number[] = [];
+    for (let o = from * WIDE; o < this.size * WIDE; o += WIDE) out.push(this.data[o]!, this.data[o + 1]!, this.data[o + 2]!);
+    return out;
+  }
+
+  /** from부터 to 앞까지의 난수를 고친다. */
+  reseed(from: number, to: number, change: (seed: number) => number): void {
+    for (let o = from * WIDE + 16; o < to * WIDE; o += WIDE) this.data[o] = change(Math.fround(this.data[o]!));
+  }
+
+  /** 여러 그릇을 이어 한 덩어리로 만든다. */
+  static geometry(...heaps: readonly Heap[]): BufferGeometry {
+    const total = heaps.reduce((sum, h) => sum + h.size, 0);
+    const g = new BufferGeometry();
+    let first = 0;
+    for (const [name, n] of ROWS) {
+      const out = new Float32Array(total * n);
+      let i = 0;
+      for (const { data, size } of heaps) for (let o = first; o < size * WIDE; o += WIDE) for (let k = 0; k < n; k++) out[i++] = data[o + k]!;
+      g.setAttribute(name, new BufferAttribute(out, n));
+      first += n;
+    }
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
 /** 여러 조각을 한 덩어리의 정점 배열로 모은다. */
 export class Sink {
-  private readonly pos: number[] = [];
-  private readonly nor: number[] = [];
-  private readonly col: number[] = [];
-  private readonly surf: number[] = [];
-  private readonly face: number[] = [];
-  private readonly seed: number[] = [];
+  readonly heap = new Heap();
   /** 지금까지 놓은 평면의 수. 면마다 무늬 자리를 어긋나게 해서, 한 덩어리의 여러 면에 같은 표식이 되풀이되지 않게 한다. */
   private faces = 0;
   private pieces = 0;
 
   get vertexCount(): number {
-    return this.pos.length / 3;
+    return this.heap.size;
   }
 
   /** from번째 점부터의 자리. 점마다 x, y, z가 이어진다. */
   corners(from = 0): number[] {
-    return this.pos.slice(from * 3);
+    return this.heap.corners(from);
   }
 
-  /** 지금까지 넣은 조각을 x에 대해 뒤집어 더한다. */
+  /** 지금까지 넣은 조각을 x에 대해 뒤집어 더한다. 무늬는 대칭으로 두고 글자만 바로 세운다. */
   mirrored(): Sink {
     const out = new Sink();
-    const n = this.vertexCount;
-    for (let t = 0; t < n; t += 3) {
-      for (const k of [t, t + 2, t + 1]) {
-        out.pos.push(-this.pos[k * 3]!, this.pos[k * 3 + 1]!, this.pos[k * 3 + 2]!);
-        out.nor.push(-this.nor[k * 3]!, this.nor[k * 3 + 1]!, this.nor[k * 3 + 2]!);
-        out.col.push(this.col[k * 3]!, this.col[k * 3 + 1]!, this.col[k * 3 + 2]!);
-        for (let i = 0; i < 4; i++) out.surf.push(this.surf[k * 4 + i]!);
-        out.face.push(-this.face[k * 3]!, this.face[k * 3 + 1]!, this.face[k * 3 + 2]!);
-        // 부호가 뒤집힌 난수는 재질에게 거울상이라고 알린다. 무늬는 대칭으로 두고 글자만 바로 세운다
-        out.seed.push(-this.seed[k]!);
-      }
-    }
+    out.heap.mirror(this.heap);
     return out;
   }
 
   append(other: Sink): this {
-    for (const key of ['pos', 'nor', 'col', 'surf', 'face', 'seed'] as const) {
-      const src = other[key];
-      const dst = this[key];
-      for (let i = 0; i < src.length; i++) dst.push(src[i]!);
-    }
+    this.heap.append(other.heap);
     return this;
   }
 
   toGeometry(): BufferGeometry {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
-    g.setAttribute('aSurf', new BufferAttribute(new Float32Array(this.surf), 4));
-    g.setAttribute('aFace', new BufferAttribute(new Float32Array(this.face), 3));
-    g.setAttribute('aSeed', new BufferAttribute(new Float32Array(this.seed), 1));
-    g.computeBoundingSphere();
-    return g;
+    return Heap.geometry(this.heap);
   }
 
   box(spec: BoxSpec): this {
@@ -383,8 +457,10 @@ export class Sink {
     }
     const start = inner.reduce((best, p, k) => (p.distanceToSquared(pts[0]!) < inner[best]!.distanceToSquared(pts[0]!) ? k : best), 0);
     const at = (k: number): Vector3 => inner[(k + start) % inner.length]!;
-    for (let k = 0; k < pts.length; k++) this.quad(pts[k]!, pts[(k + 1) % pts.length]!, at(k + 1), at(k), n, n, n, n, paint, 0, m, nm, seed, [0, 0, border, border]);
-    this.fan(inner, inner.map(() => n), paint, 0, m, nm, seed, border, border === HEM);
+    // 테두리와 안쪽을 같은 만큼 민다. 돌은 읽는 폭이 여럿이라 따로 밀면 줄눈이 끊긴다
+    const slide = this.slide();
+    for (let k = 0; k < pts.length; k++) this.quad(pts[k]!, pts[(k + 1) % pts.length]!, at(k + 1), at(k), n, n, n, n, paint, 0, m, nm, seed, [0, 0, border, border], undefined, UP, slide);
+    this.fan(inner, inner.map(() => n), paint, 0, m, nm, seed, border, border === HEM, slide);
   }
 
   private carved(
@@ -602,6 +678,7 @@ export class Sink {
     });
     const along = centers.map((c, i) => (i > 0 ? c.distanceTo(centers[i - 1]!) : 0));
     for (let i = 1; i < along.length; i++) along[i]! += along[i - 1]!;
+    const run = new Vector3().subVectors(centers[steps]!, centers[0]!);
     for (let i = 0; i < steps; i++) {
       for (let s = 0; s < seg; s++) {
         const a = rings[i]![s]!;
@@ -609,24 +686,32 @@ export class Sink {
         const c = rings[i + 1]![(s + 1) % seg]!;
         const d = rings[i + 1]![s]!;
         const [u0, u1] = [(s / seg) * Math.PI * 2 * spec.radius, ((s + 1) / seg) * Math.PI * 2 * spec.radius];
-        this.quad(a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n, spec.paint, 0, m, nm, seed, [0.05, 0.05, 0.05, 0.05], [[u0, along[i]!], [u1, along[i]!], [u1, along[i + 1]!], [u0, along[i + 1]!]]);
+        this.quad(a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n, spec.paint, 0, m, nm, seed, [0.05, 0.05, 0.05, 0.05], [[u0, along[i]!], [u1, along[i]!], [u1, along[i + 1]!], [u0, along[i + 1]!]], run);
       }
     }
     return this;
   }
 
-  private nextSeed(): number {
+  /** 새 조각 하나의 난수. */
+  nextSeed(): number {
     this.pieces++;
     const s = Math.sin(this.pieces * 127.1 + 11.7) * 43758.5453;
     return s - Math.floor(s);
   }
 
-  private fan(pts: readonly Vector3[], normals: readonly Vector3[], paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, rim = 0, level = false): void {
+  /** 면마다 달리 미는 폭. 같은 결과 새김이 나란히 되풀이되지 않게 한다. */
+  slide(): number {
     this.faces = (this.faces + 1) % 61;
-    const off = this.faces * 19.3;
+    return this.faces * 19.3;
+  }
+
+  private fan(pts: readonly Vector3[], normals: readonly Vector3[], paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, rim = 0, level = false, off = this.slide()): void {
     const c = centroid(pts);
     const cn = normals.reduce((s, n) => s.add(n), new Vector3()).normalize();
     const [u, v] = faceBasis(cn);
+    const way = upturn(v, nm);
+    u.multiplyScalar(way);
+    v.multiplyScalar(way);
     for (let k = 0; k < pts.length; k++) {
       const a = pts[k]!;
       const b = pts[(k + 1) % pts.length]!;
@@ -640,22 +725,27 @@ export class Sink {
   private quad(
     a: Vector3, b: Vector3, c: Vector3, d: Vector3,
     na: Vector3, nb: Vector3, nc: Vector3, nd: Vector3,
-    paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, dist: readonly [number, number, number, number], flat?: Unrolled,
+    paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, dist: readonly [number, number, number, number], flat?: Unrolled, axis = UP, off = 0,
   ): void {
-    this.tri(a, b, c, na, nb, nc, paint, edge, m, nm, seed, [dist[0], dist[1], dist[2]], flat && [flat[0], flat[1], flat[2]]);
-    this.tri(a, c, d, na, nc, nd, paint, edge, m, nm, seed, [dist[0], dist[2], dist[3]], flat && [flat[0], flat[2], flat[3]]);
+    this.tri(a, b, c, na, nb, nc, paint, edge, m, nm, seed, [dist[0], dist[1], dist[2]], flat && [flat[0], flat[1], flat[2]], axis, off);
+    this.tri(a, c, d, na, nc, nd, paint, edge, m, nm, seed, [dist[0], dist[2], dist[3]], flat && [flat[0], flat[2], flat[3]], axis, off);
   }
 
   private tri(
     a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3,
-    paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, dist: readonly [number, number, number], flat?: readonly [Uv, Uv, Uv],
+    paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, dist: readonly [number, number, number], flat?: readonly [Uv, Uv, Uv], axis = UP, off = 0,
   ): void {
     const fn = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a));
     if (fn.lengthSq() < 1e-14) return;
     const mean = na.clone().add(nb).add(nc);
     const [u, v] = faceBasis(mean.normalize());
     const flip = fn.dot(mean) < 0;
-    const at = (p: Vector3, k: 0 | 1 | 2): Uv => flat?.[k] ?? [u.dot(p), v.dot(p)];
+    // 펴 놓은 옆면은 몸통의 축(axis)을 따라 한꺼번에 뒤집는다. 조각마다 따로 정하면 이어진 결이 끊긴다
+    const way = upturn(flat ? axis : v, nm);
+    const at = (p: Vector3, k: 0 | 1 | 2): Uv => {
+      const [x, y] = flat?.[k] ?? [u.dot(p), v.dot(p)];
+      return [x * way + off, y * way];
+    };
     const list: [Vector3, Vector3, number, Uv][] = [[a, na, dist[0], at(a, 0)], [b, nb, dist[1], at(b, 1)], [c, nc, dist[2], at(c, 2)]];
     if (flip) list.push(list.splice(1, 1)[0]!);
     for (const [p, n, k, [x, y]] of list) this.vertex(p, n, paint, edge, m, nm, seed, x, y, k);
@@ -663,17 +753,10 @@ export class Sink {
 
   private readonly tmpP = new Vector3();
   private readonly tmpN = new Vector3();
-  private readonly tmpC = new Color();
 
   private vertex(p: Vector3, n: Vector3, paint: Paint, edge: number, m: Matrix4, nm: Matrix3, seed: number, u: number, v: number, dist: number): void {
     const q = this.tmpP.copy(p).applyMatrix4(m);
     const r = this.tmpN.copy(n).applyMatrix3(nm).normalize();
-    const c = this.tmpC.set(paint.color);
-    this.pos.push(q.x, q.y, q.z);
-    this.nor.push(r.x, r.y, r.z);
-    this.col.push(c.r, c.g, c.b);
-    this.surf.push(paint.metal, paint.rough, paint.glow ?? 0, edge);
-    this.face.push(u, v, dist);
-    this.seed.push(seed);
+    this.heap.put(q.x, q.y, q.z, r.x, r.y, r.z, paint, edge, u, v, dist, seed);
   }
 }

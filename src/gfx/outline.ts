@@ -1,4 +1,4 @@
-import { Color, HalfFloatType, Layers, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, RGBAFormat, ShaderMaterial, Vector2, WebGLRenderTarget, type Camera, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { Color, Layers, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, RedFormat, ShaderMaterial, Vector2, WebGLRenderTarget, type Camera, type Object3D, type Scene, type WebGLRenderer } from 'three';
 
 /** 테를 두를 것만 따로 그리는 층. */
 const LAYER = 5;
@@ -8,7 +8,7 @@ const LIVE = new Color().setRGB(0.435, 0.949, 0.831);
 
 /** 고른 부품의 둘레에 선을 두른다. 다른 것에 가려도 온 둘레가 보인다. */
 export class Outline {
-  private readonly mask = new WebGLRenderTarget(2, 2, { depthBuffer: false, samples: 4, type: HalfFloatType, format: RGBAFormat });
+  private readonly mask = new WebGLRenderTarget(2, 2, { depthBuffer: false, samples: 4, format: RedFormat });
   private readonly white = new MeshBasicMaterial({ color: 0xffffff, fog: false, depthTest: false, depthWrite: false });
   private readonly edge: ShaderMaterial;
   private readonly quad: Mesh;

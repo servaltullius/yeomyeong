@@ -1,5 +1,5 @@
 import { Color, InstancedMesh, Matrix4, Mesh, Object3D, Vector3 } from 'three';
-import { NOISE_GLSL } from '../gfx/world';
+import { NOISE_GLSL } from '../gfx/noise';
 import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
 
 const COUNT = 7;

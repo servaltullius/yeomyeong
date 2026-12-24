@@ -69,18 +69,18 @@ describe('누르고 있기', () => {
     expect(Math.abs(graft(g) - GRAFT.seconds)).toBeLessThan(STEP + 1e-9);
   });
 
-  it('손이 닿지 않거나 아직 날아오는 것은 잡히지 않는다', () => {
+  it('손이 닿지 않거나 아직 머리 위로 높이 날아오는 것은 잡히지 않는다', () => {
     const far = offered([blade]);
     far.hero.position.x += GRAFT.reach + 1;
     far.walk(1.5, HOLD);
     expect([far.count('grip'), far.count('graft')]).toEqual([0, 0]);
     const g = meet({ gap: 60 });
     g.battle.drops.launch(blade, true, g.hero.position.clone().setY(24), g.hero.position.clone());
-    g.walk(3, HOLD, () => {
-      expect(g.battle.hero.graft !== null).toBe(g.count('settle') > 0);
-      return g.count('settle') > 0;
-    });
-    expect(graft(g)).toBeGreaterThan(GRAFT.seconds - STEP * 2);
+    const [drop] = g.battle.drops.list;
+    g.walk(3, HOLD, () => g.count('grip') > 0);
+    expect(drop!.age).toBeGreaterThan(GRAFT.snatch.from);
+    expect(drop!.at.y - g.hero.position.y).toBeGreaterThan(GRAFT.snatch.high - 1);
+    expect(drop!.at.y - g.hero.position.y).toBeLessThanOrEqual(GRAFT.snatch.high);
   });
 
   it('여럿이면 보는 쪽의 것부터 하나씩 박히고, 대던 것을 바꾸지 않는다', () => {
@@ -137,6 +137,39 @@ describe('누르는 동안', () => {
   });
 });
 
+describe('낚아채기', () => {
+  it('날아오는 것을 잡으면 떨어지지 않고, 땅에서 주울 때의 절반 만에 박힌다', () => {
+    const g = meet({ gap: 60 });
+    g.battle.drops.launch(blade, true, g.hero.position.clone().setY(8), g.hero.position.clone());
+    g.walk(0.3, () => ({}));
+    const took = graft(g);
+    expect(g.of('grip')).toMatchObject([{ id: blade.id, snatched: true }]);
+    expect(took).toBeCloseTo(GRAFT.seconds - GRAFT.snatch.ahead, 1);
+    expect(g.count('settle')).toBe(0);
+  });
+
+  it('쥐었다가 놓으면 마저 떨어지고, 땅에서 다시 주울 수 있다', () => {
+    const g = meet({ gap: 60 });
+    g.battle.drops.launch(blade, true, g.hero.position.clone().setY(8), g.hero.position.clone());
+    g.walk(0.3, () => ({}));
+    g.walk(0.1, HOLD);
+    g.walk(2, () => ({}), () => g.count('settle') > 0);
+    expect([g.count('settle'), g.count('graft')]).toEqual([1, 0]);
+    graft(g);
+  });
+
+  it('뜯은 칼을 다 거두기 전에 손을 뻗어, 상대가 아직 무너져 있을 때 박는다', () => {
+    const g = meet();
+    g.fell(0, 11);
+    g.run(3, (t) => ({ slash: Math.floor(t * 60) % 6 === 0 }), () => g.count('tear') > 0);
+    // 뜯은 순간 세상이 붙들린 만큼은 상대도 함께 멎어 있으므로 싸움이 흐른 시간으로 잰다
+    const from = g.battle.time;
+    g.run(3, () => ({ graft: true }), () => g.count('graft') > 0);
+    expect(g.battle.time - from).toBeLessThan(0.9);
+    expect(g.battle.foe.mode).toBe('stagger');
+  });
+});
+
 describe('맞으면', () => {
   it('휘두른 무기에 맞으면 처음부터다', () => {
     const g = offered([blade], { gap: 14 });
@@ -150,7 +183,7 @@ describe('맞으면', () => {
     g.run(3, () => ({}), () => g.battle.hero.mode === 'free');
     g.battle.drops.clear();
     g.battle.drops.launch(blade, true, g.hero.position.clone().setY(1), g.hero.position.clone());
-    g.run(2, () => ({}), () => g.battle.drops.near(g.hero.position, 0) !== null);
+    g.run(2, () => ({}), () => g.battle.drops.list[0]!.age >= g.battle.drops.list[0]!.flight);
     expect(Math.abs(graft(g) - GRAFT.seconds)).toBeLessThan(STEP + 1e-9);
   });
 
@@ -170,7 +203,8 @@ describe('맞으면', () => {
   it('쓰러진 뒤에는 박히지 않는다', () => {
     const g = offered([blade]);
     g.walk(0.3, HOLD);
-    g.battle['rattle'](1e6, 1, g.hero.position.clone(), new Vector3(0, 0, 1));
+    g.battle['spared'] = true;
+    g.battle['rattle'](1e6, 1, g.hero.position.clone(), new Vector3(0, 0, 1), 'slug');
     g.walk(2, HOLD);
     expect([g.battle.hero.mode, g.count('graft'), g.battle.grafting]).toEqual(['down', 0, false]);
   });
@@ -334,7 +368,8 @@ describe('벗겨진 부품', () => {
 describe('싸움이 끝난 뒤', () => {
   it('쓰러뜨린 상대의 무기를 박을 수 있고, 다시 싸우면 떨어진 것이 없다', () => {
     const g = meet();
-    g.battle.foe.hp = 5;
+    g.gasp();
+    g.fell();
     g.flash();
     g.run(5, () => ({}), () => g.count('settle') > 0);
     const { prize } = g.battle;

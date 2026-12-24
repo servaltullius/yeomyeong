@@ -66,9 +66,11 @@ export class Actor {
     this.position.set(x, y, z);
     this.pitch = this.lift = this.dangle = this.bob = 0;
     this.flying = false;
+    this.lastSide = 'R';
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
     this.aim();
+    this.lastSide = 'R';
     for (const side of SIDES) this.plant(side);
   }
 
@@ -84,8 +86,8 @@ export class Actor {
 
   /** 무기 길이 방향으로 y만큼 떨어진 점의 세계 좌표. */
   weaponPoint(y: number, out: Vector3): Vector3 {
-    const w = this.rig.weapon;
-    return this.place3(out.set(0, y, 0).applyQuaternion(w.quaternion).add(w.position));
+    const w = this.rig.held;
+    return this.place3(out.set(0, y, 0).applyQuaternion(w.q).add(w.p));
   }
 
   /** 가슴 한가운데의 세계 좌표. */
@@ -197,6 +199,12 @@ export class Actor {
     const s = Math.sin(this.yaw);
     const v = this.velocity;
     this.rig.apply(p, dt, new Vector3(v.x * c - v.z * s, v.y, v.x * s + v.z * c));
+  }
+
+  /** 맞아서 꺾인 몸을 그린다. real은 실제로 흐른 시간, world는 게임이 흐른 시간이고, gripped면 칼은 규칙의 자리에 둔다. */
+  flinch(real: number, world: number, gripped: boolean): void {
+    this.rig.flinch.step(real, world, gripped);
+    this.rig.draw(Math.max(this.pose.air, this.lift));
   }
 
   private walk(dt: number): void {

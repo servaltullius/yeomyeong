@@ -1,12 +1,15 @@
-import { BackSide, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
-import { MOONS, NOISE_GLSL, SKY_GLSL } from './world';
+import { BackSide, Mesh, PerspectiveCamera, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, WebGLRenderTarget, type Texture, type WebGLRenderer } from 'three';
+import { Aurora, AURORA_GLSL, AURORA_UNIFORMS } from './aurora';
+import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
+import { PRESS_GLSL, PRESS_UNIFORMS } from './press';
+import { MOONS, SKY_GLSL } from './world';
 
 function skyMaterial(forEnvironment: boolean): ShaderMaterial {
   return new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
     depthTest: !forEnvironment,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, ...NOISE_UNIFORMS, ...PRESS_UNIFORMS, ...AURORA_UNIFORMS },
     vertexShader: /* glsl */ `
 varying vec3 vDir;
 void main(){
@@ -17,6 +20,8 @@ void main(){
     fragmentShader: /* glsl */ `
 varying vec3 vDir; uniform float uTime;
 ${NOISE_GLSL}
+${AURORA_GLSL}
+${PRESS_GLSL}
 ${SKY_GLSL}
 /** 달 하나. 진짜 해의 방향으로 밝은 쪽이 갈리고, 어두운 쪽은 하늘에 잠긴다. */
 void moon(inout vec3 c, vec3 d, vec3 at, float size, vec3 tint, float seed){
@@ -44,22 +49,8 @@ void main(){
     vec2 sp = d.xz / (d.y + .4) * 130.; vec2 si = floor(sp); float sh = hash21(si);
     vec2 so = hash22(si + 3.) * .7 + .15;
     c += vec3(.8, .9, 1.) * smoothstep(.975, 1., sh) * (1. - smoothstep(.02, .13, length(fract(sp) - so))) * deep * .8;
-    // 오로라: 가는 빛의 띠를 여러 높이에 겹쳐 쌓는다. 띠의 밝은 점이 위로 이어져 세로 빛살이 된다
-    if (d.y > .1 && az < .93) {
-      vec3 glow = vec3(0.); float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-      for (int k = 0; k < 22; k++) {
-        float up = (float(k) + start) / 22.;
-        vec2 q = d.xz / (d.y + .16) * (1. + up * .62);
-        vec2 w = q * .62 + vec2(t * 1.3, -t * .8);
-        float band = vnoise(w + vec2(vnoise(w * 1.9 + 4.7), vnoise(w * 1.9 + 11.3)) * .9);
-        float curtain = pow(max(1. - abs(band - .5) * 6., 0.), 1.7);
-        float ray = .3 + 1.1 * vnoise(q * 9. + vec2(t * 14., 0.)) * vnoise(q * 23. - t * 9.) * 2.;
-        vec3 tone = mix(mix(vec3(.1, .95, .55), vec3(.1, .62, .72), smoothstep(0., .5, up)), vec3(.42, .2, .7), smoothstep(.45, 1., up));
-        glow += tone * curtain * ray * exp(-up * 2.1) * smoothstep(-.02, .1, up + .06);
-      }
-      // 해 가까이에서는 계산하지 않는다. 그 경계가 줄로 보이지 않게 미리 사라지게 한다
-      c += glow * .155 * (1. - az * az) * (1. - smoothstep(.7, .93, az)) * smoothstep(.1, .34, d.y) * (1. - smoothstep(.75, 1., d.y));
-    }
+    // 오로라. 해 가까이와 지평선과 꼭대기에서는 사라진다. 그 경계가 줄로 보이지 않게 미리 옅어진다
+    if (d.y > .1 && az < .93) c += auroraAt(d) * (1. - az * az) * (1. - smoothstep(.7, .93, az)) * smoothstep(.1, .34, d.y) * (1. - smoothstep(.75, 1., d.y));
 ${MOONS.map((m) => `    moon(c, d, vec3(${m.dir.toArray().map((x) => x.toFixed(5)).join(', ')}), ${m.size.toFixed(4)}, vec3(${m.color.map((x) => x.toFixed(3)).join(', ')}), ${m.seed.toFixed(1)});`).join('\n')}
     // 바람에 찢긴 높은 구름과, 지평선에 깔린 구름 둑
     vec2 p = d.xz / (d.y + .13);
@@ -91,34 +82,53 @@ ${MOONS.map((m) => `    moon(c, d, vec3(${m.dir.toArray().map((x) => x.toFixed(5
   c += vec3(.55, .74, 1.) * cardA * 1.5 + vec3(1., .86, .68) * cardB * 1.9 + vec3(1., .72, .42) * cardC * 1.7;
   c += vec3(5., 2.7, 1.2) * smoothstep(.982, .998, sun);`
     : /* glsl */ `
-  float disc = smoothstep(.99915, .9995, sun);
-  c += vec3(34., 19., 8.) * disc;`}
-  gl_FragColor = vec4(c, 1.);
+  // 원반의 가는 테와, 해를 싼 공기의 붉은 무리
+  float disc = smoothstep(.99965, .9998, sun);
+  c += vec3(26., 11., 3.2) * disc * (.55 + .45 * smoothstep(.9998, 1., sun)) + vec3(2.2, 1.05, .38) * exp(-(1. - sun) * 420.);`}
+  gl_FragColor = vec4(pressed(c), 1.);
 }`,
   });
 }
 
 export class Sky {
   readonly mesh: Mesh<SphereGeometry, ShaderMaterial>;
-  readonly environment: Texture;
+
+  private readonly aurora: Aurora;
+  private readonly pmrem: PMREMGenerator;
+  private readonly studio = new Scene();
 
   constructor(renderer: WebGLRenderer) {
+    this.aurora = new Aurora(renderer);
     this.mesh = new Mesh(new SphereGeometry(1, 48, 32), skyMaterial(false));
     this.mesh.frustumCulled = false;
     // 가장 무거운 그림이다. 건물과 거신이 가린 자리는 계산하지 않게 맨 나중에 그린다
     this.mesh.renderOrder = 100;
-    const pmrem = new PMREMGenerator(renderer);
-    const scene = new Scene();
     const dome = new Mesh(new SphereGeometry(10, 64, 32), skyMaterial(true));
     dome.frustumCulled = false;
-    scene.add(dome);
-    this.environment = pmrem.fromScene(scene, 0, 0.1, 100).texture;
-    dome.geometry.dispose();
-    dome.material.dispose();
-    pmrem.dispose();
+    this.studio.add(dome);
+    this.pmrem = new PMREMGenerator(renderer);
+    // 굽는 셰이더도 무겁다. 여기서는 걸기만 하고, 다 된 다음에 bake로 굽는다
+    const sheet = new WebGLRenderTarget(1, 1);
+    renderer.setRenderTarget(sheet);
+    renderer.compile(this.studio, new PerspectiveCamera());
+    renderer.setRenderTarget(null);
+    sheet.dispose();
+  }
+
+  /** 반사에 비칠 하늘을 굽는다. 한 번만 부른다. */
+  bake(): Texture {
+    this.aurora.bake();
+    const { texture } = this.pmrem.fromScene(this.studio, 0, 0.1, 100);
+    for (const dome of this.studio.children as Mesh<SphereGeometry, ShaderMaterial>[]) {
+      dome.geometry.dispose();
+      dome.material.dispose();
+    }
+    this.pmrem.dispose();
+    return texture;
   }
 
   update(time: number): void {
     this.mesh.material.uniforms['uTime']!.value = time;
+    this.aurora.step(time);
   }
 }

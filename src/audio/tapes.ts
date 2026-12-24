@@ -20,7 +20,7 @@ const fetched = new Map<string, Promise<ArrayBuffer | null>>();
 function download(url: string): Promise<ArrayBuffer | null> {
   let file = fetched.get(url);
   if (!file) {
-    file = fetch(url, { signal: AbortSignal.timeout(PATIENCE) }).then((res) => {
+    file = fetch(url, { signal: AbortSignal.timeout(PATIENCE), priority: 'low' }).then((res) => {
       if (!res.ok) throw new Error(`${res.status}`);
       return res.arrayBuffer();
     }).catch((error: unknown) => {

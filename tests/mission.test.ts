@@ -32,6 +32,9 @@ describe('임무의 차례', () => {
       return false;
     });
     expect(r.battle.foe.hp).toBe(0);
+    // 신의 광장의 상대도 결투와 똑같이 승부수로 열고 마지막 숨까지 버틴다
+    expect(of(r.events, 'stake').length).toBeGreaterThan(2);
+    expect(of(r.events, 'defy').length).toBe(1);
     expect(seconds).toBeGreaterThan(100);
     expect(seconds).toBeLessThan(300);
     expect(of(r.events, 'gate').map((e) => e.nth)).toEqual([0, 1, 2]);
@@ -483,6 +486,8 @@ describe('잡졸', () => {
     const two = r.battle.troops.deploy('drone', 40, -640, Math.PI, 18);
     wait(r, 1.5);
     expect(r.battle.prey).not.toBeNull();
+    // 둘은 여명을 사이에 두고 벌어진다. 남을 것을 지금 보는 쪽에 도로 세운다
+    two.at.copy(one.at).setX(one.at.x + 10);
     r.battle.troops.wound(one, { damage: 999, impact: 0, at: one.at, dir: new Vector3(0, 0, 1), clean: false, open: 1 });
     r.events.length = 0;
     wait(r, 1);

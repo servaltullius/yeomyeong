@@ -1,13 +1,14 @@
 // 임무 전장의 모습. 규칙이 쓰는 표(field.ts)를 그대로 읽어 덩어리마다 눈 덮인 황동 도시의 옷을 입힌다.
 // 딛고 설 수 있는 면은 표의 높이와 같게 두고, 벽면에서 나온 것과 들어간 것은 모두 1m 안쪽이다. 벽은 속이 꽉 차 있어 뚫려 보이지 않는다.
 // 남쪽부터 황동 지붕의 공방이 모인 바깥 뜰, 높은 돌집과 다리가 선 버려진 거리, 넓고 엄숙한 의식의 뜰이다.
-import { BufferAttribute, BufferGeometry, Color, Mesh, Object3D, ShapeUtils, Vector2, Vector3, type Material } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Mesh, Object3D, ShapeUtils, Vector2, Vector3, type Material } from 'three';
 import { clamp, lerp, rng, smooth } from '../core/math';
 import { AXIS, DOORS, OPENING, PLOTS, type Plot, type Skin } from '../game/field';
 import type { Block } from '../game/terrain';
-import { Sink, type Paint, type Vec3 } from '../geo/solid';
+import { carve, weld } from '../geo/carve';
+import { Heap, Sink, type Paint, type Vec3 } from '../geo/solid';
 import { AK, DEG, Frame, RU } from '../mech/brass';
+import { quilts } from './quilt';
 import { RoofChart } from './roofs';
 
 type Random = () => number;
@@ -21,6 +22,10 @@ const WALL: Paint = { color: 0x6e6a63, metal: 0, rough: 0.88 };
 const EMBER: Paint = { ...AK.heart, color: 0x74160a, glow: 0.7 };
 /** 재질이 테두리 무늬를 새기지 않는 자리까지의 거리. */
 const PLAIN = 0.16;
+/** 이보다 잘게 나누어 돌린 것은 둥근 것으로 본다. */
+const ROUND = 14;
+/** 바닥을 나누는 칸의 폭(m). 화면 밖의 칸은 그리지 않는다. */
+const CELL = 40;
 /** 벽에 붙는 조각이 벽면 뒤로 묻히는 깊이. 건물의 속은 이보다 조금 얕은 데서 시작한다. */
 const BACK = 1;
 
@@ -56,12 +61,7 @@ interface Shape {
 /** 조각을 모으는 곳. 둥글고 매끈한 것은 Sink에 맡기고, 면만 있는 조각은 여기서 바로 만들어 삼각형을 아낀다. */
 class Yard {
   readonly sink = new Sink();
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly color: number[] = [];
-  private readonly surf: number[] = [];
-  private readonly face: number[] = [];
-  private readonly seed: number[] = [];
+  private readonly heap = new Heap();
   private readonly lots: { home: number; from: readonly [number, number]; to: readonly [number, number] }[] = [];
   private pieces = 0;
 
@@ -71,32 +71,28 @@ class Yard {
     return s - Math.floor(s);
   }
 
-  /** 볼록한 면 하나. 점은 겉에서 보아 시계 반대 방향이다. rim은 점마다 테두리까지의 거리, edge는 닳은 모서리인지. 무늬 자리는 세상 좌표라서 돌의 켜가 옆 조각과 이어진다. */
-  facet(pts: readonly Vector3[], paint: Paint, seed: number, edge = 0, rim?: readonly number[]): void {
+  /** 볼록한 면 하나. 점은 겉에서 보아 시계 반대 방향이다. rim은 점마다 테두리까지의 거리, bent는 둥근 겉에서 점마다 보는 쪽과 무늬 자리, edge는 닳은 모서리인지. 무늬 자리는 세상 좌표라서 돌의 켜가 옆 조각과 이어진다. */
+  facet(pts: readonly Vector3[], paint: Paint, seed: number, edge = 0, rim?: readonly number[], bent?: readonly { readonly look: Vector3; readonly uv: Uv }[]): void {
     const n = new Vector3().subVectors(pts[1]!, pts[0]!).cross(new Vector3().subVectors(pts[2]!, pts[0]!));
     if (n.lengthSq() < 1e-10) return;
     n.normalize();
     const u = Math.abs(n.y) > 0.92 ? new Vector3(1, 0, 0) : new Vector3(n.z, 0, -n.x).normalize();
     const v = new Vector3().crossVectors(n, u);
-    const c = new Color(paint.color);
     for (let k = 1; k + 1 < pts.length; k++) for (const i of [0, k, k + 1]) {
       const p = pts[i]!;
-      this.position.push(p.x, p.y, p.z);
-      this.normal.push(n.x, n.y, n.z);
-      this.color.push(c.r, c.g, c.b);
-      this.surf.push(paint.metal, paint.rough, paint.glow ?? 0, edge);
-      this.face.push(u.dot(p), v.dot(p), rim ? rim[i]! : PLAIN);
-      this.seed.push(seed);
+      const round = bent?.[i];
+      const to = round?.look ?? n;
+      this.heap.put(p.x, p.y, p.z, to.x, to.y, to.z, paint, edge, round ? round.uv[0] : u.dot(p), round ? round.uv[1] : v.dot(p), rim ? rim[i]! : PLAIN, seed);
     }
   }
 
   /** 지금까지 놓은 점의 수. corners에 넘기면 그 뒤에 놓은 것만 돌려준다. */
   get size(): readonly [number, number] {
-    return [this.sink.vertexCount, this.position.length / 3];
+    return [this.sink.vertexCount, this.heap.size];
   }
 
   corners([sunk, flat]: readonly [number, number]): number[][] {
-    return [this.sink.corners(sunk), this.position.slice(flat * 3)];
+    return [this.sink.corners(sunk), this.heap.corners(flat)];
   }
 
   /** since 뒤에 놓은 것이 몇 번 건물의 것인지 적는다. 맞붙은 이웃과 섞이지 않고 한 채만 걷을 수 있다. */
@@ -106,19 +102,15 @@ class Yard {
   }
 
   toGeometry(): BufferGeometry {
-    const g = new BufferGeometry();
-    for (const [name, data, size] of [['position', this.position, 3], ['normal', this.normal, 3], ['color', this.color, 3], ['aSurf', this.surf, 4], ['aFace', this.face, 3], ['aSeed', this.seed, 1]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
     // 난수의 정수 부분이 건물의 번호다. 0이면 어느 건물의 것도 아니다
-    const [sunk, flat] = [this.sink.toGeometry(), g];
-    for (const { home, from, to } of this.lots) for (const [k, part] of [sunk, flat].entries()) {
-      const seed = part.getAttribute('aSeed') as BufferAttribute;
-      for (let i = from[k]!; i < to[k]!; i++) seed.setX(i, home + Math.min(seed.getX(i), 0.9999));
-    }
-    const out = mergeGeometries([sunk, flat]);
-    out.computeBoundingSphere();
-    return out;
+    const heaps = [this.sink.heap, this.heap] as const;
+    for (const { home, from, to } of this.lots) for (const [k, heap] of heaps.entries()) heap.reseed(from[k]!, to[k]!, (seed) => home + Math.min(seed, 0.9999));
+    return Heap.geometry(...heaps);
   }
 }
+
+/** 돌려 깎은 쇠의 짧은 마디는 닳은 모서리로 친다. */
+const worn = (paint: Paint, p: Uv, q: Uv): number => (paint.metal > 0.5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.36 ? 1 : 0);
 
 /** 한 자리. 벽에 붙는 것은 벽면이 z=0이고 겉이 +z다. */
 class Spot extends Frame {
@@ -236,9 +228,10 @@ class Spot extends Frame {
   spin([x, y, z]: Vec3, side: readonly Uv[], paint: Paint, { n = 32, from = 0, to = 360, caps = false }: { n?: number; from?: number; to?: number; caps?: boolean } = {}): this {
     const seed = this.yard.next();
     const on = ([r, up]: Uv, i: number): Vector3 => { const a = lerp(from, to, i / n) * DEG; return this.put([x + Math.sin(a) * r, y + Math.cos(a) * r, z + up]); };
-    for (let k = 0; k + 1 < side.length; k++) {
+    if (n >= ROUND) this.turned([x, y, z], side, paint, seed, n, from, to);
+    else for (let k = 0; k + 1 < side.length; k++) {
       const [p, q] = [side[k]!, side[k + 1]!];
-      const edge = paint.metal > 0.5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.36 ? 1 : 0;
+      const edge = worn(paint, p, q);
       for (let i = 0; i < n; i++) {
         const quad = p[0] === 0 ? [on(p, i), on(q, i), on(q, i + 1)] : q[0] === 0 ? [on(p, i), on(q, i), on(p, i + 1)] : [on(p, i), on(q, i), on(q, i + 1), on(p, i + 1)];
         this.yard.facet(quad, paint, seed, edge);
@@ -249,6 +242,38 @@ class Spot extends Frame {
       this.yard.facet(side.map((p) => on(p, n)), paint, seed);
     }
     return this;
+  }
+
+  /** 잘게 나누어 돌린 둥근 것. 모로 깎은 것과 달리 빛과 결이 면마다 끊기지 않고 한 바퀴를 돈다. */
+  private turned([x, y, z]: Vec3, side: readonly Uv[], paint: Paint, seed: number, n: number, from: number, to: number): void {
+    const hub = this.put([x, y, z]);
+    const axis = this.put([x, y, z + 1]).sub(hub);
+    const level = Math.abs(axis.y) < 0.5;
+    const across = level ? new Vector3(axis.z, 0, -axis.x).normalize() : new Vector3(1, 0, 0);
+    const up = new Vector3().crossVectors(axis, across);
+    const wide = Math.max(...side.map((p) => p[0]));
+    const turn = (i: number): number => lerp(from, to, i / n) * DEG;
+    const on = (r: number, rise: number, a: number): Vector3 => this.put([x + Math.sin(a) * r, y + Math.cos(a) * r, z + rise]);
+    // 마디마다 보는 쪽. 완만하게 꺾인 데는 이웃과 섞어 볼록하게 보이고, 날카로운 모서리는 그대로 둔다
+    const looks = side.slice(1).map((q, k): Uv => { const p = side[k]!; const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[1] - p[1]) / len, (p[0] - q[0]) / len]; });
+    const blend = (k: number, near: number): Uv => { const [s, t] = [looks[k]!, looks[near]]; return t && s[0] * t[0] + s[1] * t[1] > 0.8 ? [s[0] + t[0], s[1] + t[1]] : s; };
+    for (let k = 0; k + 1 < side.length; k++) {
+      const [p, q] = [side[k]!, side[k + 1]!];
+      const edge = worn(paint, p, q);
+      const ends = [[p, blend(k, k - 1)], [q, blend(k, k + 1)]] as const;
+      // 앞을 보는 마디는 앞에서 비추고, 옆을 보는 마디는 펴서 두른다. 누운 통의 옆구리는 양쪽 모두 아래로 흐르게 한다
+      const front = looks[k]![1] > 0.5;
+      const lay = (at: Vector3, rise: number, a: number): Uv => {
+        if (front) return [across.dot(at), up.dot(at)];
+        const half = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+        return level ? [rise + across.dot(hub), wide * (Math.PI - half) + hub.y] : [a * wide + across.dot(hub), axis.y * rise + hub.y];
+      };
+      for (let i = 0; i < n; i++) {
+        const ring = p[0] === 0 ? [[0, i], [1, i], [1, i + 1]] as const : q[0] === 0 ? [[0, i], [1, i], [0, i + 1]] as const : [[0, i], [1, i], [1, i + 1], [0, i + 1]] as const;
+        const corners = ring.map(([end, j]) => { const [[r, rise], [out, fore]] = ends[end]; const a = turn(j); const at = on(r, rise, a); return { at, look: on(out, fore, a).sub(hub).normalize(), uv: lay(at, rise, a) }; });
+        this.yard.facet(corners.map((c) => c.at), paint, seed, edge, undefined, corners);
+      }
+    }
   }
 
   /** 벽에 붙은 둥근 테. z0에서 z1까지 솟는다. */
@@ -1014,13 +1039,13 @@ const coffer: Load = (g, [w, h, d]) => {
   }
 };
 
-/** 잘라 놓은 석재. 기체의 팔뚝만 한 돌을 층층이 쌓고 쇠띠로 묶었다. */
+/** 잘라 놓은 석재. 기체의 팔뚝만 한 돌을 층층이 쌓고 쇠띠로 묶었다. 돌끼리 바짝 붙여 깎은 모서리의 골만 남긴다. 틈을 벌리면 눈 사이로 해가 들지 않는 옆면이 까만 톱니로 보인다. */
 const ashlar: Load = (g, [w, h, d], rnd) => {
   const rows = Math.max(1, Math.round(h / 2.3));
   const tall = h / rows;
   for (let j = 0; j < rows; j++) {
     const n = Math.max(1, Math.round(w / 5.4)) + (rows > 1 ? j % 2 : 0);
-    for (let i = 0; i < n; i++) g.slab([w / n - 0.14, tall - (j + 1 < rows ? 0.14 : 0), d - rnd() * 0.7], [(w * (i + 0.5)) / n - w / 2, tall * j, (rnd() - 0.5) * 0.4], rnd() < 0.3 ? RU.stoneWarm : RU.stone, { bevel: 0.16, corner: 0.18 });
+    for (let i = 0; i < n; i++) g.slab([w / n - 0.02, tall - (j + 1 < rows ? 0.02 : 0), d - rnd() * 0.7], [(w * (i + 0.5)) / n - w / 2, tall * j, (rnd() - 0.5) * 0.4], rnd() < 0.3 ? RU.stoneWarm : RU.stone, { bevel: 0.16, corner: 0.18 });
   }
   for (const u of [-0.3, 0.3]) g.slab([0.6, h - 0.06, d + 0.16], [u * w, 0, 0], RU.iron);
 };
@@ -1029,7 +1054,7 @@ const ashlar: Load = (g, [w, h, d], rnd) => {
 const drums: Load = (g, [w, h, d]) => {
   const n = Math.max(1, Math.round(w / (d / 2)));
   const [cw, cd] = [w / n, d / 2];
-  g.slab([w - 1.4, h - 0.5, d - 1.4], [0, 0, 0], RU.dark);
+  g.slab([w - 1.4, h - 0.5, d - 1.4], [0, 0, 0], RU.iron);
   for (let i = 0; i < n; i++) for (const v of [-1, 1]) {
     const at = (y: number): Vec3 => [cw * (i + 0.5) - w / 2, y, (v * cd) / 2];
     g.slab([cw - 0.16, h, cd - 0.16], at(0), RU.stoneWarm, { corner: Math.min(cw, cd) * 0.22, bevel: 0.2 });
@@ -1039,7 +1064,7 @@ const drums: Load = (g, [w, h, d]) => {
 
 /** 받침대에 세워 둔 큰 톱니바퀴. 굵은 들보 두 줄 사이에 하나씩 섰다. */
 const wheels: Load = (g, [w, h, d]) => {
-  g.slab([w - 1.9, h - 0.5, d - 1.9], [0, 0, 0], RU.dark);
+  g.slab([w - 1.9, h - 0.5, d - 1.9], [0, 0, 0], RU.iron);
   g.slab([w, 0.9, d], [0, 0, 0], RU.iron, { bevel: 0.16 });
   g.slab([w, 0.9, d], [0, h - 0.9, 0], RU.bronze, { bevel: 0.16, under: true });
   for (let k = 0; k < 4; k++) {
@@ -1053,14 +1078,17 @@ const wheels: Load = (g, [w, h, d]) => {
 
 /** 눕혀 쌓은 증기통. 둥근 머리가 앞뒤로 보인다. 위에 다른 짐을 이는 자리에만 쓴다. */
 const kegs: Load = (g, [w, h, d]) => {
-  g.slab([w - 1.2, h, d - 1.4], [0, 0, 0], RU.dark);
+  g.slab([w - 1.2, h, d - 1.4], [0, 0, 0], RU.iron);
   const n = Math.max(1, Math.round(w / h));
   const r = Math.min(w / n, h) / 2;
   for (let i = 0; i < n; i++) for (const v of [0, 180]) {
     const s = g.sub([(w * (i + 0.5)) / n - w / 2, r, 0], [0, v, 0]);
-    s.spin([0, 0, 0], [[r * 0.94, 0], [r * 0.94, d / 2 - 0.5], [r * 0.8, d / 2 - 0.2], [0, d / 2]], i % 2 ? RU.bronze : RU.brass, { n: 18 });
-    for (const z of [0.7, d / 2 - 1]) s.hoop([0, 0, 0], r * 0.9, r, [z - 0.3, z + 0.3], RU.iron, { n: 18 });
-    s.disc([0, 0, d / 2 - 0.3], r * 0.3, [0, 0.4], RU.brass, 8);
+    s.spin([0, 0, 0], [[r * 0.94, 0], [r * 0.94, d / 2 - 1], [r * 0.89, d / 2 - 0.66], [r * 0.74, d / 2 - 0.36], [r * 0.5, d / 2 - 0.14], [0, d / 2]], i % 2 ? RU.bronze : RU.brass, { n: 30 });
+    for (const z of [0.7, d / 2 - 1]) s.hoop([0, 0, 0], r * 0.9, r, [z - 0.3, z + 0.3], RU.iron, { n: 30 });
+    // 머리에는 못을 두른 테와 마개가 있다
+    s.hoop([0, 0, d / 2 - 0.4], r * 0.4, r * 0.58, [0, 0.42], RU.iron, { n: 24 });
+    for (let k = 0; k < 8; k++) s.disc([Math.sin((k + 0.5) * 45 * DEG) * r * 0.49, Math.cos((k + 0.5) * 45 * DEG) * r * 0.49, d / 2 - 0.02], r * 0.045, [0, 0.12], RU.brass, 6);
+    s.disc([0, 0, d / 2 - 0.3], r * 0.24, [0, 0.5], RU.brass, 16);
   }
 };
 
@@ -1080,7 +1108,7 @@ const stack: Build = (f, p, nth, rnd) => {
   const [long, wide, h] = [Math.max(p.w, p.d), Math.min(p.w, p.d), p.top];
   const g = f.sub([0, 0, 0], [0, p.w > p.d ? 0 : 90, 0]);
   // 짐 사이의 틈으로 건너편이 보이지 않게 속을 막는다
-  g.slab([long - 1.6, h - 0.5, wide - 1.6], [0, 0, 0], RU.dark);
+  g.slab([long - 1.6, h - 0.5, wide - 1.6], [0, 0, 0], RU.iron);
   let y = 0;
   for (const { tall, row } of PILES[nth % PILES.length]!) {
     let x = -long / 2;
@@ -1621,9 +1649,32 @@ export class Town {
   readonly roofs = new RoofChart();
   /** 건물과 문의 번호. 1부터 센다. */
   readonly homes: ReadonlyMap<Block, number> = new Map([...PLOTS, ...DOORS].map((p, i) => [p, i + 1]));
-  private readonly doors: readonly Door[];
+  private doors: readonly Door[] = [];
+  /** 처음에 열어 둘 문의 수. 문이 서기 전에 정해질 수도 있다. */
+  private opened = 0;
+  private rising: Generator<void, void> | null;
 
-  constructor(material: Material) {
+  /** later면 step을 부를 때 짓는다. 첫 화면에는 보이지 않아, 먼저 짓느라 기다리게 할 까닭이 없다. */
+  constructor(private readonly material: Material, when: 'now' | 'later' = 'now') {
+    this.rising = this.rise();
+    if (when === 'now') this.step(Infinity);
+  }
+
+  /** 다 섰는지. */
+  get done(): boolean {
+    return !this.rising;
+  }
+
+  /** 남은 건물을 이만큼의 시간(밀리초) 안에서만 짓는다. 이번에 마지막 하나까지 섰으면 true. */
+  step(ms: number): boolean {
+    if (!this.rising) return false;
+    const until = performance.now() + ms;
+    while (this.rising && performance.now() < until) if (this.rising.next().done) this.rising = null;
+    return !this.rising;
+  }
+
+  private *rise(): Generator<void, void> {
+    const { material } = this;
     // 화면 밖의 것을 통째로 건너뛰게 구역과 좌우로 나눠 담는다
     const chunks = new Map<string, Yard>();
     const chunk = (x: number, z: number): Yard => {
@@ -1633,8 +1684,8 @@ export class Town {
       return found;
     };
     const count = new Map<Skin, number>();
-    PLOTS.forEach((p, i) => {
-      if (p.skin === 'gate') return;
+    for (const [i, p] of PLOTS.entries()) {
+      if (p.skin === 'gate') continue;
       const nth = count.get(p.skin) ?? 0;
       count.set(p.skin, nth + 1);
       const yard = chunk(p.x, p.z);
@@ -1642,10 +1693,20 @@ export class Town {
       BUILD[p.skin](new Spot(yard, [p.x, 0, p.z], [0, p.yaw / DEG, 0]), p, nth, rng(i * 7919 + 23));
       this.roofs.read(p, yard.corners(before));
       yard.claim(this.homes.get(p)!, before);
-    });
+      yield;
+    }
     const small = new Yard();
     litter(small, rng(20261223));
-    for (const yard of [...chunks.values(), small]) this.group.add(this.mesh(yard, material));
+    const parts: BufferGeometry[] = [];
+    for (const yard of [...chunks.values(), small]) {
+      yield;
+      parts.push(...carve(yard.toGeometry(), CELL));
+    }
+    for (const quilt of quilts(parts, material)) {
+      yield;
+      this.group.add(quilt);
+    }
+    yield;
     this.doors = DOORS.map((p): Door => {
       const home = this.homes.get(p)!;
       const leaves = [-1, 1].map((side) => {
@@ -1657,17 +1718,23 @@ export class Town {
       this.group.add(...leaves, door.shut, door.pass);
       return door;
     });
-    this.reset(0);
+    this.reset(this.opened);
   }
 
   private mesh(yard: Yard, material: Material): Mesh {
-    const mesh = new Mesh(yard.toGeometry(), material);
+    const mesh = new Mesh(weld(yard.toGeometry()), material);
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   }
 
+  /** 도시에 섞여 있지만 움직이거나 켜지고 꺼지는 것. */
+  get movers(): ReadonlySet<Object3D> {
+    return new Set(this.doors.flatMap((d) => [...d.leaves, d.shut, d.pass]));
+  }
+
   /** 처음 opened개의 문을 열어 두고 나머지는 닫는다. */
   reset(opened: number): void {
+    this.opened = opened;
     this.doors.forEach((d, i) => {
       d.open = i < opened;
       d.k = d.open ? 1 : 0;

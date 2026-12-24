@@ -1,5 +1,6 @@
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { clamp, DEG, EASE, lerp, Spring, type EaseName } from '../core/math';
+import { Flinch } from './flinch';
 import { SIDES, type Body, type BoneName, type Side } from './skeleton';
 
 /**
@@ -120,6 +121,11 @@ interface Frame {
   p: Vector3;
   q: Quaternion;
 }
+const frame = (): Frame => ({ p: new Vector3(), q: new Quaternion() });
+type Frames = Map<BoneName, Frame>;
+
+/** 용수철이 이번 걸음에 남긴 것. 자세를 다시 풀 때 그대로 쓴다. */
+const STILL = { x: 0, y: 0, z: 0, drop: 0, swayX: 0, swayZ: 0, wingX: 0, wingZ: 0, lift: 0 };
 
 export interface RigSpec {
   /** 왼손이 쥐는 자리(무기 길이 방향). */
@@ -133,12 +139,23 @@ export interface RigSpec {
 
 /** 손목에서 손잡이 한가운데까지. */
 const PALM = 0.9;
+/** 꺾인 몸을 그릴 때 손이 손잡이에서 이만큼까지는 더 벌어져도 된다. */
+const SLIP = 0.2;
 const SOLE = 1.08;
 
 export class Rig {
-  /** 칼은 손이 아니라 기체에 달고, 손이 칼을 쥔다. */
+  /** 칼은 손이 아니라 기체에 달고, 손이 칼을 쥔다. 화면에 그리는 자리다. */
   readonly weapon = new Object3D();
-  private readonly frames = new Map<BoneName, Frame>();
+  /** 규칙이 보는 칼의 자리. 맞은 몸이 꺾여 그림의 칼이 딸려 가도 이 자리는 그대로다. */
+  readonly held: Readonly<Frame> = frame();
+  /** 맞은 몸이 꺾인 모양. 그림에만 얹는다. */
+  readonly flinch = new Flinch();
+  /** 규칙의 뼈와 그리는 뼈. 꺾이지 않았으면 그리는 뼈도 규칙의 것이다. */
+  private readonly ruled: Frames = new Map();
+  private readonly shown: Frames = new Map();
+  private frames = this.ruled;
+  private readonly last: Pose = { ...STAND };
+  private readonly felt = { ...STILL };
   private readonly springs = {
     wingX: new Spring(70, 7), wingZ: new Spring(70, 7), hitX: new Spring(120, 11), hitZ: new Spring(120, 11), hitY: new Spring(110, 11), drop: new Spring(150, 14), shoulder: new Spring(160, 12), recoil: new Spring(420, 26), swayX: new Spring(85, 9), swayZ: new Spring(85, 9),
   };
@@ -155,12 +172,13 @@ export class Rig {
 
   constructor(readonly body: Body, private readonly spec: RigSpec) {
     body.group.add(this.weapon);
-    for (const name of Object.keys(body.bones) as BoneName[]) this.frames.set(name, { p: new Vector3(), q: new Quaternion() });
+    for (const name of Object.keys(body.bones) as BoneName[]) for (const frames of [this.ruled, this.shown]) frames.set(name, frame());
   }
 
   /** 흔들리던 것과 겨누던 것을 모두 가라앉힌다. */
   reset(): void {
     for (const spring of Object.values(this.springs)) spring.reset();
+    this.flinch.reset();
     this.kick = this.gaze = this.sight.on = 0;
     this.sight.dir.set(0, 0, 1);
     this.warm = false;
@@ -212,6 +230,11 @@ export class Rig {
     return this.frame(name);
   }
 
+  /** 화면에 그린 뼈의 자리(기체 기준). */
+  seen(name: BoneName): Readonly<Frame> {
+    return (this.flinch.on ? this.shown : this.ruled).get(name)!;
+  }
+
   private frame(name: BoneName): Frame {
     return this.frames.get(name)!;
   }
@@ -261,37 +284,92 @@ export class Rig {
 
   /** 관성으로 흔들리는 부위까지 포함해 자세를 기체에 입힌다. */
   apply(pose: Pose, dt: number, worldVelocity: Vector3): void {
-    const { body, springs, q0 } = this;
+    const { body, springs, felt } = this;
     this.kick = springs.recoil.step(0, dt);
-    const dims = body.proportions;
-    const ql = new Quaternion();
-    const hit = {
-      x: springs.hitX.step(0, dt), y: springs.hitY.step(0, dt), z: springs.hitZ.step(0, dt), d: springs.drop.step(0, dt),
-    };
-    this.fk('root', null, q0.identity());
-    const hipsOffset = new Vector3(pose.px, pose.py + hit.d, pose.pz);
-    const hips = this.fk('hips', 'root', eulerQ(pose.hx + hit.x * 0.25, pose.hy + hit.y * 0.3, pose.hz + hit.z * 0.25, ql), hipsOffset);
+    felt.x = springs.hitX.step(0, dt);
+    felt.y = springs.hitY.step(0, dt);
+    felt.z = springs.hitZ.step(0, dt);
+    felt.drop = springs.drop.step(0, dt);
+    const hips = new Vector3(pose.px, pose.py + felt.drop, pose.pz).add(body.rest.hips);
     // 속도 변화가 상체와 등과 날개에 남긴 관성. 다리가 먼저 가고 상체는 한 박자 늦게 따라온다
     // 첫 걸음에는 견줄 앞자리가 없다
-    if (!this.warm) this.lastHips.copy(hips.p);
-    const vel = worldVelocity.clone().addScaledVector(hips.p.clone().sub(this.lastHips), dt > 0 ? 1 / dt : 0);
+    if (!this.warm) this.lastHips.copy(hips);
+    const vel = worldVelocity.clone().addScaledVector(hips.clone().sub(this.lastHips), dt > 0 ? 1 / dt : 0);
     const acc = this.warm && dt > 0 ? vel.clone().sub(this.lastVel).divideScalar(dt) : new Vector3();
-    this.lastHips.copy(hips.p);
+    this.lastHips.copy(hips);
     this.lastVel.copy(vel);
     this.warm = true;
     springs.swayX.kick(clamp(-acc.z * dt * 0.95, -80, 80));
     springs.swayZ.kick(clamp(acc.x * dt * 0.95, -80, 80));
-    const sx = clamp(springs.swayX.step(0, dt), -13, 13);
-    const sz = clamp(springs.swayZ.step(0, dt), -13, 13);
-    this.fk('waist', 'hips', eulerQ(pose.wx + hit.x * 0.35 + sx * 0.5, pose.wy + hit.y * 0.35, pose.wz + hit.z * 0.35 + sz * 0.5, ql));
-    const chest = this.fk('chest', 'waist', eulerQ(pose.cx + hit.x * 0.4 + sx * 0.5, pose.cy + hit.y * 0.4, pose.cz + hit.z * 0.4 + sz * 0.5, ql));
-    this.fk('head', 'chest', eulerQ(pose.nx - this.gaze - hit.x * 0.5 - sx * 0.7, pose.ny - hit.y * 0.3, pose.nz - hit.z * 0.4 - sz * 0.7, ql));
-    this.fk('pack', 'chest', ql.identity());
-    this.fk('core', 'chest', ql.identity());
+    felt.swayX = clamp(springs.swayX.step(0, dt), -13, 13);
+    felt.swayZ = clamp(springs.swayZ.step(0, dt), -13, 13);
     springs.wingX.kick(clamp(acc.z * 0.12 + acc.y * 0.1, -14, 14));
     springs.wingZ.kick(clamp(acc.x * 0.1, -10, 10));
-    const wx = clamp(springs.wingX.step(0, dt), -22, 22);
-    const wz = clamp(springs.wingZ.step(0, dt), -16, 16);
+    felt.wingX = clamp(springs.wingX.step(0, dt), -22, 22);
+    felt.wingZ = clamp(springs.wingZ.step(0, dt), -16, 16);
+    felt.lift = springs.shoulder.step(0, dt) * 0.12;
+    copyPose(pose, this.last);
+    this.solve(pose);
+    this.held.p.copy(this.weapon.position);
+    this.held.q.copy(this.weapon.quaternion);
+    this.dress();
+  }
+
+  /** 맞은 몸이 꺾여 있으면 그 모양으로 다시 그린다. free는 땅을 딛지 않은 정도다. */
+  draw(free: number): void {
+    if (!this.flinch.on) return;
+    const { grip } = this.flinch;
+    const most = this.slip(this.held) + SLIP;
+    this.frames = this.shown;
+    this.bend(free, 1);
+    if (grip > 0 && this.slip(this.grasp) > most) {
+      // 다 꺾이면 붙들어 둔 칼에 팔이 닿지 않는다. 손이 칼을 놓치지 않는 데까지만 꺾는다
+      let [low, high] = [0, 1];
+      for (let i = 0; i < 5; i++) {
+        const mid = (low + high) / 2;
+        this.bend(free, mid);
+        if (this.slip(this.grasp) > most) high = mid;
+        else low = mid;
+      }
+      this.bend(free, low);
+    }
+    this.dress();
+    this.frames = this.ruled;
+  }
+
+  /** 마지막 자세를 share만큼 꺾어 다시 푼다. */
+  private bend(free: number, share: number): void {
+    const pose = { ...this.last };
+    this.flinch.apply(pose, free, share);
+    this.solve(pose, this.flinch.grip);
+  }
+
+  /** 그리는 칼의 자리. */
+  private get grasp(): Frame {
+    return { p: this.weapon.position, q: this.weapon.quaternion };
+  }
+
+  /** 칼을 쥔 손이 손잡이에서 떨어진 거리. 두 손으로 쥐었으면 더 벌어진 쪽이다. */
+  private slip({ p, q }: Readonly<Frame>): number {
+    const right = this.frame('handR').p.distanceTo(p);
+    if (this.last.two < 0.95) return right;
+    const { a } = this.tmp;
+    return Math.max(right, this.frame('handL').p.distanceTo(a.set(0, this.spec.offGrip, 0).applyQuaternion(q).add(p)));
+  }
+
+  /** 자세를 뼈의 자리로 푼다. grip만큼은 칼을 규칙의 자리에 붙들어 두고, 두 팔이 따라간다. */
+  private solve(pose: Pose, grip = 0): void {
+    const { body, q0, felt } = this;
+    const { swayX: sx, swayZ: sz, wingX: wx, wingZ: wz, lift } = felt;
+    const dims = body.proportions;
+    const ql = new Quaternion();
+    this.fk('root', null, q0.identity());
+    const hips = this.fk('hips', 'root', eulerQ(pose.hx + felt.x * 0.25, pose.hy + felt.y * 0.3, pose.hz + felt.z * 0.25, ql), new Vector3(pose.px, pose.py + felt.drop, pose.pz));
+    this.fk('waist', 'hips', eulerQ(pose.wx + felt.x * 0.35 + sx * 0.5, pose.wy + felt.y * 0.35, pose.wz + felt.z * 0.35 + sz * 0.5, ql));
+    const chest = this.fk('chest', 'waist', eulerQ(pose.cx + felt.x * 0.4 + sx * 0.5, pose.cy + felt.y * 0.4, pose.cz + felt.z * 0.4 + sz * 0.5, ql));
+    this.fk('head', 'chest', eulerQ(pose.nx - this.gaze - felt.x * 0.5 - sx * 0.7, pose.ny - felt.y * 0.3, pose.nz - felt.z * 0.4 - sz * 0.7, ql));
+    this.fk('pack', 'chest', ql.identity());
+    this.fk('core', 'chest', ql.identity());
     const open = pose.wo;
 
     // 칼
@@ -304,16 +382,20 @@ export class Rig {
     const edge = down.multiplyScalar(Math.cos(ro)).addScaledVector(turn, Math.sin(ro)).normalize();
     dir.applyQuaternion(chest.q);
     edge.applyQuaternion(chest.q);
-    const grip = new Vector3(pose.gx, pose.gy + 1.6, pose.gz).applyQuaternion(chest.q).add(chest.p);
-    this.weapon.position.copy(grip);
+    const palm = new Vector3(pose.gx, pose.gy + 1.6, pose.gz).applyQuaternion(chest.q).add(chest.p);
+    this.weapon.position.copy(palm);
     this.tmp.m.makeBasis(new Vector3().crossVectors(dir, edge), dir, edge);
     this.weapon.quaternion.setFromRotationMatrix(this.tmp.m);
+    if (grip > 0) {
+      palm.lerp(this.held.p, grip);
+      this.weapon.position.copy(palm);
+      dir.set(0, 1, 0).applyQuaternion(this.weapon.quaternion.slerp(this.held.q, grip));
+    }
 
-    for (const side of SIDES) this.solveArm(side, pose, chest, grip, dir);
+    for (const side of SIDES) this.solveArm(side, pose, chest, palm, dir);
     if (this.sight.on > 0.01) this.point(chest, body.rest.armL.clone().applyQuaternion(chest.q).add(chest.p), dims.upperArm, dims.foreArm);
     for (const side of SIDES) this.solveLeg(side, pose, hips, dims.thigh, dims.shin);
 
-    const lift = springs.shoulder.step(0, dt) * 0.12;
     for (const side of SIDES) {
       const s = side === 'L' ? 1 : -1;
       // 어깨 장갑은 팔을 반쯤만 따라간다
@@ -334,8 +416,11 @@ export class Rig {
     }
     this.fk('skirtB', 'hips', eulerQ(6 - wx * 0.4 + open * 10, 0, 0, ql));
 
-    // 뼈의 부모 기준 회전으로 되돌린다
-    for (const [name, bone] of Object.entries(body.bones) as [BoneName, Object3D][]) {
+  }
+
+  /** 뼈의 부모 기준 회전으로 되돌려 기체에 입힌다. */
+  private dress(): void {
+    for (const [name, bone] of Object.entries(this.body.bones) as [BoneName, Object3D][]) {
       const f = this.frame(name);
       const parentName = bone.parent?.name as BoneName | '';
       const parent = parentName ? this.frame(parentName) : null;

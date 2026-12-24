@@ -5,8 +5,8 @@ import type { BoneName } from './skeleton';
 import type { TearSlot } from '../parts/catalog';
 
 /** 묵언의 공격과 잔광의 공격. */
-export type MuteMove = 'slam' | 'sweep' | 'rush' | 'swarm' | 'leap' | 'hush' | 'hurl';
-export type AfterMove = 'twin' | 'wheel' | 'lance' | 'dive' | 'riposte' | 'storm' | 'crescent';
+export type MuteMove = 'slam' | 'sweep' | 'rush' | 'swarm' | 'leap' | 'hush' | 'hurl' | 'heave' | 'backhand' | 'stomp' | 'flail' | 'verdict';
+export type AfterMove = 'twin' | 'wheel' | 'lance' | 'dive' | 'riposte' | 'storm' | 'crescent' | 'feint' | 'spin' | 'needle' | 'requiem';
 export type FoeMove = MuteMove | AfterMove;
 
 /** 공격 안의 타격 하나. 시각은 모두 공격을 시작한 때부터 잰다. */
@@ -37,6 +37,8 @@ export interface Blow {
   jump?: { from: number; to: number; high: number };
   /** 솟는 힘을 잃은 몸이 떠 있는 상대를 노릴 때만 뛰어오른다. over는 상대보다 얼마나 높이 가나다. */
   vault?: { from: number; to: number; high: number; over: number };
+  /** 여명이 떠 있으면 그 높이까지 따라 솟구치며 친다. 지붕 위까지 노리고 자리를 잡지는 않는다. */
+  hoist?: { from: number; to: number; high: number; over: number };
 }
 
 /** 총구. out이 있으면 겨누지 않고 그쪽(기체 기준)으로 뿜는다. */
@@ -58,6 +60,8 @@ export interface Volley {
   spread: number;
   /** 상대가 갈 자리를 얼마나 내다보고 쏘나(0~1). */
   lead: number;
+  /** 이 자리를 뜯기면 공격은 남아도 이것은 쏘지 못한다. */
+  needs?: TearSlot;
 }
 
 /** 땅을 훑는 파동을 내는 때. */
@@ -66,6 +70,8 @@ export interface Pulse {
   speed: number;
   most: number;
   damage: number;
+  /** 이 자리를 뜯기면 공격은 남아도 이 파동은 나지 않는다. */
+  needs?: TearSlot;
 }
 
 /** 적의 공격. 맞는 순간이 분명하도록 타격마다 예고가 있다. */
@@ -79,6 +85,18 @@ export interface FoeAttack {
   tell?: number;
   volleys?: readonly Volley[];
   pulses?: readonly Pulse[];
+  /** 자세를 풀지 않고 다음 공격으로 넘어갈 수 있는 때. 없으면 여기서 끝나고 반드시 거둔다. */
+  link?: number;
+  /** 여명의 둘레를 옆으로 미끄러지는 때. 앞선 것부터 적는다. */
+  veers?: readonly Veer[];
+}
+
+/** 공격하면서 옆으로 미끄러진다. speed는 옆으로 가는 빠르기, keep은 지키려는 거리(m)다. */
+export interface Veer {
+  from: number;
+  to: number;
+  speed: number;
+  keep: number;
 }
 
 export const FOE_STAND: Pose = {
@@ -91,6 +109,14 @@ export const FOE_STAND: Pose = {
 };
 
 export const FOE_WALK: Partial<Pose> = { py: -1.15, hx: 15, wx: 10, nx: -26 };
+
+/** 두 손으로 철퇴를 가슴 앞에 곧게 세우고, 발로 땅을 긁으며 밀고 온다. */
+export const FOE_WARD: Pose = {
+  ...FOE_STAND,
+  py: -1.8, pz: 0.6, hx: 14, hy: 18, wx: 6, wy: -4, cx: 4, cy: -16, nx: -22, ny: 2,
+  gx: 1.0, gy: -2.4, gz: 3.3, az: -110, el: 66, ro: 20, two: 1, re: 58, le: 70,
+  lx: 2.7, ly: 0.2, lz: 2.0, rx: -2.8, ry: 0.4, rz: -2.6, air: 1, wo: 0.7, bo: 0.8,
+};
 
 export const FOE_DROP: Pose = { ...FOE_STAND, py: 0.5, hx: 4, wx: 0, cx: 2, nx: 10, air: 1, lx: 2.4, lz: 1.2, lp: 18, rx: -2.4, rz: -1.6, rp: 26, ly: 1.2, ry: 0.4, gx: -2.2, gy: 3.2, gz: 0.6, az: 0, el: 120, ro: 0, two: 1, bo: 1 };
 
@@ -122,6 +148,9 @@ export const FOE_IGNITE = new Clip('foe-ignite', [
 /** 억눌린 힘을 푼 뒤의 자세. 발이 땅에서 떨어지고 앞으로 쏠린다. */
 export const FOE_HOVER: Pose = { ...FOE_STAND, py: 0.5, hx: 18, wx: 10, cx: 10, nx: -32, lx: 2.2, ly: 1.0, lz: -0.2, lp: 26, rx: -2.3, ry: 1.7, rz: -1.8, rp: 38, wo: 0.7, bo: 0.6, air: 1 };
 
+/** 철퇴를 뒤로 감고 웅크린 몸. 돌진하기 전과, 승부수를 던지기 전에 온 힘을 모을 때 쓴다. 떠 있었어도 두 발로 땅을 딛는다. */
+export const FOE_COIL: Partial<Pose> = { py: -2.5, pz: -1.0, hx: 34, hy: -36, wx: 14, wy: -14, cx: 12, cy: -18, nx: -48, ny: 58, gx: -4.6, gy: -3.4, gz: -1.6, az: -140, el: 10, af: 64, ao: 36, at: -30, ae: 96, ly: 0, lz: 3.2, lp: 0, ry: 0, rz: -3.4, rp: 0, wo: 0.5, bo: 0.3, air: 0 };
+
 export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
   slam: {
     needs: 'shoulders',
@@ -135,6 +164,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
       { t: 2.7, pose: { ...F } },
     ], 0.06, FOE_STAND),
     blows: [{ aim: [0, 0.9], tell: 0.68, lunge: [0.95, 1.15, 5], hit: [1.06, 1.16], damage: 31, shove: 34, slam: { at: 1.14, radius: 9.5 } }],
+    link: 1.36,
   },
   sweep: {
     clip: new Clip('foe-sweep', [
@@ -146,11 +176,12 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
       { t: 2.3, pose: { ...F } },
     ], 0.06, FOE_STAND),
     blows: [{ aim: [0, 0.78], tell: 0.5, lunge: [0.78, 1.0, 7], hit: [0.86, 1.03], damage: 25, shove: 42 }],
+    link: 1.16,
   },
   rush: {
     needs: 'legs',
     clip: new Clip('foe-rush', [
-      { t: 0.55, ease: 'inout', pose: { py: -2.5, pz: -1.0, hx: 34, hy: -36, wx: 14, wy: -14, cx: 12, cy: -18, nx: -48, ny: 58, gx: -4.6, gy: -3.4, gz: -1.6, az: -140, el: 10, af: 64, ao: 36, at: -30, ae: 96, lz: 3.2, rz: -3.4, wo: 0.5, bo: 0.3 } },
+      { t: 0.55, ease: 'inout', pose: FOE_COIL },
       { t: 0.7, ease: 'out', pose: { py: -2.7, hx: 38, bo: 1, wo: 1 } },
       { t: 0.8, ease: 'in', pose: { py: -1.8, pz: 1.8, hx: 42, hy: -50, air: 0.8, lz: 2.6, ly: 0.3, rz: -3.8, rp: 30, ry: 0.3 } },
       { t: 1.3, ease: 'linear', pose: { hx: 40 } },
@@ -158,6 +189,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
       { t: 2.3, pose: { ...F } },
     ], 0.04, FOE_STAND),
     blows: [{ aim: [0, 0.72], tell: 0.42, lunge: [0.74, 1.32, 34], far: 72, hit: [0.78, 1.34], damage: 20, shove: 50, body: true }],
+    link: 1.42,
   },
   /** 허리를 숙이고 등의 발사대를 하늘로 연다. */
   swarm: {
@@ -171,6 +203,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
     aim: [0, 1.4],
     tell: 0.3,
     volleys: [{ at: 0.55, round: SWARM, count: 14, gap: 0.055, from: MUTE_RACKS, spread: 0.3, lead: 0 }],
+    link: 1.45,
   },
   /** 등의 분사구로 솟아올라 머리 위에서 내리꽂는다. */
   leap: {
@@ -187,6 +220,7 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
     ], 0.05, FOE_STAND),
     blows: [{ aim: [0, 1.5], turn: 6, tell: 1.28, lunge: [0.6, 1.62, 60], stop: 6.5, far: 110, hit: [1.6, 1.74], damage: 34, shove: 46, slam: { at: 1.7, radius: 13 }, jump: { from: 0.56, to: 1.7, high: 27 } }],
     pulses: [{ at: 1.72, speed: 62, most: 72, damage: 14 }],
+    link: 1.92,
   },
   /** 철퇴를 땅에 박아 신호를 끊는 파동을 잇달아 퍼뜨린다. */
   hush: {
@@ -214,13 +248,117 @@ export const FOE_ATTACKS: Readonly<Record<MuteMove, FoeAttack>> = {
     aim: [0, 0.8],
     tell: 0.36,
     volleys: [{ at: 0.85, round: SCRAP, count: 5, gap: 0.035, from: [{ bone: 'chest', at: [0, -1.5, 5.6] }], spread: 0.085, lead: 0.75 }],
+    link: 1.14,
+  },
+  /** 땅에 박힌 철퇴를 뒤로 끌었다가 하늘까지 퍼올린다. 코앞에 붙은 것과 낮게 떠 있는 것을 함께 걷어 올린다. */
+  heave: {
+    needs: 'shoulders',
+    clip: new Clip('foe-heave', [
+      { t: 0.32, ease: 'out', pose: { py: -3.1, pz: -0.7, hx: 26, hy: -30, wx: 14, wy: -12, cx: 14, cy: -16, nx: -38, ny: 44, gx: -3.7, gy: -3.2, gz: 2.0, az: -84, el: -30, ro: 120, two: 0, re: 50, af: 34, ao: 34, ae: 60, lz: 3.4, rz: -2.6, wo: 0.4, bo: 0.3 } },
+      { t: 0.54, ease: 'linear', pose: { hy: -36, cy: -20, az: -92, el: -34, bo: 1 } },
+      { t: 0.68, ease: 'in3', pose: { py: -1.7, pz: 1.2, hx: 4, hy: 2, wx: -2, wy: 4, cx: -4, cy: 6, nx: -10, ny: -8, gx: -1.0, gy: -0.6, gz: 4.8, az: -8, el: 12, ro: 170, two: 0.6, af: 10, lz: 3.0, rz: -3.2, air: 0.2 } },
+      { t: 0.8, ease: 'out', pose: { py: -0.3, hx: -16, hy: 12, wx: -12, wy: 6, cx: -18, cy: 10, nx: 14, ny: -16, gx: -0.8, gy: 4.0, gz: 2.4, az: 8, el: 98, ro: 180, two: 1, re: 76, le: 66, bo: 0.4, air: 0 } },
+      { t: 1.25, ease: 'out3', pose: { el: 112, gy: 4.5, bo: 0, wo: 0 } },
+      { t: 2.1, pose: { ...F } },
+    ], 0.05, FOE_STAND),
+    blows: [{ aim: [0, 0.5], turn: 6, tell: 0.26, lunge: [0.44, 0.7, 8], stop: 7, far: 26, hit: [0.61, 0.8], damage: 23, shove: 38, hoist: { from: 0.3, to: 1.0, high: 6, over: 0 } }],
+    link: 0.94,
+  },
+  /** 휘두른 철퇴의 무게에 끌려가지 않고, 허리를 되돌려 반대로 쓸어 온다. */
+  backhand: {
+    clip: new Clip('foe-backhand', [
+      { t: 0.34, ease: 'inout', pose: { py: -2.2, pz: -0.3, hx: 14, hy: 48, wx: 8, wy: 20, cx: 8, cy: 28, nx: -20, ny: -78, gx: 2.3, gy: -0.8, gz: 2.8, az: 140, el: 12, ro: -92, two: 0.8, re: 60, le: 56, lz: -2.4, rz: 3.2, wo: 0.4, bo: 0.3 } },
+      { t: 0.52, ease: 'linear', pose: { hy: 53, cy: 32, az: 146, bo: 1 } },
+      { t: 0.66, ease: 'in', pose: { py: -2.1, pz: 0.8, hx: 16, hy: -6, wx: 10, wy: -8, cx: 10, cy: -12, nx: -26, ny: 16, gx: -0.8, gy: -1.8, gz: 4.9, az: -4, el: -4, ro: -90, two: 0.3, lz: 3.4, rz: -2.4, air: 0.3 } },
+      { t: 0.78, ease: 'out', pose: { py: -2.0, hx: 14, hy: -40, wy: -18, cy: -26, ny: 66, gx: -4.0, gy: -1.6, gz: 1.8, az: -112, el: 4, two: 0, af: 30, ao: 60, ae: 30, bo: 0.2, air: 0 } },
+      { t: 1.25, ease: 'out3', pose: { hy: -46, cy: -30, az: -126, el: 8, bo: 0, wo: 0 } },
+      { t: 2.05, pose: { ...F } },
+    ], 0.06, FOE_STAND),
+    blows: [{ aim: [0, 0.48], turn: 6, tell: 0.24, lunge: [0.42, 0.68, 10], stop: 7, far: 26, hit: [0.59, 0.77], damage: 21, shove: 40 }],
+    link: 0.92,
+  },
+  /** 한 발을 높이 들어 땅을 구른다. 등 뒤에 붙거나 모은 칼을 쥐고 기다리는 것을 발밑부터 흔든다. */
+  stomp: {
+    needs: 'legs',
+    clip: new Clip('foe-stomp', [
+      { t: 0.36, ease: 'inout', pose: { py: -0.7, pz: -0.4, hx: -4, hy: 4, wx: -6, wy: 0, cx: -8, cy: 0, nx: -8, ny: 0, gx: -4.6, gy: -2.4, gz: 1.4, az: -76, el: 34, af: 20, ao: 56, ae: 40, lx: 2.2, ly: 4.4, lz: 2.4, lp: -14, rx: -1.9, rz: -0.6, air: 1, wo: 0.4, bo: 0.4 } },
+      { t: 0.6, ease: 'linear', pose: { ly: 5.2, hx: -7, bo: 0.9 } },
+      { t: 0.72, ease: 'in3', pose: { py: -2.9, pz: 0.8, hx: 20, wx: 12, cx: 12, nx: -30, gy: -3.6, el: 12, ly: 0, lz: 3.2, lp: 0, rx: -2.6, rz: -1.8 } },
+      { t: 0.8, ease: 'out', pose: { py: -3.3, hx: 23, air: 0, bo: 0 } },
+      { t: 1.2, ease: 'linear', pose: { py: -3.1 } },
+      { t: 1.9, pose: { ...F } },
+    ], 0.04, FOE_STAND),
+    blows: [],
+    aim: [0, 0.5],
+    tell: 0.3,
+    pulses: [{ at: 0.73, speed: 42, most: 52, damage: 11 }],
+    link: 1.02,
+  },
+  /** 장갑을 다 잃어 가벼워진 몸으로 좌우를 번갈아 휘두르며 밀고 들어온다. 끝은 두 손으로 내려찍고, 한참 숨을 고른다. */
+  flail: {
+    clip: new Clip('foe-flail', [
+      { t: 0.42, ease: 'inout', pose: { py: -1.9, pz: -0.4, hx: 14, hy: -46, wx: 8, wy: -18, cx: 8, cy: -26, nx: -22, ny: 76, gx: -4.4, gy: -1.6, gz: -1.0, az: -128, el: 12, ro: 90, two: 0, af: 50, ao: 30, ae: 60, lz: 3.0, rz: -3.0, wo: 0.3 } },
+      { t: 0.6, ease: 'linear', pose: { hy: -52, az: -136, bo: 1 } },
+      { t: 0.72, ease: 'in', pose: { py: -2.1, pz: 0.8, hx: 16, hy: 6, wx: 10, wy: 8, cx: 10, cy: 14, nx: -26, ny: -14, gx: -1.0, gy: -1.8, gz: 4.9, az: -6, el: -4, af: -20, ao: 50, ae: 40, lz: -1.4, rz: 3.6, air: 0.3 } },
+      { t: 0.84, ease: 'out', pose: { hx: 14, hy: 40, wy: 18, cy: 26, ny: -66, gx: 2.6, gy: -1.2, gz: 3.6, az: 108, el: 6, bo: 0.2, air: 0 } },
+      { t: 1.2, ease: 'out', pose: { hy: 50, cy: 30, gx: 2.3, gy: -0.8, gz: 2.8, az: 142, el: 12, ro: -92, two: 0.8, le: 56, bo: 1 } },
+      { t: 1.36, ease: 'in', pose: { hx: 16, hy: -6, wy: -8, cy: -12, nx: -26, ny: 16, gx: -0.8, gy: -1.8, gz: 4.9, az: -4, el: -4, ro: -90, two: 0.3, lz: 3.4, rz: -2.4, air: 0.3 } },
+      { t: 1.48, ease: 'out', pose: { hy: -40, wy: -18, cy: -26, ny: 66, gx: -4.0, gy: -1.6, gz: 1.8, az: -112, el: 4, two: 0, bo: 0.2, air: 0 } },
+      { t: 1.86, ease: 'out', pose: { hy: -50, az: -136, el: 12, ro: 90, gx: -4.4, gz: -1.0, bo: 1 } },
+      { t: 2.0, ease: 'in', pose: { hx: 16, hy: 6, wy: 8, cy: 14, nx: -26, ny: -14, gx: -1.0, gy: -1.8, gz: 4.9, az: -6, el: -4, lz: -1.4, rz: 3.6, air: 0.3 } },
+      { t: 2.12, ease: 'out', pose: { hy: 38, wy: 16, cy: 24, ny: -60, gx: 2.4, gy: -1.0, gz: 3.6, az: 100, el: 8, bo: 0.2, air: 0 } },
+      { t: 2.62, ease: 'inout', pose: { py: -0.2, pz: -0.8, hx: -11, hy: -4, wx: -10, wy: 0, cx: -15, cy: 0, nx: 12, ny: 4, gx: -0.8, gy: 4.6, gz: 0.0, az: 0, el: 130, ro: 0, two: 1, re: 80, le: 70, lz: 2.4, rz: -2.4, wo: 0.5, bo: 0.6 } },
+      { t: 2.86, ease: 'linear', pose: { hx: -13, el: 136, bo: 1 } },
+      { t: 3.0, ease: 'in3', pose: { py: -2.6, pz: 1.6, hx: 26, hy: 0, wx: 18, cx: 16, nx: -40, ny: 0, gx: -0.5, gy: -1.6, gz: 4.6, az: 0, el: -17, lz: 4.6, rz: -2.6, air: 0.4, bo: 0.5, wo: 0 } },
+      { t: 3.09, ease: 'out', pose: { py: -3.4, hx: 31, air: 0, bo: 0 } },
+      { t: 4.3, ease: 'linear', pose: { py: -3.2, hx: 33, cx: 20, nx: -28 } },
+      { t: 5.2, pose: { ...F } },
+    ], 0.05, FOE_STAND),
+    blows: [
+      { aim: [0, 0.56], turn: 7, tell: 0.3, lunge: [0.56, 0.8, 14], stop: 9, hit: [0.65, 0.83], damage: 13, shove: 22 },
+      { aim: [0.86, 1.2], turn: 8, tell: 0.94, lunge: [1.2, 1.44, 16], stop: 9, hit: [1.29, 1.47], damage: 13, shove: 22 },
+      { aim: [1.5, 1.84], turn: 8, tell: 1.58, lunge: [1.84, 2.08, 16], stop: 9, hit: [1.93, 2.11], damage: 13, shove: 22 },
+      { aim: [2.14, 2.8], turn: 6, tell: 2.5, lunge: [2.8, 3.0, 14], stop: 8, hit: [2.9, 3.01], damage: 24, shove: 40, slam: { at: 2.98, radius: 11 } },
+    ],
+  },
+  /** 마지막 승부. 세 번 뛰어 찍는다. 두 번은 잇달아 오고, 세 번째는 하늘에 오래 걸려 있다가 떨어진다. 다 쏟고 나면 무릎이 꺾인다. */
+  verdict: {
+    clip: new Clip('foe-verdict', [
+      { t: 0.5, ease: 'inout', pose: { py: -3.6, pz: -0.4, hx: 34, hy: -8, wx: 14, wy: -4, cx: 14, cy: -4, nx: -46, ny: 12, gx: -3.4, gy: -2.4, gz: 1.8, az: -70, el: 30, two: 1, re: 60, le: 50, lz: 2.6, rz: -2.6, wo: 0.8, bo: 0.5 } },
+      { t: 0.8, ease: 'linear', pose: { hx: 37, bo: 1, wo: 1 } },
+      { t: 1.1, ease: 'out', pose: { py: -0.2, pz: 0.4, hx: -10, wx: -8, cx: -14, nx: 12, gx: -0.8, gy: 4.5, gz: 0.2, az: 0, el: 134, ro: 0, ly: 2.6, lz: 0.6, lp: 20, ry: 2.2, rz: -2.2, rp: 40, air: 1 } },
+      { t: 1.55, ease: 'linear', pose: { hx: -13, el: 142 } },
+      { t: 1.7, ease: 'in', pose: { py: -2.8, pz: 1.4, hx: 28, wx: 18, cx: 16, nx: -40, gx: -0.5, gy: -1.7, gz: 4.6, el: -17, ly: 0, lz: 4.0, lp: 0, ry: 0, rz: -2.8, rp: 0, bo: 0.5 } },
+      { t: 1.8, ease: 'out', pose: { py: -3.4, hx: 31, air: 0, bo: 0.8 } },
+      { t: 2.05, ease: 'inout', pose: { py: -3.5, hx: 34, bo: 1 } },
+      { t: 2.3, ease: 'out', pose: { py: -0.2, pz: 0.4, hx: -10, wx: -8, cx: -14, nx: 12, gx: -0.8, gy: 4.5, gz: 0.2, el: 134, ly: 2.6, lz: 0.6, lp: 20, ry: 2.2, rz: -2.2, rp: 40, air: 1 } },
+      { t: 2.7, ease: 'linear', pose: { hx: -13, el: 142 } },
+      { t: 2.85, ease: 'in', pose: { py: -2.8, pz: 1.4, hx: 28, wx: 18, cx: 16, nx: -40, gx: -0.5, gy: -1.7, gz: 4.6, el: -17, ly: 0, lz: 4.0, lp: 0, ry: 0, rz: -2.8, rp: 0, bo: 0.5 } },
+      { t: 2.95, ease: 'out', pose: { py: -3.4, hx: 31, air: 0, bo: 0.8 } },
+      { t: 3.35, ease: 'inout', pose: { py: -3.8, hx: 38, wx: 16, cx: 18, nx: -48, bo: 1 } },
+      { t: 3.7, ease: 'out', pose: { py: -0.2, pz: 0.2, hx: -14, wx: -12, cx: -20, nx: 20, gx: -0.8, gy: 4.7, gz: -0.2, el: 142, ly: 3.4, lz: 1.0, lp: 18, ry: 2.4, rz: -2.2, rp: 36, air: 1 } },
+      { t: 4.75, ease: 'linear', pose: { hx: -17, cx: -23, el: 150 } },
+      { t: 4.92, ease: 'in3', pose: { py: -2.8, pz: 1.6, hx: 30, wx: 18, cx: 17, nx: -40, gx: -0.5, gy: -1.7, gz: 4.6, el: -17, ly: 0, lz: 4.2, lp: 0, ry: 0, rz: -2.8, rp: 0 } },
+      { t: 5.02, ease: 'out', pose: { py: -3.8, hx: 34, air: 0, bo: 0, wo: 0 } },
+      { t: 5.7, ease: 'inout', pose: { py: -4.5, pz: 0.4, hx: 26, wx: 16, cx: 22, nx: 26, lz: 2.8, rz: -3.2, rp: 28 } },
+      { t: 7.3, ease: 'linear', pose: { cx: 25, nx: 32 } },
+      { t: 8.2, pose: { ...F } },
+    ], 0.05, FOE_STAND),
+    blows: [
+      { aim: [0, 1.5], turn: 6, tell: 1.28, lunge: [0.86, 1.62, 60], stop: 6.5, far: 110, hit: [1.6, 1.74], damage: 14, shove: 30, slam: { at: 1.7, radius: 11 }, jump: { from: 0.82, to: 1.7, high: 22 } },
+      { aim: [1.95, 2.65], turn: 6, tell: 2.44, lunge: [2.1, 2.77, 60], stop: 6.5, far: 110, hit: [2.75, 2.89], damage: 14, shove: 30, slam: { at: 2.85, radius: 11 }, jump: { from: 2.07, to: 2.85, high: 18 } },
+      { aim: [3.1, 4.6], turn: 6, tell: 4.5, lunge: [3.45, 4.84, 60], stop: 6.5, far: 110, hit: [4.82, 4.96], damage: 24, shove: 48, slam: { at: 4.92, radius: 15 }, jump: { from: 3.4, to: 4.92, high: 40 } },
+    ],
+    pulses: [{ at: 1.72, speed: 62, most: 60, damage: 6, needs: 'legs' }, { at: 2.87, speed: 62, most: 60, damage: 6, needs: 'legs' }, { at: 4.94, speed: 62, most: 90, damage: 6, needs: 'legs' }],
   },
 };
 
+/** 뒤로 젖혀졌다가 한쪽 무릎이 땅을 찍고, 윗몸이 뒤늦게 무너져 내린다. */
 export const FOE_STAGGER = new Clip('foe-stagger', [
   { t: 0.12, ease: 'out', pose: { py: -1.5, pz: -1.6, hx: -20, hy: 16, wx: -14, wy: 12, cx: -18, cy: 14, nx: 22, ny: -20, gx: -5.4, gy: -1.2, gz: -1.4, az: -120, el: 26, af: 30, ao: 78, ae: 24, lz: -0.6, rz: -3.8, wo: 0.5 } },
-  { t: 0.5, ease: 'out', pose: { py: -2.6, pz: -0.8, hx: 14, hy: 10, wx: 12, wy: 6, cx: 16, cy: 6, nx: 14, ny: -8, gx: -5.0, gy: -4.4, gz: 0.6, az: -96, el: -14, af: 16, ao: 34, ae: 20, wo: 0.1 } },
-  { t: 1.45, ease: 'inout', pose: { py: -2.8, hx: 20, wx: 14, cx: 20, nx: 20 } },
+  { t: 0.44, ease: 'in', pose: { py: -4, pz: 0, hx: 6, hy: 10, wx: 8, wy: 6, cx: 8, cy: 6, nx: 2, ny: -8, gx: -5.0, gy: -3.4, gz: 0.6, az: -96, el: 0, af: 16, ao: 34, ae: 20, lz: 2.6, rz: -3.2, rp: 30, wo: 0.1 } },
+  { t: 0.62, ease: 'out', pose: { py: -4.4, hx: 18, wx: 14, cx: 20, nx: 22, gy: -3, el: 10, af: 6, ao: 20 } },
+  { t: 1.45, ease: 'inout', pose: { py: -4.3, hx: 21, wx: 15, cx: 22, nx: 18 } },
   { t: 2.05, pose: { ...F } },
 ], 0.03, FOE_STAND);
 

@@ -45,6 +45,20 @@ interface Stomp {
   impact: number;
 }
 
+/** 몸을 던져 스치고 지나가며 쏟아붓는다. 지나친 다음에는 낮게 늘어져 벨 틈을 준다. */
+interface Swoop {
+  tell: number;
+  cool: readonly [number, number];
+  range: readonly [number, number];
+  speed: number;
+  /** 여명을 이만큼(m) 지나치면 힘을 뺀다. 벽에 막혀도 seconds(초)가 지나면 그친다. */
+  past: number;
+  seconds: number;
+  /** 지나친 뒤에 늘어져 있는 시간(초). */
+  spent: number;
+  fire: Fire;
+}
+
 export interface TroopSpec {
   name: string;
   /** 이름 옆에 적는 한마디. 이름이 화면에 뜨는 큰 것만 있다. */
@@ -61,17 +75,26 @@ export interface TroopSpec {
   move: { how: 'hover'; keep: number; speed: number; above: number } | { how: 'walk'; keep: number; speed: number } | { how: 'stand' };
   /** 몸과 포를 돌리는 빠르기(초당 라디안). */
   turn: number;
+  /** 포를 이보다 더 숙이지 못한다. 없으면 거의 발밑까지 숙인다. */
+  dip?: number;
   fires: readonly Fire[];
   stomp?: Stomp;
+  swoop?: Swoop;
   /** 같은 종류가 동시에 겨눌 수 있는 수. 한꺼번에 쏘아 피할 틈이 없는 일을 막는다. */
   crew: number;
 }
+
+const DRONE_GUNS = [[-0.7, -0.75, 1.5], [0.7, -0.75, 1.5]] as const;
 
 export const TROOP: Readonly<Record<TroopKind, TroopSpec>> = {
   drone: {
     ...LORE.troops.drone, hull: 34, girth: 2.3, lo: -1.7, hi: 1.9, heart: 0, turn: 5, crew: 3,
     move: { how: 'hover', keep: 36, speed: 25, above: 10 },
-    fires: [{ round: { kind: 'slug', speed: 170, life: 0.7, damage: 0.9, impact: 2.6, girth: 0.4 }, tell: 0.4, count: 4, gap: 0.09, spread: 0.02, lead: 0.6, cool: [2.2, 4], range: [0, 85], from: [[-0.7, -0.75, 1.5], [0.7, -0.75, 1.5]] }],
+    fires: [{ round: { kind: 'slug', speed: 170, life: 0.7, damage: 0.9, impact: 2.6, girth: 0.4 }, tell: 0.4, count: 4, gap: 0.09, spread: 0.02, lead: 0.6, cool: [2.2, 4], range: [0, 85], from: DRONE_GUNS }],
+    swoop: {
+      tell: 0.6, cool: [7, 12], range: [20, 62], speed: 74, past: 2, seconds: 1.2, spent: 1.3,
+      fire: { round: { kind: 'slug', speed: 190, life: 0.5, damage: 1.1, impact: 3.4, girth: 0.4 }, tell: 0, count: 7, gap: 0.08, spread: 0.03, lead: 0.35, cool: [0, 0], range: [0, 85], from: DRONE_GUNS },
+    },
   },
   walker: {
     ...LORE.troops.walker, hull: 190, girth: 3, lo: 0, hi: 10.5, heart: 7, turn: 2.2, crew: 2,
@@ -87,7 +110,7 @@ export const TROOP: Readonly<Record<TroopKind, TroopSpec>> = {
     fires: [{ round: { kind: 'bolt', speed: 420, life: 0.6, damage: 12, impact: 34, girth: 0.9 }, tell: 1.35, count: 1, gap: 0, spread: 0, lead: 0.55, cool: [2.6, 4], range: [0, 210], from: [[0, 5.4, 7]], line: true }],
   },
   bastion: {
-    ...LORE.troops.bastion, hull: 4200, guard: 150, girth: 6.6, lo: 0, hi: 14, heart: 8.5, turn: 1.15, crew: 1,
+    ...LORE.troops.bastion, hull: 4200, guard: 150, girth: 6.6, lo: 0, hi: 14, heart: 8.5, turn: 1.15, dip: -0.25, crew: 1,
     move: { how: 'walk', keep: 40, speed: 8 },
     fires: [
       { round: { kind: 'slug', speed: 195, life: 0.8, damage: 0.55, impact: 2.6, girth: 0.4 }, tell: 0.4, count: 18, gap: 0.06, spread: 0.022, lead: 0.7, cool: [3.4, 5], range: [0, 120], from: [[-4.4, 7.2, 4.6], [4.4, 7.2, 4.6]] },
@@ -128,8 +151,17 @@ const SAG = 60;
 /** 드론이 오를 수 있는 끝. */
 const CEILING = 50;
 
-/** aim은 겨누는 중, burst는 쏘는 중, stomp는 발을 드는 중, stun은 균형을 잃고 굳은 것, cut은 신호가 끊겨 멈춘 것이다. */
-type TroopMode = 'arrive' | 'roam' | 'aim' | 'burst' | 'stomp' | 'stun' | 'cut' | 'gone';
+/** 내리꽂히는 것이 여명의 발보다 이만큼(m) 위를 스친다. 지나친 다음에도 이 높이에 늘어져 있어 칼이 닿는다. */
+const SKIM = 5;
+/** 여명의 몸에서 이만큼(m) 비켜 스친다. 곧장 가면 몸을 뚫고 지나간다. */
+const GRAZE = 6;
+/** 여명에게 이만큼(m) 다가갈 때까지 쏜다. 더 다가가면 몸을 돌려야 겨눌 수 있다. */
+const PARTING = 10;
+/** 동료와 이만큼(라디안) 넘게 벌어져 서면 더 벌리지 않는다. */
+const PINCER = 1.9;
+
+/** aim은 겨누는 중, burst는 쏘는 중, stomp는 발을 드는 중, swoop은 내리꽂히는 중, spent는 지나친 뒤 늘어진 것, stun은 균형을 잃고 굳은 것, cut은 신호가 끊겨 멈춘 것이다. */
+type TroopMode = 'arrive' | 'roam' | 'aim' | 'burst' | 'stomp' | 'swoop' | 'spent' | 'stun' | 'cut' | 'gone';
 
 /** 잡졸 한 대. */
 export class Troop implements Prey {
@@ -160,15 +192,18 @@ export class Troop implements Prey {
   walked = 0;
   /** 맞은 순간의 달아오름(0~1). 그림이 쓴다. */
   heat = 0;
-  /** 무기마다 다시 쏠 때까지. 마지막 칸은 발구르기다. */
+  /** 무기마다 다시 쏠 때까지. 마지막 칸은 발구르기나 내리꽂기다. */
   readonly cools: number[];
   /** 도는 쪽과, 쪽을 바꿀 때까지. */
   side: number;
   turnLeft = 0;
   /** 저마다 다른 박자. */
   readonly phase: number;
-  /** 떠밀리는 힘. */
+  /** 떠밀리는 힘과, 내리꽂히는 쪽, 내리꽂히면서 쏘는 곳과 스쳐 지나갈 곳. */
   readonly shove = new Vector3();
+  readonly dive = new Vector3();
+  readonly mark = new Vector3();
+  readonly by = new Vector3();
   calmed = 0;
 
   constructor(readonly id: number, readonly kind: TroopKind, x: number, y: number, z: number, yaw: number, threat: Threat, random: () => number) {
@@ -184,7 +219,7 @@ export class Troop implements Prey {
     this.side = random() < 0.5 ? -1 : 1;
     this.phase = random() * Math.PI * 2;
     // 나타나자마자 한꺼번에 쏘지 않게 처음 쏠 때를 흩어 둔다
-    this.cools = [...spec.fires, ...(spec.stomp ? [spec.stomp] : [])].map((f) => f.cool[0] * (0.3 + random() * 0.9));
+    this.cools = [...spec.fires, ...(spec.stomp ? [spec.stomp] : []), ...(spec.swoop ? [spec.swoop] : [])].map((f) => f.cool[0] * (0.3 + random() * 0.9));
   }
 
   get spec(): TroopSpec {
@@ -237,6 +272,7 @@ export class Troop implements Prey {
     this.mode = mode;
     this.t = 0;
     this.shots = 0;
+    this.dive.set(0, 0, 0);
   }
 }
 
@@ -332,9 +368,9 @@ export class Troops {
       return false;
     }
     t.shove.addScaledVector(dir, clamp(impact * 0.5, 0, 18));
-    if (impact >= FLINCH_AT && (t.mode === 'aim' || t.mode === 'burst')) {
+    if (impact >= FLINCH_AT && (t.mode === 'aim' || t.mode === 'burst' || t.mode === 'swoop')) {
       // 쏘려던 것을 놓치고 조금 뒤에 다시 겨눈다
-      t.cools[t.arm] = FLINCH + this.scene.random() * 0.8;
+      t.cools[t.mode === 'swoop' ? t.spec.fires.length : t.arm] = FLINCH + this.scene.random() * 0.8;
       t.go('roam');
     }
     return false;
@@ -383,11 +419,12 @@ export class Troops {
       t.v.multiplyScalar(Math.exp(-6 * dt));
       if (move.how === 'hover') t.v.y -= SAG * dt;
     }
+    else if (t.mode === 'swoop' || t.mode === 'spent') this.plunge(t, dt);
     else if (move.how === 'hover') {
       t.turnLeft -= dt;
       if (t.turnLeft <= 0) {
         t.turnLeft = 1.4 + random() * 2.2;
-        t.side = random() < 0.5 ? -1 : 1;
+        t.side = this.flank(t);
       }
       const to = Math.atan2(hero.at.x - t.at.x, hero.at.z - t.at.z);
       const ahead = clamp((this.far(t) - move.keep) * 1.2, -move.speed, move.speed * 1.5);
@@ -412,7 +449,7 @@ export class Troops {
       t.turnLeft -= dt;
       if (t.turnLeft <= 0) {
         t.turnLeft = 2 + random() * 3;
-        t.side = random() < 0.5 ? -1 : 1;
+        t.side = this.flank(t);
       }
       const across = sees ? t.side * (1 - Math.abs(ahead)) * 0.6 : 0;
       const k = follow(2.6, dt);
@@ -432,6 +469,44 @@ export class Troops {
     terrain.push(t.at, was, t.girth, move.how === 'hover' ? t.hi : t.hi - 1);
     terrain.hold(t.at);
     t.walked += Math.hypot(t.at.x - was.x, t.at.z - was.z);
+  }
+
+  /** 도는 쪽. 여명을 사이에 두고 가장 가까운 동료와 벌어지는 쪽으로 돌고, 넉넉히 벌어졌으면 그 동료와 같은 쪽으로 돌아 벌어진 채로 있는다. 혼자면 아무 쪽이나 돈다. */
+  private flank(t: Troop): number {
+    const { hero, random } = this.scene;
+    const round = (o: Troop): number => Math.atan2(o.at.x - hero.at.x, o.at.z - hero.at.z);
+    const mine = round(t);
+    const [next] = this.list.filter((o) => o !== t && !o.gone && !o.slack).map((o) => ({ o, off: wrapAngle(mine - round(o)) })).sort((a, b) => Math.abs(a.off) - Math.abs(b.off));
+    if (!next) return random() < 0.5 ? -1 : 1;
+    if (Math.abs(next.off) > PINCER) return next.o.side;
+    return next.off > 0 ? -1 : 1;
+  }
+
+  /** 내리꽂히는 것의 몸. 치솟아 겨누고, 여명의 곁을 스쳐 지나간 다음, 낮게 늘어진다. */
+  private plunge(t: Troop, dt: number): void {
+    const { hero } = this.scene;
+    const { tell, speed } = t.spec.swoop!;
+    if (t.mode === 'spent') {
+      const k = follow(8, dt);
+      t.v.x = lerp(t.v.x, 0, k);
+      t.v.z = lerp(t.v.z, 0, k);
+      t.v.y = lerp(t.v.y, clamp((hero.at.y + SKIM - t.at.y) * 3, -14, 14), k);
+    } else if (t.t < tell) {
+      const k = follow(6, dt);
+      t.v.set(lerp(t.v.x, 0, k), lerp(t.v.y, 7, k), lerp(t.v.z, 0, k));
+    } else t.v.copy(t.dive).multiplyScalar(speed);
+  }
+
+  /** to에 선 여명의 어느 곁을 스칠지 정한다. 돌던 쪽이 벽이나 구역의 끝에 막혔으면 반대쪽으로 간다. */
+  private skirt(t: Troop, to: Vector3): void {
+    const { terrain } = this.scene;
+    const way = this.b.copy(to).sub(t.at).setY(0).normalize();
+    const { x, z } = way;
+    const aside = (side: number): boolean => {
+      t.by.set(to.x + z * side * GRAZE, to.y + SKIM, to.z - x * side * GRAZE);
+      return terrain.clear(t.at, t.by, t.girth) && !terrain.hold(way.copy(t.by));
+    };
+    if (!aside(t.side) && !aside(-t.side)) aside(t.side);
   }
 
   /** 서로 겹치지 않게 벌린다. */
@@ -493,6 +568,12 @@ export class Troops {
           return;
         }
         if (off > 0.35 || !this.turnOf(t)) return;
+        const { swoop } = t.spec;
+        if (swoop && t.cools[fires.length]! <= 0 && far > swoop.range[0] && far < swoop.range[1] && t.at.y > scene.hero.at.y + SKIM && !this.list.some((o) => o.mode === 'swoop') && this.sees(t)) {
+          t.go('swoop');
+          scene.emit({ type: 'warn', kind: t.kind, at: t.core(new Vector3()), heavy: true });
+          return;
+        }
         const ready = fires.findIndex((f, i) => t.cools[i]! <= 0 && far >= f.range[0] && far <= f.range[1]);
         if (ready < 0 || !this.sees(t)) return;
         t.arm = ready;
@@ -530,6 +611,40 @@ export class Troops {
         t.go('roam');
         return;
       }
+      case 'swoop': {
+        const { tell, past, seconds, fire, cool, speed } = t.spec.swoop!;
+        if (t.t < tell) {
+          this.face(t, fire, turn * 1.6, dt);
+          return;
+        }
+        if (t.dive.lengthSq() === 0) {
+          // 꽂히기 시작하면 갈 곳도 쏘는 곳도 바꾸지 않는다. 그때 옆으로 비키면 빗나간다
+          const { hero } = scene;
+          const lead = (this.far(t) / speed) * fire.lead;
+          const run = new Vector3(hero.v.x, 0, hero.v.z).multiplyScalar(lead);
+          hero.trunk(t.mark).add(run);
+          this.skirt(t, this.a.copy(hero.at).add(run));
+          t.dive.copy(t.by).sub(t.at).normalize();
+          scene.emit({ type: 'swoop', at: t.core(new Vector3()), dir: t.dive.clone() });
+        }
+        const left = this.a.copy(t.mark).sub(t.core(this.b));
+        const ahead = left.x * t.dive.x + left.z * t.dive.z;
+        if (ahead > PARTING) {
+          // 건물에 밀려도 스칠 곳으로 간다
+          t.dive.copy(t.by).sub(t.at).normalize();
+          t.yaw = Math.atan2(left.x, left.z);
+          t.pitch = Math.atan2(left.y, Math.hypot(left.x, left.z));
+          for (; t.shots < fire.count && t.t - tell >= t.shots * fire.gap; t.shots++) this.shoot(t, fire, t.shots);
+        }
+        if (t.at.y <= scene.hero.at.y + SKIM) t.dive.setY(0).normalize();
+        if (ahead > -past && t.t < tell + seconds) return;
+        t.cools[fires.length] = cool[0] + scene.random() * (cool[1] - cool[0]);
+        t.go('spent');
+        return;
+      }
+      case 'spent':
+        if (t.t >= t.spec.swoop!.spent) t.go('roam');
+        return;
       case 'stun':
         if (t.t >= STUN) t.go('roam');
         return;
@@ -544,7 +659,7 @@ export class Troops {
     let kin = 0;
     let all = 0;
     for (const o of this.list) {
-      if (o.great || (o.mode !== 'aim' && o.mode !== 'burst')) continue;
+      if (o.great || (o.mode !== 'aim' && o.mode !== 'burst' && o.mode !== 'swoop')) continue;
       all++;
       if (o.kind === t.kind) kin++;
     }
@@ -556,7 +671,7 @@ export class Troops {
     const want = this.bearing(t, fire);
     const off = wrapAngle(want.yaw - t.yaw);
     t.yaw = wrapAngle(t.yaw + clamp(off, -rate * dt, rate * dt));
-    t.pitch += clamp(clamp(want.pitch, -0.9, 1.1) - t.pitch, -rate * dt, rate * dt);
+    t.pitch += clamp(clamp(want.pitch, t.spec.dip ?? -0.9, 1.1) - t.pitch, -rate * dt, rate * dt);
     return Math.abs(off);
   }
 

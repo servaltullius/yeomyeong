@@ -1,6 +1,7 @@
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Object3D, Vector3, type PerspectiveCamera } from 'three';
 import { rng } from '../core/math';
-import { NOISE_GLSL, SKY_GLSL } from '../gfx/world';
+import { NOISE_GLSL } from '../gfx/noise';
+import { SKY_GLSL } from '../gfx/world';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 /** 흩날리는 눈의 수. 싸움을 가리지 않을 만큼만 둔다. */

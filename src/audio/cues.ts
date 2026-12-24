@@ -487,7 +487,7 @@ const drop: Shot = {
 };
 
 const mount: Shot = {
-  kind: 'shot', id: 'mount', name: '부품을 달 때', when: '고른 부품이 몸에 붙을 때', loud: -20, power: 1,
+  kind: 'shot', id: 'mount', name: '부품을 달 때', when: '고른 부품이 몸에 붙을 때와, 날아오는 부품을 낚아챌 때', loud: -20, power: 1,
   takes: [
     brass('한 번 물리고 한 번 잠긴다', 1.46, MOUNT),
     tape('wrench', '임팩트 렌치', '철컥 맞물리고 드르륵 볼트를 조인다', 0.76, MOUNT),
@@ -560,7 +560,7 @@ const blast: Shot = {
 };
 
 const load: Shot = {
-  kind: 'shot', id: 'load', name: '장전', when: '무기를 다시 쓸 수 있게 될 때와, 어깨 포를 내려 겨눌 때', loud: -29, power: 0.6, lane: 'clear',
+  kind: 'shot', id: 'load', name: '장전', when: '무기를 다시 쓸 수 있게 될 때, 어깨 포를 내려 겨눌 때, 맞는 순간에 눌러 다음 칼이 맞물릴 때', loud: -29, power: 0.6, lane: 'clear',
   takes: [
     brass('물리고 잠긴다', 0.64, LOAD),
     original('gadget', '돌아가는 장전기', '철컥 돌아가 물린다', 0.47, LOAD),

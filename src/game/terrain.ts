@@ -365,7 +365,8 @@ export class Terrain {
   }
 
   private near(b: Block, x: number, z: number, more: number): boolean {
-    const r = Math.hypot(b.w, b.round ? 0 : b.d) / 2 + more;
+    // 모든 덩어리를 훑는 셈이라 느린 Math.hypot을 쓰지 않는다
+    const r = Math.sqrt(b.w * b.w + (b.round ? 0 : b.d * b.d)) / 2 + more;
     return Math.abs(x - b.x) <= r && Math.abs(z - b.z) <= r;
   }
 }

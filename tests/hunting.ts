@@ -57,11 +57,23 @@ export function meet({ kind = 'mute', seed = 1, worn = outfit(issued), rig = out
     hero.velocity.set(0, 0, 0);
     hero.yaw = Math.atan2(Math.sin(to + Math.PI), Math.cos(to + Math.PI));
   };
+  /** 무너지고 뜯기는 순간의 멈춤을 걷는다. 시험이 규칙을 곧바로 불러서 생긴 것이라, 그 뒤의 손이 멈춤에 걸리지 않게 한다. */
+  const wake = (): void => {
+    battle.freeze = 0;
+    battle.slowdown(1, 0);
+  };
   /** 상대를 무너뜨리고 고른 쪽에 선다. */
   const fell = (azimuth = 0, away = 11): void => {
     battle['topple']();
+    wake();
     post(azimuth, away);
     g.run(1 / 60);
+  };
+  /** 내구를 바닥내 마지막 숨으로 일어서게 하고, 덤비지 않게 붙잡는다. */
+  const gasp = (): void => {
+    battle['defy']();
+    g.run(6, () => ({}), () => battle.foe.mode === 'stalk');
+    g.hush();
   };
   /** 무너진 것이 풀려 다시 맞설 때까지 덤비지 않게 붙잡고 기다린다. */
   const recover = (): void => {
@@ -71,6 +83,7 @@ export function meet({ kind = 'mute', seed = 1, worn = outfit(issued), rig = out
   /** 이미 뜯긴 상대로 만든다. */
   const strip = (...slots: readonly TearSlot[]): void => {
     for (const slot of slots) battle['tear'](slot, true, foe.position.clone().setY(8), foe.position.clone().set(0, 0, 1));
+    wake();
     battle.drops.clear();
     g.events.length = 0;
   };
@@ -88,7 +101,7 @@ export function meet({ kind = 'mute', seed = 1, worn = outfit(issued), rig = out
     while (!done && battle.time - from < seconds) battle.play(1 / fps, { ...IDLE, ...intent() }, () => (done = until()));
     return battle.time - from;
   };
-  return { ...g, post, fell, recover, strip, flash, of, walk };
+  return { ...g, post, fell, gasp, recover, strip, flash, of, walk };
 }
 export type Hunt = ReturnType<typeof meet>;
 

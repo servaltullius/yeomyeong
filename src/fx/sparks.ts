@@ -19,12 +19,14 @@ export interface SparkBurst {
 
 /** 스스로 빛나며 식는 쇳물. 바닥에서 한 번 튄다. */
 const EMBER_GLSL = /* glsl */ `
+  float side = 1. - abs(vP.x), along = smoothstep(-1., .7, vP.y) * (1. - smoothstep(.85, 1., vP.y));
   float heat = 1. - vAge; vec3 c = mix(vC.rgb * vec3(1., .42, .2), vC.rgb, heat * heat);
   c = mix(c, vec3(max(c.r, max(c.g, c.b))) * vec3(1., .8, .52), smoothstep(.75, 1., heat) * .5);
   gl_FragColor = vec4(c * side * side * along * heat * vC.a * softFade(vZ, .35), 0.);`;
 /** 볕을 받아 희게 보이는 눈 알갱이. 뒤를 가리고, 돌 때마다 한 번씩 반짝인다. 떨어진 자리에 그대로 묻힌다. */
 const SNOW_GLSL = /* glsl */ `
-  float a = smoothstep(0., .5, side) * along * (1. - smoothstep(.72, 1., vAge)) * vC.a * softFade(vZ, .2);
+  float lump = length(vP) * (1. + .22 * sin(atan(vP.y, vP.x) * 3. + vC.r * 90.));
+  float a = (1. - smoothstep(.35, .95, lump)) * smoothstep(3., 12., vZ) * (1. - smoothstep(.72, 1., vAge)) * vC.a * softFade(vZ, .2);
   float glint = pow(.5 + .5 * sin(vAge * 21. + vC.r * 400.), 8.);
   gl_FragColor = vec4(vC.rgb * (whiteLit(.62) + whiteLit(1.) * glint * .7) * a, a);`;
 
@@ -70,7 +72,7 @@ void main(){
       /* glsl */ `
 varying vec2 vP; varying vec4 vC; varying float vAge, vZ; ${SOFT_GLSL} ${snow ? WHITE_GLSL : ''}
 void main(){
-  float side = 1. - abs(vP.x), along = ${snow ? '(1. - smoothstep(.5, 1., abs(vP.y)))' : 'smoothstep(-1., .7, vP.y) * (1. - smoothstep(.85, 1., vP.y))'};${snow ? SNOW_GLSL : EMBER_GLSL}
+${snow ? SNOW_GLSL : EMBER_GLSL}
 }`,
       { ...shared, uNow: this.uNow },
     );

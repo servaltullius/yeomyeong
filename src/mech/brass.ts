@@ -1,20 +1,25 @@
 // 황동 기계의 재료와, 어디에나 되풀이되는 장식. 몸과 무기와 유적이 함께 쓴다.
 import { Matrix4, Euler, Quaternion, Vector3 } from 'three';
-import type { Paint, Sink, Vec3 } from '../geo/solid';
+import { ribbon, shell, type RibbonSpec, type Shell, type ShellSpec } from '../geo/shell';
+import type { Paint, Placement, Sink, Vec3 } from '../geo/solid';
 
 export const BR = {
   /** 큰 겉판. 오래 닦이지 않은 황동. */
   brass: { color: 0x96743e, metal: 0.94, rough: 0.38 },
   /** 겉판 아래에 겹친 판과 관절 덮개. */
   bronze: { color: 0x5e452c, metal: 0.92, rough: 0.46 },
-  /** 닳아서 번쩍이는 테두리, 못, 얼굴의 높은 곳. */
+  /** 판의 말린 테두리와 볼트. 손이 닿아 겉판보다 조금 밝다. */
+  trim: { color: 0xa8834a, metal: 0.96, rough: 0.3 },
+  /** 눈이 먼저 갈 곳에만 쓴다. 화로의 테, 얼굴, 후광의 눈금. */
   gold: { color: 0xcda35a, metal: 0.98, rough: 0.25 },
   /** 판 사이로 보이는 속. */
   dark: { color: 0x241c15, metal: 0.75, rough: 0.55 },
+  /** 하늘로 열린 깊은 속. 열기가 올라와 눈이 쌓이지 않는다. 빛나는 면에는 재질이 눈을 얹지 않으므로 보이지 않을 만큼만 빛을 준다. */
+  pit: { color: 0x14100d, metal: 0, rough: 0.8, glow: 0.012 },
   /** 굴대와 뼈대. 검게 그을린 쇠. */
   iron: { color: 0x4b453d, metal: 0.9, rough: 0.42 },
-  /** 녹청이 뒤덮은 판. 큰 면에는 쓰지 않는다. */
-  verdigris: { color: 0x4a8574, metal: 0.25, rough: 0.7 },
+  /** 통 안을 드나드는 막대. 늘 닦여 번들거린다. */
+  rod: { color: 0x9c8f7c, metal: 1, rough: 0.16 },
   /** 증기와 등불의 빛. */
   amber: { color: 0xffa23c, metal: 0, rough: 0.4, glow: 5 },
   /** 새벽빛 보석. 여명의 심장과 눈. */
@@ -28,15 +33,12 @@ export const BR = {
 /** 묵언. 화산 밑에서 짓다 만 두 번째 황동 신. */
 export const AK = {
   shell: { color: 0x452e25, metal: 0.86, rough: 0.5 },
-  plate: { color: 0x2c211e, metal: 0.82, rough: 0.54 },
   bone: { color: 0x6f452c, metal: 0.92, rough: 0.4 },
   scorch: { color: 0x1b1614, metal: 0.6, rough: 0.68 },
   iron: { color: 0x3d3733, metal: 0.9, rough: 0.46 },
   edge: { color: 0xa2643a, metal: 0.95, rough: 0.3 },
   /** 묵언의 갈비 속에 매달린 심장. */
   heart: { color: 0xff2f1c, metal: 0, rough: 0.3, glow: 11 },
-  ember: { color: 0xff5a22, metal: 0, rough: 0.4, glow: 5 },
-  eye: { color: 0xff4020, metal: 0, rough: 0.3, glow: 16 },
 } as const satisfies Record<string, Paint>;
 
 /** 유적의 돌과 눈. */
@@ -109,6 +111,34 @@ export class Frame {
     return this;
   }
 
+  /** 굽은 장갑판. */
+  shell(spec: ShellSpec): Shell {
+    return shell(this.s, { ...spec, at: this.at(spec.at ?? [0, 0, 0]), rot: this.rot(spec.rot) });
+  }
+
+  /** 굽은 판 위에 새기는 띠. */
+  ribbon(on: Shell, spec: RibbonSpec): this {
+    ribbon(this.s, on, spec);
+    return this;
+  }
+
+  /** 이 자리 안의 다른 자리. */
+  sub(at: Vec3, rot: Vec3 = [0, 0, 0]): Frame {
+    return new Frame(this.s, this.at(at), this.rot(rot));
+  }
+
+  /** 굽은 판이 알려 준 자리. 이미 셈이 끝난 좌표라 그대로 쓴다. */
+  onto({ at, rot }: Required<Pick<Placement, 'at' | 'rot'>>): Frame {
+    return new Frame(this.s, at, rot);
+  }
+
+  /** a에서 b로 뻗은 자리. 안에서는 a가 0이고 +y가 b쪽이다. */
+  toward(a: Vec3, b: Vec3, roll = 0): Frame {
+    const [p, q] = [new Vector3(...this.at(a)), new Vector3(...this.at(b))];
+    const e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), q.sub(p).normalize()).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), roll * DEG)), 'YXZ');
+    return new Frame(this.s, [p.x, p.y, p.z], [e.x / DEG, e.y / DEG, e.z / DEG]);
+  }
+
   /** 겉(+z)을 보는 못 머리. */
   stud(at: Vec3, r = 0.06, paint: Paint = BR.gold): this {
     return this.lathe(at, [[r, 0], [r, r * 0.35], [r * 0.62, r * 0.8], [0, r * 0.95]], paint, { rot: [90, 0, 0], seg: 8 });
@@ -174,18 +204,5 @@ export class Frame {
   /** 여섯 모로 깎은 보석. 축이 +y다. */
   gem(at: Vec3, r: number, h: number, paint: Paint, rot: Vec3 = [0, 0, 0], seg = 6): this {
     return this.lathe(at, [[0, -h * 0.5], [r * 0.72, -h * 0.26], [r, h * 0.02], [r * 0.62, h * 0.34], [0, h * 0.5]], paint, { rot, seg });
-  }
-
-  /** 이음 고리가 끼워진 관. */
-  pipe(path: readonly Vec3[], r: number, paint: Paint = BR.bronze, collar: Paint = BR.gold, collars = 2): this {
-    this.tube(path, r, paint);
-    const ends = [0, path.length - 1].slice(0, collars);
-    for (const i of ends) {
-      const [a, b] = i === 0 ? [path[0]!, path[1]!] : [path[i]!, path[i - 1]!];
-      const d = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-      const e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d), 'YXZ');
-      this.lathe(a, [[r, 0], [r * 1.45, r * 0.1], [r * 1.45, r * 0.6], [r, r * 0.7]], collar, { rot: [e.x / DEG, e.y / DEG, e.z / DEG], seg: 14 });
-    }
-    return this;
   }
 }

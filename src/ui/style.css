@@ -56,6 +56,11 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 /* 불러오는 동안 */
 #boot { position: fixed; inset: 0; display: grid; place-items: end start; padding: 4.5rem; background: var(--dark); font-size: 1.25rem; transition: opacity .5s; }
 #boot.off { opacity: 0; pointer-events: none; }
+/* 불을 넣는 줄. 달아오른 만큼 길어지고, 그 위를 불씨가 지난다. transform만 움직여서, 짓느라 바쁜 동안에도 멈추지 않는다 */
+#boot::before, #boot::after { content: ''; position: absolute; left: 4.5rem; bottom: 3.6rem; width: 26rem; height: .16rem; background: var(--brass); transform-origin: left; transform: scaleX(var(--done, .02)); transition: transform .5s ease-out; }
+#boot::after { width: 2rem; background: linear-gradient(90deg, transparent, #fff3d0, transparent); transition: none; animation: ember 1.8s linear infinite; }
+#boot.off::after { animation: none; }
+@keyframes ember { from { transform: translateX(-2rem); opacity: 0; } 20%, 80% { opacity: .9; } to { transform: translateX(26rem); opacity: 0; } }
 
 /* 풀릴 때까지 남는 경고 */
 .alarm { position: absolute; left: 50%; top: 1rem; translate: -50% 0; max-width: 60rem; padding: .5rem 1.5rem; text-align: center; pointer-events: none; background: var(--red); color: var(--dark); font-weight: 800; }
@@ -85,8 +90,10 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 .title .date { top: calc(50% - .5rem); font-size: 1.5rem; }
 
 /* 멈춤과 알림 */
+/* 조작표의 틀 밑에 적는다. 다른 화면의 자리에 두면 틀의 아랫변에 걸친다 */
+.cover.pause > small { right: 6.5rem; bottom: 1.1rem; }
 .keys { position: absolute; right: 6rem; top: 50%; translate: 0 -50%; width: 37rem; }
-.keys div { display: flex; align-items: baseline; padding: .3rem 0; font-size: 1.375rem; }
+.keys div { display: flex; align-items: baseline; padding: .2rem 0; font-size: 1.25rem; }
 .keys dt { flex: 0 0 13rem; color: var(--brass); }
 .cover.notice > h2 { bottom: calc(50% + 1rem); font-size: 2.75rem; line-height: 1.15; font-weight: 800; }
 .cover.notice > p { top: calc(50% - .25rem); }

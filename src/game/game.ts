@@ -3,8 +3,8 @@ import { Ballot } from '../audio/picks';
 import type { ShotId } from '../audio/cues';
 import { Synth } from '../audio/synth';
 import { calm } from '../core/calm';
-import { clamp, follow } from '../core/math';
-import { View } from '../gfx/renderer';
+import { clamp, follow, lerp } from '../core/math';
+import type { View } from '../gfx/renderer';
 import { LORE } from '../lore';
 import { ENEMY, SLOTS, type Slot } from '../parts/catalog';
 import { advance, don, draft, dress, equip, felled, kept, owned, planned, refit, scar, stow, type Stock } from '../parts/hangar';
@@ -16,7 +16,7 @@ import { SPAN } from '../ui/scope';
 import { listen } from '../ui/touch';
 import { Bay } from './bay';
 import { Battle, IDLE, type BattleEvent } from './battle';
-import { Chase } from './chase';
+import { Chase, type Shot } from './chase';
 import { trace, type Result } from './ending';
 import type { Hud } from './hud';
 import { Input } from './input';
@@ -31,6 +31,8 @@ import { FIRST, PLAIN, type FoeKind } from './tune';
 type Phase = 'title' | 'play' | 'pause' | 'result' | 'room' | 'bay' | 'broken';
 
 const MAX_FRAME = 1 / 15;
+/** 싸우지 않을 때 한 프레임에 도시를 짓는 데 쓰는 시간(밀리초). */
+const SPARE = 5;
 /** 소리 고르는 방의 판이 가리는 폭. style.css의 .room과 같다. */
 const ROOM_SHARE = 0.5;
 /** 여명이 서 있기만 할 때. 이미 오른쪽에 서 있어 조금만 민다. */
@@ -84,7 +86,6 @@ const OPENING = { at: new Vector3(-13, 0, -30), look: new Vector3(0.5, 0, 10) };
 
 /** 한 판의 흐름. 규칙, 연출, 조작을 한 박자로 돌린다. */
 export class Game {
-  readonly view: View;
   readonly chase: Chase;
   readonly show: Show;
   readonly battle: Battle;
@@ -126,7 +127,7 @@ export class Game {
   private readonly sparrer = reader(Math.random, 0.04);
 
   constructor(
-    canvas: HTMLCanvasElement,
+    readonly view: View,
     private readonly hud: Hud,
     ui: HTMLElement,
     /** 모은 부품과 단 부품. */
@@ -136,10 +137,11 @@ export class Game {
     store.told = (why) => hud.warn(why ?? '');
     this.bay = new Bay(ui);
     this.room = new Room(ui, this.ballot, (text) => hud.note(text));
-    this.view = new View(canvas);
+    const { canvas } = view;
     this.chase = new Chase(this.view.camera);
     this.show = new Show(this.view, this.chase, hud, () => this.synth, () => this.clock);
-    this.eyes = { camera: this.view.camera, seam: (slot) => this.show.mark(slot), seat: (slot) => this.show.spot(slot) };
+    const { chase } = this;
+    this.eyes = { get staged() { return chase.staged; }, camera: this.view.camera, seam: (slot) => this.show.mark(slot), seat: (slot) => this.show.spot(slot) };
     this.battle = new Battle(this.show.hero, { kind: 'mute', actor: this.show.foe }, (e) => this.pending.push(e));
     this.input = new Input(canvas, () => this.phase === 'play');
     this.input.onRelease = () => {
@@ -261,6 +263,7 @@ export class Game {
     this.trial = this.spying = false;
     this.stand();
     this.phase = 'bay';
+    this.view.cut();
     this.view.aside(BAY_SHARE);
     this.spin = 0;
     Object.assign(this.stop, WHOLE);
@@ -399,6 +402,8 @@ export class Game {
     // 같은 날을 한 번 더 산다
     if (!this.trial) this.keep({ ...this.stock, days: this.stock.days + 1 });
     const { stock, battle, show, chase, hud, trial } = this;
+    // 첫 화면을 띄우자마자 나가면 덜 지은 건물이 남아 있을 수 있다
+    this.view.found();
     this.wake();
     this.synth?.recall();
     void this.input.capture();
@@ -420,6 +425,7 @@ export class Game {
     show.dress(stock.worn);
     chase.cancel();
     this.pending.length = 0;
+    this.view.cut();
     show.load(gear.rig, gear.cargo, () => this.view.render(0, this.clock));
     if (raid) {
       this.mission = new Mission(battle, (e) => this.pending.push(e));
@@ -492,6 +498,7 @@ export class Game {
 
   private finish(end: Result['end']): void {
     this.phase = 'result';
+    this.view.cut();
     this.battle.settle();
     this.backdrop = end === 'quit' ? 'frozen' : 'stand';
     this.hud.show(false);
@@ -560,7 +567,6 @@ export class Game {
     if (this.phase === 'broken') return;
     // 불러오느라 막혀 있던 화면의 첫 장은 이미 지난 때를 알려 준다. 시간은 거꾸로 흐르지 않는다
     const dt = clamp(real, 0, MAX_FRAME);
-    this.clock += dt;
     const { battle, show, chase, hud, input, view } = this;
     if (input.restart) {
       input.restart = false;
@@ -573,9 +579,11 @@ export class Game {
     const spar = this.phase === 'room' && this.backdrop === 'spar';
     if (this.phase === 'pause' || ((this.phase === 'room' || this.phase === 'result') && this.backdrop === 'frozen')) {
       if (this.phase === 'result') show.portraits.step();
-      view.render(0, this.clock);
+      // 시간이 서 있어 그림도 그대로다. 창의 크기나 구도가 바뀐 때만 다시 그린다
+      if (view.stale) view.render(0, this.clock);
       return;
     }
+    this.clock += dt;
     const playing = this.phase === 'play';
     // 적이 무너져 터질 때까지는 마지막 장면을 보여 준다
     const free = (playing || spar) && battle.foe.mode !== 'fall';
@@ -606,7 +614,8 @@ export class Game {
     }
     if ((intent.mx !== 0 || intent.mz !== 0) && battle.hero.mode !== 'attack') chase.yield();
     chase.crossing = battle.foePiercing;
-    chase.lag = battle.flashing && battle.heroAttackTime < 0.9 ? 0.3 : battle.foePiercing ? 0.6 : battle.hero.mode === 'dash' ? 0.55 : 1;
+    chase.lag = battle.flashing && battle.heroAttackTime < 0.9 ? 0.3 : battle.foePiercing ? 0.6 : battle.hero.mode === 'dash' || battle.veering ? 0.55 : 1;
+    chase.rounding = battle.veering;
     const { prey, aim } = battle;
     const held = prey && aim.held && prey.exposed ? prey.at.clone().setY(prey.level) : null;
     chase.update(dt, heroAt, show.hero.velocity, held, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 52, 1.35));
@@ -617,8 +626,11 @@ export class Game {
     show.purr = playing && this.clock - this.begunAt < WAKING ? 1 : PURR[spar ? 'play' : this.phase];
     show.frame(dt, stepped, battle);
     hud.update(dt, battle, this.eyes, this.trial ? DRILL : (this.mission?.goal ?? null));
-    // 공방과 결과 화면에 걸 부품 사진을 틈틈이 찍는다
-    if (!playing) show.portraits.step();
+    // 공방과 결과 화면에 걸 부품 사진과, 아직 덜 지은 도시를 틈틈이 만든다
+    if (!playing) {
+      show.portraits.step();
+      view.found(SPARE);
+    }
     view.render(dt, this.clock);
   }
 
@@ -699,16 +711,39 @@ export class Game {
       const side = new Vector3(e.dir.z, 0, -e.dir.x);
       const at = e.end.clone().addScaledVector(e.dir, 22).addScaledVector(side, 24).setY(e.end.y + 2.6);
       const left = e.at.clone();
-      const look = (): Vector3 => e.end.clone().lerp(left, 0.28).setY(e.end.y + 9.5);
+      // 베인 상대가 미끄러져 가도 터지는 순간에 화면 안에 있게 따라 본다
+      const look = (): Vector3 => e.end.clone().lerp(e.who === 'foe' ? foe.position : left, 0.28).setY(e.end.y + 9.5);
       this.chase.play({ at, look, fov: 46, in: 0, hold: 1.4, out: 0.6, drift: e.dir.clone().multiplyScalar(-1.4), yields: true });
+    } else if (e.type === 'defy') {
+      this.beside({ in: 0.3, hold: 0.7, out: 0.6 });
+    } else if (e.type === 'fall' && e.who === 'hero') {
+      // 무릎 꿇은 여명 곁의 땅바닥에서, 자기를 쓰러뜨린 것을 올려다본다. 길에서 기계에게 쓰러졌으면 볼 상대가 없다
+      if (this.battle.foeAlive) this.beside({ in: 0.6, hold: AFTERGLOW.lose + 1, out: 1 });
     } else if (e.type === 'fall' && e.who === 'foe') {
       const d = foe.position.clone().sub(hero.position).setY(0).normalize();
-      const side = new Vector3(d.z, 0, -d.x);
-      // 멀리서 쓰러뜨렸거나 맞고 밀려나도, 터지는 적이 화면 밖으로 나가지 않게 따라간다
-      const lead = Math.min(foe.position.distanceTo(hero.position) * 0.4, 6.5);
-      const mid = () => foe.position.clone().addScaledVector(d, -lead);
-      this.chase.play({ at: () => mid().addScaledVector(side, 27).addScaledVector(d, -9).setY(foe.position.y + 3), look: () => mid().setY(foe.position.y + 8.5), fov: 44, in: 0.35, hold: 3.6, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
+      // 마지막 한 방이 박히는 것을 때린 자리에서 먼저 보고, 세상이 느린 사이에 보던 쪽 옆으로 내려앉는다
+      const side = this.chase.side(d, foe.position);
+      // 베고 지나가 멈춰 선 여명까지는 함께 담는다. 더 멀리서 쓰러뜨렸으면 터지는 적만 따라간다
+      const both = foe.position.distanceTo(hero.position) < 46;
+      // 달리던 여명은 쓰러뜨린 뒤에도 미끄러지므로 둘 사이를 그때그때 다시 잰다
+      const apart = () => (both ? hero.position.clone().sub(foe.position).setY(0).clampLength(0, 56) : d.clone().multiplyScalar(-13));
+      const wide = () => Math.max(27, apart().length() * 1.05);
+      const mid = () => foe.position.clone().addScaledVector(apart(), 0.5);
+      this.chase.play({ at: () => mid().addScaledVector(side, wide()).addScaledVector(d, -9).setY(foe.position.y + 3), look: () => mid().setY(foe.position.y + 8.5), fov: 44, wait: 0.42, in: 0.7, hold: 3.1, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
     }
+  }
+
+  /** 맞선 두 몸의 옆, 땅바닥에서 올려다본다. 지금 카메라가 있는 쪽에 서고, 멀리 맞섰으면 여명의 등 쪽으로 물러나 둘을 함께 담는다. */
+  private beside(timing: Pick<Shot, 'in' | 'hold' | 'out' | 'yields'>): void {
+    const { hero, foe } = this.show;
+    const [a, b] = [hero.position, foe.position];
+    const d = b.clone().sub(a).setY(0);
+    const far = clamp((d.length() - 12) / 30, 0, 1);
+    d.normalize();
+    const side = new Vector3(d.z, 0, -d.x);
+    if (this.view.camera.position.clone().sub(a).dot(side) < 0) side.negate();
+    const at = a.clone().addScaledVector(d, -lerp(4, 15, far)).addScaledVector(side, lerp(21, 11, far)).setY(a.y + 2);
+    this.chase.play({ at, look: () => a.clone().lerp(b, 0.55).setY(lerp(a.y, b.y, 0.55) + 10), fov: 50, drift: d.multiplyScalar(0.9), ...timing });
   }
 
   /** 여명의 어깨 너머로 큰 적이 떨어질 자리를 본다. */

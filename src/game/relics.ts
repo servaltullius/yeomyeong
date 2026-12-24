@@ -4,7 +4,7 @@ import type { Slot } from '../parts/catalog';
 
 /** 한 번 쓸 때 바래는 양. 최대 내구에 대한 비율이다. 팔 포는 탄창 하나를 다 쏘았을 때의 값이다. */
 export const COST = {
-  swing: { rise: 0.004, sweep: 0.004, crash: 0.008, flash: 0.015 },
+  swing: { rise: 0.004, sweep: 0.004, crash: 0.008, veer: 0.004, thrust: 0.005, plunge: 0.008, flash: 0.015 },
   magazine: 0.015, volley: 0.018, cannon: 0.02, dash: 0.004, assault: 0.008, kick: 0.004, surge: 0.01,
 } as const;
 

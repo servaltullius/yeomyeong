@@ -1,4 +1,5 @@
 import { Mesh, Object3D, Vector3, type BufferGeometry, type Material } from 'three';
+import { weld } from '../geo/carve';
 import type { Vec3 } from '../geo/solid';
 
 /**
@@ -91,7 +92,7 @@ export class Body {
       bones[name] = bone;
       const geometry = parts[name];
       if (geometry) {
-        const mesh = new Mesh(geometry, material);
+        const mesh = new Mesh(weld(geometry), material);
         mesh.name = `${name}-mesh`;
         mesh.castShadow = true;
         mesh.receiveShadow = true;

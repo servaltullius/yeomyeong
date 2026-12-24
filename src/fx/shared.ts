@@ -1,4 +1,5 @@
 import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type IUniform } from 'three';
+import { NOISE_UNIFORMS } from '../gfx/noise';
 import { SUN_COLOR, SUN_DIR } from '../gfx/world';
 
 export type DepthUniforms = Record<'uDepth' | 'uResolution' | 'uNear' | 'uFar' | 'uTime' | 'uMirrored', IUniform>;
@@ -23,7 +24,7 @@ vec3 whiteLit(float lit){ return vec3(.27, .33, .43) + ${vec3(SUN_COLOR.r * 1.3,
 /** 색은 더하고 알파만큼 뒤를 가리는 재질. 알파 0이면 빛, 1이면 연기다. */
 export function fxMaterial(vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>): ShaderMaterial {
   return new ShaderMaterial({
-    vertexShader, fragmentShader, uniforms,
+    vertexShader, fragmentShader, uniforms: { ...uniforms, ...NOISE_UNIFORMS },
     // 진행 방향에 맞춰 펼친 조각은 감긴 방향이 뒤집힌다
     side: DoubleSide,
     transparent: true, depthWrite: false, depthTest: true,
@@ -57,13 +58,25 @@ export class SpriteRing {
   }
 
   push(...rows: readonly (readonly [number, number, number, number])[]): void {
-    rows.forEach((row, i) => this.data[i]!.set(row, this.head * 4));
+    const at = this.head * 4;
+    rows.forEach((row, i) => this.data[i]!.set(row, at));
+    // 그래픽 카드에는 새로 넣은 칸만 올린다. 잇닿은 칸은 한 묶음으로 잇는다
+    for (const a of this.attrs) {
+      const last = a.updateRanges.at(-1);
+      if (last && last.start + last.count === at) last.count += 4;
+      else a.addUpdateRange(at, 4);
+      a.needsUpdate = true;
+    }
     this.head = (this.head + 1) % this.capacity;
-    for (const a of this.attrs) a.needsUpdate = true;
   }
 
   clear(): void {
     for (const d of this.data) d.fill(0);
-    for (const a of this.attrs) a.needsUpdate = true;
+    for (const a of this.attrs) {
+      // 올리기 전에 새것이 태어나도 비운 칸이 함께 올라가게 통째로 적어 둔다
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, a.array.length);
+      a.needsUpdate = true;
+    }
   }
 }

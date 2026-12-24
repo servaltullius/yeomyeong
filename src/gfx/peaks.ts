@@ -1,5 +1,9 @@
-import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils } from 'three';
-import { NOISE_GLSL } from './world';
+import { BufferAttribute, BufferGeometry, ShaderMaterial, Sphere, UniformsLib, UniformsUtils, Vector3 } from 'three';
+import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
+import { PRESS_GLSL, PRESS_UNIFORMS } from './press';
+import { Quilt, type Patch } from './quilt';
+import { STONE_UNIFORMS } from './stone';
+import { READ_GLSL } from './stone.glsl';
 
 /** 격자 난수를 이은 부드러운 잡음. */
 function noise(x: number, y: number): number {
@@ -32,11 +36,14 @@ const PEAKS: readonly (readonly [number, number, number, number])[] = [
   [-88, 1800, 420, 620], [118, 1450, 560, 560], [-122, 1600, 600, 600], [150, 1750, 700, 640], [-155, 1850, 640, 620], [180, 2000, 760, 700],
 ];
 
+/** 둘레를 나누는 수. 등 뒤의 산은 그리지 않는다. */
+const PARTS = 12;
+
 /** 산이 시작하는 거리. 임무 전장이 있는 남쪽은 멀리 물러난다. */
 const foot = (deg: number): number => 640 + 420 * Math.max(0, Math.cos(((deg - 180) * Math.PI) / 180)) ** 3;
 
 /** 구름바다 위로 솟은 봉우리들. 안개와 햇빛은 하늘과 같은 식을 쓴다. */
-export function buildPeaks(): Mesh {
+export function buildPeaks(): Quilt {
   const [around, deep] = [760, 110];
   const position = new Float32Array((around + 1) * (deep + 1) * 3);
   const tops = PEAKS.map(([deg, r, h, w]) => [Math.sin((deg * Math.PI) / 180) * r, Math.cos((deg * Math.PI) / 180) * r, h, w] as const);
@@ -60,20 +67,20 @@ export function buildPeaks(): Mesh {
       k += 3;
     }
   }
-  const index: number[] = [];
+  const parts = Array.from({ length: PARTS }, (): number[] => []);
   for (let j = 0; j < deep; j++) {
     for (let i = 0; i < around; i++) {
       const p = j * (around + 1) + i;
-      index.push(p, p + around + 2, p + 1, p, p + around + 1, p + around + 2);
+      parts[Math.floor((i / around) * PARTS)]!.push(p, p + around + 2, p + 1, p, p + around + 1, p + around + 2);
     }
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(position, 3));
-  geometry.setIndex(index);
+  geometry.setIndex(parts.flat());
   geometry.computeVertexNormals();
   const material = new ShaderMaterial({
     fog: true,
-    uniforms: UniformsUtils.merge([UniformsLib.fog]),
+    uniforms: { ...UniformsUtils.clone(UniformsLib.fog), ...NOISE_UNIFORMS, ...STONE_UNIFORMS, ...PRESS_UNIFORMS },
     vertexShader: /* glsl */ `
 #include <common>
 #include <fog_pars_vertex>
@@ -87,35 +94,49 @@ void main(){
     fragmentShader: /* glsl */ `
 #include <common>
 ${NOISE_GLSL}
+${READ_GLSL}
+${PRESS_GLSL}
 #include <fog_pars_fragment>
 varying vec3 vP; varying vec3 vN;
 void main(){
   vec3 n = normalize(vN);
-  // 가는 등성이와 골을 법선에만 새긴다. 벼랑에서 늘어지지 않게 세 축을 모두 쓴다
-  vec3 q = vP * .021; const vec2 e = vec2(.13, 0.);
-  float a = fbm3(q);
-  vec3 g = vec3(a - fbm3(q + e.xyy), a - fbm3(q + e.yxy), a - fbm3(q + e.yyx));
-  float grit = vnoise3(vP * .19) - .5;
-  n = normalize(n + (g - n * dot(g, n)) * 4.6 + grit * .16);
-  float strata = vnoise(vec2(vP.y * .09 + a * 5., (vP.x + vP.z) * .004));
-  // 눈은 완만한 데 두껍게 앉고, 벼랑에는 비탈을 따라 흘러내린 줄기만 남는다
-  float lie = normalize(vN).y, chute = vnoise3(vec3(vP.x * .05, vP.y * .009 + a, vP.z * .05)) * .65 + vnoise3(vec3(vP.x * .13, vP.y * .02, vP.z * .13)) * .35;
-  float snow = smoothstep(.4, .62, lie * .62 + n.y * .34 + (chute - .5) * .34 + (a - .5) * .16 + grit * .07);
-  float sun = max(dot(n, SUN_DIR), 0.) * smoothstep(-.25, .3, dot(normalize(vN), SUN_DIR));
-  vec3 rock = mix(vec3(.07, .072, .082), vec3(.16, .145, .13), strata);
-  vec3 body = mix(rock, vec3(.8, .84, .92), snow);
+  vec3 base = n, gx = dFdx(vP), gy = dFdy(vP), dent = vec3(0.); vec2 hold = pow(abs(n.xz) + 1e-3, vec2(4.)); hold = max(hold / (hold.x + hold.y) - .06, 0.); hold /= hold.x + hold.y;
+  // 구워 둔 바위를 옆에서 비춘다. 동서와 남북 가운데 비탈이 마주 보는 쪽을 쓰고, 모서리에서만 둘을 섞는다. 높이의 축은 늘 위라서 켜가 눕는다
+  float high = 0., tone = 0.;
+  if (hold.x > 0.) { vec4 t = stone(ROCK, vP.zy, 360., gx.zy, gy.zy); vec2 d = slopeOf(t, 2.5); dent += vec3(0., d.y, d.x) * hold.x; high += t.z * hold.x; tone += t.w * hold.x; }
+  if (hold.y > 0.) { vec4 t = stone(ROCK, vP.xy + 130., 360., gx.xy, gy.xy); vec2 d = slopeOf(t, 2.5); dent += vec3(d, 0.) * hold.y; high += t.z * hold.y; tone += t.w * hold.y; }
+  // 같은 장을 네 배 가까이 키워 한 번 더 읽는다. 큰 골과 벼랑이 생기고 360미터마다 되풀이되던 것이 묻힌다
+  float east = smoothstep(.3, .7, hold.x); vec4 wide = vec4(0.);
+  if (east > 0.) { vec4 t = stone(ROCK, vP.zy + 77., 1310., gx.zy, gy.zy); vec2 d = slopeOf(t, 2.5); dent += vec3(0., d.y, d.x) * .8 * east; wide += t * east; }
+  if (east < 1.) { vec4 t = stone(ROCK, vP.xy + 77., 1310., gx.xy, gy.xy); dent += vec3(slopeOf(t, 2.5), 0.) * .8 * (1. - east); wide += t * (1. - east); }
+  dent *= 1. - .75 * smoothstep(.7, .93, base.y); // 완만한 눈밭에는 옆에서 비춘 결이 늘어지므로 죽인다
+  float broad = max(length(gx), length(gy)); n = normalize(n - (dent - n * dot(n, dent)) * mix(.62, .4, smoothstep(.4, 2., broad)));
+  float strata = smoothstep(.2, .75, tone * .75 + wide.w * .3);
+  // 눈은 완만한 데 두껍게 앉고, 벼랑에서는 팬 골과 턱 위에만 남는다. 등성이는 바람에 벗겨진다
+  // 문턱의 폭은 픽셀이 덮는 만큼 넓힌다. 먼 봉우리에서 눈과 바위가 한 픽셀씩 엇갈리지 않는다
+  float soft = .045 + .09 * smoothstep(.4, 2., broad), lie = base.y, snow = smoothstep(.515 - soft, .515 + soft, lie * .66 + n.y * .3 - (high - .37) * .75 - (wide.z - .37) * .55 + (stone(WEAR, vP.xz, 610., gx.xz, gy.xz).x - .5) * .3);
+  float sun = max(dot(n, SUN_DIR), 0.) * smoothstep(-.25, .3, dot(base, SUN_DIR));
+  vec3 rock = mix(vec3(.045, .048, .058), vec3(.2, .182, .162), strata);
+  vec3 body = mix(rock, vec3(.8, .84, .92) * (.9 + .2 * tone), snow);
   vec3 shade = mix(vec3(.1, .15, .25), vec3(.2, .27, .4), n.y * .5 + .5);
   vec3 col = body * (vec3(2.5, 1.45, .72) * sun + shade);
   // 멀수록 공기에 물들고, 발치는 구름바다에 잠긴다
   vec3 dir = normalize(vFogWorld - cameraPosition);
-  col = mix(col, fogTint(dir) * 1.05, .3 * smoothstep(700., 2100., length(vP.xz)) + .08);
+  col = mix(col, fogTint(normalize(vec3(dir.x, dir.y * .35, dir.z))) * 1.05, .62 * smoothstep(500., 1800., length(vP.xz)) + .12);
   float mist = (1. - smoothstep(10., 210., vP.y + (vnoise(vP.xz * .004) - .5) * 150.));
   col = mix(col, fogTint(dir) * 1.12, mist * .92);
   gl_FragColor = vec4(col, 1.);
   #include <fog_fragment>
+  gl_FragColor.rgb = pressed(gl_FragColor.rgb);
 }`,
   });
-  const mesh = new Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
+  const patches: Patch[] = [];
+  let start = 0;
+  for (const index of parts) {
+    patches.push({ start, count: index.length, ball: new Sphere().setFromPoints(index.map((i) => new Vector3().fromArray(position, i * 3))) });
+    start += index.length;
+  }
+  const all = new Quilt(geometry, patches, material);
+  all.renderOrder = 60;
+  return all;
 }

@@ -1,7 +1,8 @@
 import { Box3, BoxGeometry, Color, DoubleSide, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Texture, Vector2, Vector3, type InstancedMesh } from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { wrapAngle } from '../src/core/math';
+import { rng, wrapAngle } from '../src/core/math';
 import type { Chase } from '../src/game/chase';
+import { reader } from '../src/game/pilots';
 import { IDLE, make } from './ring';
 
 const motion = { matches: false };
@@ -60,13 +61,117 @@ describe('적을 잡은 카메라', () => {
     for (const x of [1, -1]) expect(hold(x, 1, true, 14).turn).toBeLessThan((150 * Math.PI) / 180);
   });
 
+  it.each([['한 번 꺾어 베어도', [0], [6]], ['꺾어 베고 곧바로 또 튀어도', [0, 27], [6]], ['잇달아 두 번 꺾어 베어도', [0, 36], [6, 44]]] as const)('적의 옆구리로 %s 반 초를 재어 초당 150도를 넘겨 돌지 않고, 적이 화면에 남는다', (_, hops, cuts) => {
+    for (const x of [1, -1]) {
+      for (const [kind, gap] of (['mute', 'after'] as const).flatMap((k) => [9, 14, 20].map((n) => [k, n] as const))) {
+        const g = make(3, rng(3), kind);
+        const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+        const chase = new ChaseClass(camera);
+        g.battle.reset();
+        g.battle.engage();
+        g.run(4, () => ({}), () => g.battle.foe.mode === 'stalk');
+        g.hush();
+        g.stand(gap);
+        chase.snap(0, g.hero.position);
+        const film = (): void => {
+          chase.rounding = g.battle.veering;
+          // 게임이 하는 대로, 튀고 도는 동안에는 몸을 늦게 따라간다
+          chase.lag = g.battle.hero.mode === 'dash' || g.battle.veering ? 0.55 : 1;
+          chase.update(1 / 60, g.hero.position, g.hero.velocity, g.foe.position, 0, 0, g.hero.pose.bo);
+          camera.updateMatrixWorld();
+        };
+        for (let i = 0; i < 120; i++) film();
+        const facing = (): number => Math.atan2(-camera.matrixWorld.elements[8]!, -camera.matrixWorld.elements[10]!);
+        const turns: number[] = [];
+        for (let i = 0; i < 90; i++) {
+          const side = i < hops.at(-1)! + 18 ? x : 0;
+          const was = facing();
+          g.battle.play(1 / 60, { ...IDLE, mx: -Math.cos(chase.steer) * side, mz: Math.sin(chase.steer) * side, dash: hops.some((at) => at === i), slash: cuts.some((at) => at === i) }, () => g.battle.freeze > 0);
+          film();
+          turns.push(Math.abs(wrapAngle(facing() - was)) * 60);
+          expect(Math.abs(g.foe.position.clone().setY(10).project(camera).x)).toBeLessThan(0.6);
+        }
+        expect(g.events.filter((e) => e.type === 'swing' && e.move === 'veer').length, `${kind} ${gap}m`).toBe(cuts.length);
+        for (let i = 0; i + 30 <= turns.length; i++) expect(turns.slice(i, i + 30).reduce((a, b) => a + b, 0) / 30).toBeLessThan((150 * Math.PI) / 180);
+      }
+    }
+  });
+
+  it('베고 지나친 뒤 연출 시점에서 돌아올 때 여명의 몸을 뚫지 않고, 적을 화면에서 놓치지 않는다', () => {
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    const [hero, foe, still] = [new Vector3(0, 0, 0), new Vector3(0, 0, 20), new Vector3()];
+    chase.snap(0, hero);
+    const step = (seconds: number, look: () => void = () => {}): void => {
+      for (let i = 0; i < seconds * 60; i++) {
+        chase.update(1 / 60, hero, still, foe, 0, 0, 0);
+        camera.updateMatrixWorld();
+        look();
+      }
+    };
+    step(2);
+    // 적을 가르며 건너편으로 지나가고, 카메라는 그 앞에서 돌아본다
+    hero.set(0, 0, 50);
+    chase.play({ at: new Vector3(24, 3, 72), look: new Vector3(0, 9.5, 42), fov: 46, in: 0, hold: 1.4, out: 0.6, yields: true });
+    let [near, lost] = [Infinity, 0];
+    // 가르는 동안에는 따라가는 것도 늦추고, 맞은 자리에 다가서서 붙든다
+    chase.lag = 0.3;
+    chase.bear(() => foe, 0.6, 0.5);
+    // 여명을 다시 움직이면 보던 것을 서둘러 거둔다. 그사이에 평소 시점이 건너편까지 돌아가 있어야 한다
+    step(0.6);
+    chase.lag = 1;
+    chase.yield();
+    step(1.5, () => {
+      near = Math.min(near, camera.position.distanceTo(hero.clone().setY(10)));
+      const s = foe.clone().setY(9).project(camera);
+      if (Math.abs(s.x) > 1 || Math.abs(s.y) > 1 || s.z > 1) lost++;
+    });
+    expect(near).toBeGreaterThan(20);
+    expect(lost).toBe(0);
+  });
+
+  it('서로 뚫고 지나가며 싸워도 화면이 채찍처럼 돌지 않고, 덤비는 상대가 화면을 벗어나지 않는다', () => {
+    for (const kind of ['mute', 'after'] as const) {
+      const g = make(5, undefined, kind);
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      g.battle.reset();
+      chase.snap(0, g.hero.position);
+      g.battle.engage();
+      const pilot = reader(rng(5), 0.2);
+      let [fastest, tells, lost, whips, all] = [0, 0, 0, 0, 0];
+      g.run(60, () => {
+        const { foe, hero, battle } = g;
+        const before = chase.yaw;
+        chase.update(1 / 60, hero.position, hero.velocity, battle.foe.mode === 'drop' ? null : foe.position, 0, 0, hero.pose.bo);
+        camera.updateMatrixWorld();
+        const turn = (Math.abs(wrapAngle(chase.yaw - before)) * 60 * 180) / Math.PI;
+        fastest = Math.max(fastest, turn);
+        all++;
+        if (turn > 151) whips++;
+        if (battle.foe.mode === 'attack') {
+          tells++;
+          const seen = foe.position.clone().setY(foe.position.y + 9).project(camera);
+          if (Math.abs(seen.x) > 1 || seen.z > 1) lost++;
+        }
+        return pilot(battle, 1 / 60);
+      }, () => !g.battle.foeAlive || g.battle.hero.mode === 'down');
+      // 뚫고 지나가서 끝까지 빨리 돌아야 했던 때가 있다
+      expect(fastest, kind).toBeGreaterThan(140);
+      // 묶지 않으면 초당 800도를 넘는다. 150도를 넘는 것은 붙어서 함께 도는 잠깐뿐이다
+      expect(fastest, kind).toBeLessThan(400);
+      expect(whips / all, kind).toBeLessThan(0.04);
+      expect(lost / tells, kind).toBeLessThan(0.03);
+    }
+  });
+
   it('오른쪽으로 분사해 달려도 여명이 적을 가리지 않는다', () => {
-    const { gaps } = hold(1, 0, true, 2.6);
-    expect(Math.min(...gaps.slice(-30))).toBeGreaterThan(100);
+    // 팔과 무기까지 떨어져 보이는 폭이다. 앞으로 파고들며 달려도 같다
+    for (const ahead of [0, 1]) expect(Math.min(...hold(1, ahead, true, 2.6).gaps.slice(-30))).toBeGreaterThan(180);
   });
 
   it('다시 싸울 때 지난 판의 방향이 남지 않는다', () => {
-    const { chase } = hold(1, 0, false, 6);
+    const { chase } = hold(1, 0, false, 5);
     expect(Math.abs(chase.steer)).toBeGreaterThan(0.3);
     chase.snap(0, new Vector3());
     expect(chase.steer).toBe(0);
@@ -400,6 +505,30 @@ describe('잡졸의 등장과 잔해', () => {
     });
   });
 
+  it('거상은 높은 데서 발밑의 여명을 겨눠도 포를 제 가슴판에 박을 만큼 숙이지 않는다', async () => {
+    const { raid } = await import('./raid');
+    const lowest = (kind: 'bastion' | 'walker'): number => {
+      const r = raid({ seed: 1 });
+      r.mission.step = () => {};
+      r.hero.position.set(34, 0, -700);
+      r.battle.hero.hp = r.battle.hero.max = 1e6;
+      r.battle.troops.clear();
+      const t = r.battle.troops.deploy(kind, 34, -691, Math.PI);
+      let low = 0;
+      for (let i = 0; i < 60 * 6; i++) {
+        // 여명보다 높은 데 서야 내려다보고 겨눈다
+        t.at.set(34, 14, -691);
+        r.hero.position.set(34, 0, -700);
+        r.battle.play(1 / 60, IDLE, () => r.battle.freeze > 0);
+        low = Math.min(low, t.pitch);
+      }
+      return low;
+    };
+    expect(lowest('bastion')).toBeGreaterThan(-0.26);
+    // 보행기는 막힌 데가 없어 더 숙인다
+    expect(lowest('walker')).toBeLessThan(-0.26);
+  });
+
   it('곧게 솟는 유도탄은 포를 어디로 들든 등의 관 입에서 나온다', async () => {
     const { raid } = await import('./raid');
     const { TROOP } = await import('../src/game/troops');
@@ -460,6 +589,17 @@ describe('잡졸의 등장과 잔해', () => {
     expect(first!.object.parent).toBeNull();
     debris.clear();
     expect(debris.wrecks.length).toBe(0);
+  });
+
+  it('몸에서 벗겨진 부품은 준 겉으로 날아가고, 몸에 남은 것의 겉은 그대로다', async () => {
+    const { Debris } = await import('../src/fx/debris');
+    const [worn, plain] = [new MeshBasicMaterial(), new MeshBasicMaterial()];
+    const debris = new Debris(new Object3D(), new MeshBasicMaterial(), [new Color(), new Color()] as never);
+    const part = new Mesh(new BoxGeometry(1, 1, 1), worn);
+    debris.toss(part, new Vector3(0, 5, 0), new Vector3(), 0, plain);
+    debris.toss(part, new Vector3(0, 5, 0), new Vector3());
+    expect(debris.wrecks.map((w) => (w.object.children[0] as Mesh).material)).toEqual([plain, worn]);
+    expect(part.material).toBe(worn);
   });
 });
 

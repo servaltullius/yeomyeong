@@ -11,22 +11,27 @@ import { steady } from '../ui/press';
 import { Rift } from '../ui/rift';
 import { BRASS, DIM, Scope, fade } from '../ui/scope';
 import type { Battle } from './battle';
-import { Dials } from './dials';
+import { CALL, Dials, MEMO, SILL, taken } from './dials';
 import { ending, times, trace, type Result } from './ending';
 import type { Mount } from './events';
 import type { Goal } from './mission';
 import type { Arm } from './readout';
+import { NOTCH } from './ring';
 import { Sight, type Eyes } from './sight';
 import type { FoeKind, Trait } from './tune';
 
 /** 조작 안내. 처음에는 싸우는 데 꼭 필요한 것만, 나머지는 멈춤 화면에 적는다. */
 const KEYS = [['WASD', '이동'], ['Space', '상승'], ['Shift', '회피'], ['Shift 누르기', '돌격'], ['우클릭 누르기', '모아치기']] as const;
-const MORE = [['좌클릭', '왼팔 무기'], ['우클릭', '벤다'], ['Q', '어깨 무기'], ['E', '등의 포'], ['F 누르기', '떨어진 부품 박기'], ['R', '수리'], ['Tab', '표적 붙잡기와 놓기'], ['휠', '옆 표적으로']] as const;
+const MORE = [['좌클릭', '왼팔 무기'], ['우클릭', '오른손 무기'], ['띠에 들 때 Shift', '승부수를 간파한다'], ['맞는 순간 우클릭', '다음 타격이 세진다'], ['회피 중 우클릭', '돌아 나가며 친다'], ['돌격 중 우클릭', '꿰뚫는다'], ['걷어찬 뒤 우클릭', '곧장 내리찍는다'], ['걷어찬 뒤 Space', '높이 솟는다'], ['위에서 우클릭', '내리꽂는다'], ['Q', '어깨 무기'], ['E', '등의 포'], ['F 누르기', '떨어진 부품 박기'], ['R', '수리'], ['Tab', '표적 붙잡기와 놓기'], ['휠', '옆 표적으로']] as const;
 
+/** 처음 그 몸이 됐을 때 한 번만 일러 주는, 그때 누르면 나오는 것. */
+const HINTS = { stake: '붉은 원이 띠에 들 때 Shift를 누르면 상대가 무너진다', hit: '맞는 순간에 다시 우클릭하면 다음 타격이 세진다', tear: '떨어지기 전에 F를 누르고 있으면 낚아챈다', dash: '지금 우클릭하면 옆으로 돌아 친다', assault: '돌격하며 우클릭하면 꿰뚫는다', kick: '걷어찬 뒤 우클릭은 내리찍기, Space는 높이 솟기', high: '위에서 우클릭하면 내리꽂는다' } as const;
 /** 이보다 긴 말은 읽을 수 있게 더 오래 띄운다. */
 const SHORT = 9;
 /** 새 장소의 이름을 띄우는 시간. */
 const BRIEF = 5;
+/** 띄운 것을 서둘러 거두는 데 드는 시간. */
+const HUSH = 0.35;
 
 /** 결과가 열리고 이만큼은 자판으로 단추를 누르지 못한다(ms). 싸우며 두드리던 키가 결과를 넘겨 버리지 않게 한다. */
 const DEAF = 450;
@@ -76,6 +81,7 @@ export class Hud {
   /** 처음 몇 번은 무엇을 해야 하는지 말로도 알려 준다. */
   private lessons = 3;
   private warnings = 2;
+  private readonly taught = new Set<keyof typeof HINTS>();
   /** 풀리지 않은 경고. 잠깐 뜬 안내가 지나가면 다시 이것을 적는다. */
   private woe = '';
   /** 이때까지는 자판으로 누른 것을 듣지 않는다. */
@@ -216,6 +222,14 @@ export class Hud {
     clearTimeout(this.quiet);
     this.quiet = setTimeout(() => { this.alarm.textContent = this.woe; }, 6000);
   }
+
+  /** 지금 몸에서 이어지는 칼을 처음 한 번만 일러 준다. 다른 안내가 떠 있으면 다음으로 미룬다. */
+  teach(what: keyof typeof HINTS): void {
+    if (!this.on || this.taught.has(what) || (this.memo.left > 0 && what !== 'stake')) return;
+    this.taught.add(what);
+    this.note(HINTS[what]);
+  }
+
   private quiet: ReturnType<typeof setTimeout> | undefined;
 
   loot(part: Part): void {
@@ -236,10 +250,11 @@ export class Hud {
     this.alarm.textContent = text;
   }
 
-  danger(): void {
+  /** 곧 때린다. 승부수는 띠에 들 때를 기다려야 하므로, 바로 피하라고 하지 않는다. */
+  danger(stake: boolean): void {
     // 소리 고르는 방의 싸움은 사람이 하는 것이 아니다
     if (!this.on) return;
-    if (this.lessons > 0) {
+    if (this.lessons > 0 && !stake) {
       this.lessons--;
       this.say('Shift로 피하기');
     }
@@ -284,9 +299,20 @@ export class Hud {
     return this.sight.ring.hit();
   }
 
+  /** 다음 칼에 힘이 맞물렸다. */
+  mesh(): void {
+    this.sight.ring.beat('mesh', NOTCH);
+  }
+
   /** 새 장소나 할 일을 잠깐 크게 띄운다. 할 일은 왼쪽 위에 남는다. 그동안 짧은 말은 비켜 있다. */
   announce(name: string, text: string): void {
     this.brief = { name, text, left: BRIEF };
+  }
+
+  /** 크게 띄운 장소의 이름과 떠 있던 안내를 거둔다. 상대가 온 힘을 모으거나 쓰러지는 동안에는 상대만 보여야 한다. */
+  hush(): void {
+    this.brief.left = Math.min(this.brief.left, HUSH);
+    this.memo.left = Math.min(this.memo.left, HUSH);
   }
 
   /** 시간이 부러진다. 계기가 여러 벌로 갈라졌다가 맞물린다. 움직임 줄이기를 켰으면 갈라지지 않는다. */
@@ -315,12 +341,18 @@ export class Hud {
     this.rift.step(dt);
     const { wide } = this.rift;
     this.scope.begin();
+    this.sight.ring.lid = this.called ? CALL.low : SILL;
     this.sight.draw(dt, battle, eyes, goal, wide);
     // 할 일을 가운데에 크게 띄우는 동안에는 왼쪽 위에 겹쳐 적지 않는다
-    this.dials.draw(dt, battle, this.brief.left > 0 ? null : goal);
+    this.dials.draw(dt, battle, this.brief.left > 0 ? null : goal, eyes.staged);
     this.dials.offer(battle);
     this.words(dt);
     for (const [x, y, alpha] of ECHOES) if (wide > 0.02) this.scope.echo(x * wide, y * wide, alpha * wide);
+  }
+
+  /** 크게 띄운 말이 화면에 있나. 할 일을 크게 띄우는 동안에는 비켜난다. */
+  private get called(): boolean {
+    return this.call.left > 0 && this.brief.left <= 0;
   }
 
   private words(dt: number): void {
@@ -330,14 +362,14 @@ export class Hud {
     if (brief.left <= 0) memo.left -= dt;
     brief.left -= dt;
     const top = -c.high / 2;
-    if (call.left > 0 && brief.left <= 0) {
+    if (this.called) {
       const alpha = fade(call.left, 0.3);
       // 선이 가운데에서 벌어지며 말이 나온다
       const wide = (c.measure(call.text, 29, true) / 2 + 40) * Math.min((call.long - call.left) / 0.12, 1);
-      for (const y of [top + 174, top + 210]) c.line([[-wide, y], [wide, y]], { width: 1.5, color: BRASS, alpha: alpha * 0.85 });
-      c.text(call.text, 0, top + 193, 29, { align: 'center', bold: true, alpha });
+      for (const y of [top + CALL.top, top + CALL.low]) c.line([[-wide, y], [wide, y]], { width: 1.5, color: BRASS, alpha: alpha * 0.85 });
+      c.text(call.text, 0, top + (CALL.top + CALL.low) / 2 + 1, 29, { align: 'center', bold: true, alpha });
     }
-    if (memo.left > 0 && brief.left <= 0) c.wrap(memo.text, 24, 760).forEach((row, i) => c.text(row, 0, top + 248 + i * 33, 24, { align: 'center', alpha: fade(memo.left) }));
+    if (memo.left > 0 && brief.left <= 0) this.whisper(memo.text, fade(memo.left));
     if (brief.left > 0) {
       const alpha = Math.min(fade(brief.left, 0.5), fade(BRIEF - brief.left, 0.2));
       const y = top + 230;
@@ -347,5 +379,18 @@ export class Hud {
       for (const side of [-1, 1]) c.gem(side * wide, y + 38, 6, { color: BRASS, alpha });
       c.wrap(brief.text, 25, 720).forEach((row, i) => c.text(row, 0, y + 66 + i * 33, 25, { align: 'center', alpha, color: DIM }));
     }
+  }
+
+  /** 안내 글. 겨눔 고리가 다니는 곳을 비켜, 조작 안내 바로 위에 자막처럼 적는다. 좁은 창에서는 양쪽 계기의 위로 올라간다. */
+  private whisper(text: string, alpha: number): void {
+    const { scope: c } = this;
+    const [hull, arms] = taken(c);
+    const between = 2 * Math.min(-hull![2], arms![0]) - 40;
+    const fits = between >= 420;
+    const rows = c.wrap(text, 24, Math.min(760, fits ? between : c.wide - 80));
+    const low = fits ? c.high / 2 - MEMO : Math.min(hull![1], arms![1]) - 30;
+    const y = low - (rows.length - 1) * 33;
+    c.shade(0, (y + low) / 2, Math.max(...rows.map((row) => c.measure(row, 24))) * 0.66 + 30, 34 + (low - y) * 0.7, 0.75 * alpha);
+    rows.forEach((row, i) => c.text(row, 0, y + i * 33, 24, { align: 'center', alpha }));
   }
 }

@@ -1,5 +1,7 @@
 // 잡졸을 그린다. 몸은 규칙의 자리를 따라가고, 다리는 발을 땅에 붙인 채 몸이 멀어지면 옮긴다.
-import { Color, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Color, type InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { weld } from '../geo/carve';
+import { herd } from '../gfx/herd';
 import { clamp, follow, smooth, Spring } from '../core/math';
 import { Debris } from '../fx/debris';
 import { GUARD } from '../mech/paints';
@@ -34,6 +36,11 @@ const GAITS: Readonly<Partial<Record<TroopKind, Gait>>> = {
   bastion: { leg: BASTION_LEG, sides: [[1, 1], [-1, 1], [1, -1], [-1, -1]], group: [0, 1, 1, 0], stride: 2.6, time: 0.42, lift: 2.4, pole: (x, z) => new Vector3(x * 0.7, 1, z * 0.6) },
 };
 
+/** 한 칼에 맞고 받는 기우는 빠르기(rad/s). 가벼운 것은 크게 젖혀지고 방벽은 조금만 밀린다. */
+const REEL: Readonly<Record<TroopKind, number>> = { drone: 9, walker: 6, turret: 2.6, bastion: 1.7 };
+/** 맞은 자리에서 이만큼 안에 있는 것이 맞은 것이다(m). */
+const TOUCH = 14;
+
 /** 디딜 자리가 딛고 있는 발과 겹치면 제 쪽으로 비킨다. */
 function spread(to: Vector3, other: Vector3, yaw: number, side: number, wide: number): void {
   const [cy, sy] = [Math.cos(yaw), Math.sin(yaw)];
@@ -66,6 +73,9 @@ interface Life {
   landed: boolean;
   /** 드론이 기운 각도. */
   lean: [number, number];
+  /** 맞아서 앞뒤와 옆으로 기운 각도. 싸움이 멈춘 동안에도 젖혀진다. */
+  pitch: Spring;
+  roll: Spring;
   /** 마지막으로 그린 부위들. 부서질 때 이 자리에서 조각을 뗀다. */
   drawn: { limb: Limb; m: Matrix4 }[];
 }
@@ -108,14 +118,15 @@ export class Squad {
   private readonly geometry: Readonly<Record<Limb, BufferGeometry>>;
   private readonly meshes: Readonly<Record<Limb, InstancedMesh>>;
   private readonly lives = new Map<number, Life>();
+  /** 마지막으로 그린 부대. */
+  private list: readonly Troop[] = [];
   private readonly tint = new Color();
 
   constructor(scene: Object3D, private readonly material: Material) {
-    this.geometry = Object.fromEntries(LIMBS.map((l) => [l, buildLimb[l]().toGeometry()])) as Record<Limb, BufferGeometry>;
+    this.geometry = Object.fromEntries(LIMBS.map((l) => [l, weld(buildLimb[l]().toGeometry())])) as Record<Limb, BufferGeometry>;
     this.meshes = Object.fromEntries(LIMBS.map((l) => {
-      const mesh = new InstancedMesh(this.geometry[l], material, MOST[l]);
+      const mesh = herd(this.geometry[l], material, MOST[l]);
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
       mesh.setColorAt(0, this.tint.setScalar(1));
       mesh.count = 0;
       mesh.visible = false;
@@ -171,8 +182,28 @@ export class Squad {
     return this.lives.get(id)?.drawn[0]?.m ?? null;
   }
 
-  /** dt는 게임이 흐른 시간. 멈춰 있을 때는 0이고, 그래도 자리는 다시 그린다. */
-  update(dt: number, list: readonly Troop[]): void {
+  /** at을 맞은 것이 dir 쪽으로 젖혀진다. power는 한 칼을 1로 한 세기다. */
+  jar(at: Vector3, dir: Vector3, power: number): void {
+    let near: Troop | null = null;
+    let least = TOUCH;
+    const core = v();
+    for (const t of this.list) {
+      const d = t.core(core).distanceTo(at);
+      if (t.gone || d >= least || !this.lives.has(t.id)) continue;
+      least = d;
+      near = t;
+    }
+    if (!near) return;
+    const life = this.lives.get(near.id)!;
+    const [c, s] = [Math.cos(near.yaw), Math.sin(near.yaw)];
+    const kick = REEL[near.kind] * clamp(power, 0.4, 2);
+    life.pitch.kick((dir.x * s + dir.z * c) * kick);
+    life.roll.kick(-(dir.x * c - dir.z * s) * kick);
+  }
+
+  /** dt는 게임이 흐른 시간. 멈춰 있을 때는 0이고, 그래도 자리는 다시 그린다. real은 실제로 흐른 시간이다. */
+  update(dt: number, list: readonly Troop[], real = dt): void {
+    this.list = list;
     for (const mesh of Object.values(this.meshes)) mesh.count = 0;
     for (const t of list) {
       if (t.gone) continue;
@@ -180,6 +211,8 @@ export class Squad {
       if (!life) this.lives.set(t.id, (life = this.born(t)));
       life.drawn.length = 0;
       this.settle(t, life, dt);
+      life.pitch.step(0, real);
+      life.roll.step(0, real);
       this.tint.setRGB(1 + t.heat * 3, 1 + t.heat * 1.9, 1 + t.heat * 1.2);
       if (t.kind === 'drone') this.drone(t, life, dt);
       else if (t.kind === 'turret') this.turret(t, life);
@@ -199,7 +232,7 @@ export class Squad {
       const at = this.home(t, gait!, sx, sz);
       return { at, from: at.clone(), to: at.clone(), t: 1 };
     });
-    return { feet, dip: new Spring(t.kind === 'bastion' ? 70 : 130, t.kind === 'bastion' ? 9 : 13), kick: 0, fired: t.fired, sag: 0, rear: 0, landed: t.mode !== 'arrive', lean: [0, 0], drawn: [] };
+    return { feet, dip: new Spring(t.kind === 'bastion' ? 70 : 130, t.kind === 'bastion' ? 9 : 13), kick: 0, fired: t.fired, sag: 0, rear: 0, landed: t.mode !== 'arrive', lean: [0, 0], pitch: new Spring(120, 10), roll: new Spring(120, 10), drawn: [] };
   }
 
   /** 발을 디딜 자리. 몸이 가는 쪽으로 앞서 딛는다. */
@@ -251,14 +284,15 @@ export class Squad {
     life.lean[0] += (ahead * 0.014 - t.pitch * 0.5 - life.lean[0]) * k;
     life.lean[1] += (-across * 0.021 - life.lean[1]) * k;
     const at = t.at.clone().addScaledVector(Y, this.entry(t) + Math.sin(t.t * 2.6 + t.phase) * 0.14);
-    this.draw(life, 'drone', stand(at, t.yaw, 0, life.lean[0] - life.kick * 0.05, life.lean[1]));
+    this.draw(life, 'drone', stand(at, t.yaw, 0, life.lean[0] - life.kick * 0.05 + life.pitch.value, life.lean[1] + life.roll.value));
   }
 
   private turret(t: Troop, life: Life): void {
     const at = t.at.clone().addScaledVector(Y, this.entry(t));
     this.draw(life, 'turretBase', stand(at, t.phase));
-    this.draw(life, 'turretHead', stand(at, t.yaw));
-    this.draw(life, 'turretGun', this.gun(stand(at, t.yaw), t, life.kick * 1.5));
+    const head = stand(at, t.yaw, 0, life.pitch.value, life.roll.value);
+    this.draw(life, 'turretHead', head);
+    this.draw(life, 'turretGun', this.gun(head, t, life.kick * 1.5));
   }
 
   /** 몸에 얹혀 위아래로 드는 포. */
@@ -284,7 +318,7 @@ export class Squad {
     if (!big) life.feet.forEach((f, i) => { if (f.t < 1) sway -= Math.sin(f.t * Math.PI) * sides[i]![0]; });
     const at = t.at.clone().addScaledVector(Y, drop + clamp(dip, -1.6, 1.2) - life.sag * (big ? 1.7 : 1) + life.rear * 1.3);
     const speed = (t.v.x * Math.sin(t.yaw) + t.v.z * Math.cos(t.yaw)) / 10;
-    const body = stand(at, t.yaw, t.heart * 0.6, (big ? 0.02 : 0.07) * speed - life.rear * 0.15 - life.kick * (big && t.arm === 2 ? 0.05 : 0.02) + life.sag * (big ? -0.2 : 0.07), sway * 0.05 + life.sag * 0.1);
+    const body = stand(at, t.yaw, t.heart * 0.6, (big ? 0.02 : 0.07) * speed - life.rear * 0.15 - life.kick * (big && t.arm === 2 ? 0.05 : 0.02) + life.sag * (big ? -0.2 : 0.07) + life.pitch.value, sway * 0.05 + life.sag * 0.1 + life.roll.value);
     this.draw(life, big ? 'bastionHull' : 'walkerBody', big ? body : body.clone().multiply(new Matrix4().makeTranslation(0, t.heart, 0)));
     const heavy = (big && t.arm === 2) || (!big && t.arm === 1);
     this.draw(life, big ? 'bastionGuns' : 'walkerGuns', this.gun(body, t, life.kick * (heavy ? (big ? 1.3 : 0.5) : 0.12)));
@@ -296,8 +330,9 @@ export class Squad {
       const ankle = foot.clone().addScaledVector(Y, leg.ankle);
       const pole = gait.pole(sx, sz).applyQuaternion(turn);
       const joint = knee(hip, ankle, leg.thigh, leg.shin, pole);
-      // 방벽의 다리는 바깥을 본다. 보행기의 다리는 옆축이 늘 몸의 오른쪽이라, 허벅지가 수평을 넘어 들려도 뒤집히지 않는다
-      const front = (a: Vector3, b: Vector3): Vector3 => (big ? new Vector3(sx, 0.2, sz).applyQuaternion(turn) : v().crossVectors(right, a.clone().sub(b)));
+      // 두 부위는 무릎의 축 하나를 함께 쓴다. 방벽의 축은 접힌 다리가 놓인 면에 곧게 서고, 보행기의 축은 늘 몸의 오른쪽이라 허벅지가 수평을 넘어 들려도 뒤집히지 않는다
+      const axis = big ? v().crossVectors(joint.clone().sub(hip), ankle.clone().sub(joint)) : right;
+      const front = (a: Vector3, b: Vector3): Vector3 => v().crossVectors(axis, a.clone().sub(b));
       this.draw(life, big ? 'bastionThigh' : 'walkerThigh', limb(hip, joint, front(hip, joint)));
       this.draw(life, big ? 'bastionShin' : 'walkerShin', limb(joint, ankle, front(joint, ankle)));
       const lifted = life.feet[i]!.t < 1 ? Math.sin(life.feet[i]!.t * Math.PI) * 0.3 : 0;

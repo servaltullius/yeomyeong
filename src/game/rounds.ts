@@ -93,6 +93,8 @@ export interface Ring {
 export interface Inbound {
   kind: RoundKind;
   left: number;
+  /** 지금 있는 자리. */
+  at: Vector3;
 }
 
 export interface RoundReport {
@@ -171,7 +173,7 @@ export class Rounds {
       if (!hostile(r.from, mark.who) || r.lost || !counts(r.spec)) continue;
       if (r.spec.drop) {
         const left = this.falls(r, r.spec.drop, mark);
-        if (left !== null && (!soon || left < soon.left)) soon = { kind: r.spec.kind, left };
+        if (left !== null && (!soon || left < soon.left)) soon = { kind: r.spec.kind, left, at: r.at };
         continue;
       }
       this.want.copy(mark.at).setY(mark.at.y + mark.heart).sub(r.at);
@@ -179,7 +181,7 @@ export class Rounds {
       const closing = (r.v.dot(this.want) - mark.v.dot(this.want)) / (away || 1);
       if (closing <= 8) continue;
       const left = Math.max(away - mark.girth - r.spec.girth, 0) / closing;
-      if (!soon || left < soon.left) soon = { kind: r.spec.kind, left };
+      if (!soon || left < soon.left) soon = { kind: r.spec.kind, left, at: r.at };
     }
     return soon;
   }

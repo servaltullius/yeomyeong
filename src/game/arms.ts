@@ -1,5 +1,6 @@
 // 여명이 싣는 무기. 자리마다 계열이 다르면 다른 무기가 된다.
 import { LORE } from '../lore';
+import { COMBOS, type Attack } from '../mech/motions';
 import type { Line, Slot } from '../parts/catalog';
 import type { Mount } from './events';
 import type { RoundSpec } from './rounds';
@@ -107,14 +108,19 @@ export const LEGS: Readonly<Record<Line, LegSpec>> = {
 
 /** 칼 계열이 정하는 버릇. */
 export interface EdgeSpec {
+  /** 이어 베는 차례. */
+  combo: readonly Attack[];
   /** 다 쓴 칼이 식는 시간과, 한 번 벨 때 균형을 깎는 힘. */
   rest: number;
   crush: number;
+  /** 한 번 벨 때의 피해와, 휘두르는 빠르기. 모아치기는 빼고 곱한다. */
+  bite: number;
+  pace: number;
 }
 export const EDGES: Readonly<Record<Line, EdgeSpec>> = {
-  dawn: { rest: 1, crush: 1 },
-  mute: { rest: 1.25, crush: 1.3 },
-  after: { rest: 0.72, crush: 0.88 },
+  dawn: { combo: COMBOS.dawn, rest: 1, crush: 1, bite: 1, pace: 1 },
+  mute: { combo: COMBOS.mute, rest: 1.25, crush: 1.3, bite: 1.25, pace: 0.88 },
+  after: { combo: COMBOS.after, rest: 0.72, crush: 0.88, bite: 0.88, pace: 1.12 },
 };
 
 /** 다리와 칼의 계열이 정하는 버릇을 한 줄로 적는다. 무기의 이름과 설명은 lore.ts에 있다. */

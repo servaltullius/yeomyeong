@@ -318,7 +318,7 @@ describe('싸움의 소리', () => {
     const { Show } = await import('../src/game/show');
     const { Chase } = await import('../src/game/chase');
     type Args = ConstructorParameters<typeof Show>;
-    const view = { scene: new Scene(), fxScene: new Scene(), camera: new PerspectiveCamera(), pipeline: { shared: {} }, ground: { clearScars() {}, scar() {} } };
+    const view = { scene: new Scene(), fxScene: new Scene(), camera: new PerspectiveCamera(), pipeline: { shared: {} }, ground: { clearScars() {}, scar() {}, tracks: { clear() {}, press() {}, forget() {} } } };
     const play = vi.fn<(id: string, power: number, spot?: Spot, after?: number) => void>();
     const log: string[] = [];
     const still = vi.fn<(after: number, seconds: number) => void>();
@@ -362,7 +362,7 @@ describe('싸움의 소리', () => {
     show.handle(swept());
     show['portend']({ omen: 0.2 } as unknown as Battle);
     log.length = 0;
-    show.handle({ type: 'fall', who: 'foe' });
+    show.handle({ type: 'fall', who: 'foe', by: 'slug' });
     expect(log.slice(0, 2)).toEqual(['breathe', 'fall 1']);
   });
 

@@ -52,7 +52,7 @@ export function duel({ kind, seed, pilot, danger = 1, worn = climbed(seed, dange
 
 export const mean = (of: readonly number[]): number => of.reduce((a, b) => a + b, 0) / of.length;
 
-const ahead = (b: Battle): { x: number; z: number } => {
+export const ahead = (b: Battle): { x: number; z: number } => {
   const to = b.foeActor.position.clone().sub(b.heroActor.position).setY(0).normalize();
   return { x: to.x, z: to.z };
 };

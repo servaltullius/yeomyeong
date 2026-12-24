@@ -75,7 +75,7 @@ export const DAWN: Lore = {
     },
   },
   blades: { dawn: '수정 칼', mute: '망치', after: '시험 날' },
-  edges: { dawn: '치는 힘과 식는 시간이 고르다', mute: '크게 울리고 천천히 식는다', after: '빨리 식어 자주 친다' },
+  edges: { dawn: '세 번을 고르게 잇는다', mute: '느리지만 두 번에 크게 울리고 천천히 식는다', after: '가볍게 다섯 번을 잇고 빨리 식는다' },
   poise: { name: '울림', force: '울리는 힘', broken: '울려 무너짐' },
   surge: '고동',
   traits: {
@@ -97,9 +97,16 @@ export const DAWN: Lore = {
     bound: '더 나아갈 수 없습니다. 하루가 여기서 끊깁니다',
     slipped: '제때 피하거나 모아쳐야 울린다',
     ignite: { mute: '심장이 깨어난다', after: '가둔 불이 모두 켜진다' },
+    gambit: { mute: '남은 힘으로 세 번 뛴다', after: '남은 불을 모두 날린다' },
+    read: {
+      guns: '막고 온다. 모아치기나 어깨 포로 걷어 낸다',
+      whirl: '한쪽으로만 돌면 앞질러 온다',
+      rash: '서두르면 멈칫한다. 눈이 번쩍일 때 피한다',
+      coiled: '쥐고 기다리면 먼저 흔든다',
+    },
   },
   losses: {
-    mute: { arms: '왼팔 연발포', shoulders: '내려찍기', legs: '돌진', back: '떼지어 쏘기', jets: '도약', core: '침묵' },
+    mute: { arms: '왼팔 연발포', shoulders: '내려찍기와 퍼올리기', legs: '돌진과 발구르기', back: '떼지어 쏘기', jets: '도약', core: '침묵' },
     after: { arms: '왼팔 포', shoulders: '쫓아오는 구체', legs: '흘려 피하기', back: '칼바람', jets: '내리꽂기', core: '폭풍' },
   },
   inbound: { missile: '구체 접근', torpedo: '큰 구체 접근', shell: '낮은 음 접근', crescent: '칼바람 접근', scrap: '황동 낙하' },

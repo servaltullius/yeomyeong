@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, Vector3 } from 'three';
-import { NOISE_GLSL } from '../gfx/world';
+import { NOISE_GLSL } from '../gfx/noise';
 import { fxMaterial, SOFT_GLSL, type DepthUniforms } from './shared';
 
 const SAMPLES = 72;

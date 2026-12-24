@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FOE, HURL_FROM } from '../src/game/foes';
+import { Habits } from '../src/game/habits';
 import { GRAFT } from '../src/game/drops';
 import { SEAM } from '../src/game/seams';
 import { Terrain } from '../src/game/terrain';
@@ -46,8 +47,9 @@ describe('가르는 법', () => {
   it('스스로 울려 무너뜨린 상대를 그대로 몰아쳐도 정면의 다리가 뜯긴다', () => {
     const g = meet();
     g.run(20, mash, () => g.count('tear') > 0);
-    const order = g.events.map((e) => e.type).filter((t) => t === 'stagger' || t === 'crack' || t === 'tear');
-    expect(order).toEqual(['stagger', 'crack', 'tear']);
+    // 무너뜨린 다음 칼이 내리찍기면 금이 갈 새 없이 한 번에 갈라진다
+    const order = g.events.map((e) => e.type).filter((t) => t === 'stagger' || t === 'tear');
+    expect(order).toEqual(['stagger', 'tear']);
     expect(sites(g)).toEqual(['legs']);
   });
 
@@ -276,6 +278,19 @@ describe('공격하던 상대', () => {
       expect(cut()).toBe(true);
     }
   });
+
+  it('승부수를 읽혀 넘어진 상대도 균형이 바닥날 때까지 끊기지 않는다', () => {
+    for (const kind of FOES) {
+      const g = meet({ kind, threat: { hull: 100, guard: 100, damage: 0.01 } });
+      g.battle['topple'](true);
+      g.recover();
+      g.stand(24);
+      g.run(1.2, () => ({ charge: true }), () => g.battle.hero.ready);
+      g.send(kind === 'mute' ? 'swarm' : 'storm', 24);
+      g.run(1.2, () => ({}), () => g.count('hit') > 0);
+      expect([g.count('hit'), g.count('stagger')], kind).toEqual([1, 1]);
+    }
+  });
 });
 
 describe('뜯길수록', () => {
@@ -315,7 +330,7 @@ describe('뜯길수록', () => {
 describe('뜯긴 상대가 잃는 것', () => {
   /** docs/hunt.md의 표. */
   const LOST: Readonly<Record<FoeKind, Readonly<Record<TearSlot, readonly FoeMove[]>>>> = {
-    mute: { arms: [], shoulders: ['slam'], back: ['swarm'], jets: ['leap'], legs: ['rush'], core: ['hush'] },
+    mute: { arms: [], shoulders: ['slam', 'heave'], back: ['swarm'], jets: ['leap'], legs: ['rush', 'stomp'], core: ['hush'] },
     after: { arms: [], shoulders: [], back: ['crescent'], jets: ['dive'], legs: ['riposte'], core: ['storm'] },
   };
 
@@ -333,8 +348,8 @@ describe('뜯긴 상대가 잃는 것', () => {
       g.strip(...TEARS);
       return Object.keys(FOE[kind].attacks).filter((m) => g.battle['armed'](m as FoeMove)).sort();
     };
-    expect(left('mute')).toEqual(['hurl', 'sweep']);
-    expect(left('after')).toEqual(['lance', 'twin', 'wheel']);
+    expect(left('mute')).toEqual(['backhand', 'flail', 'hurl', 'sweep', 'verdict']);
+    expect(left('after')).toEqual(['feint', 'lance', 'needle', 'requiem', 'spin', 'twin', 'wheel']);
   });
 
   it('묵언은 셋을 뜯겨 맨몸이 되거나 등과 추진기를 모두 잃어야 황동을 집어 던진다', () => {
@@ -342,7 +357,7 @@ describe('뜯긴 상대가 잃는 것', () => {
       const g = meet({ over: { hull: 1e6 } });
       g.strip(...slots);
       const picked = [12, 40, 90].flatMap((distance) => [0, 20].flatMap((above) => Array.from({ length: 40 }, (_, i) => FOE.mute.choose({
-        distance, above, facing: true, lost: false, last: null, raged: false, since: 0, random: () => i / 40, armed: (m) => g.battle['armed'](m), torn: g.battle.lost.size, waited: 0, walled: false, open: () => true, loft: () => true, held: false,
+        distance, above, facing: true, lost: false, last: null, raged: false, since: 0, random: () => i / 40, armed: (m) => g.battle['armed'](m), torn: g.battle.lost.size, waited: 0, walled: false, open: () => true, loft: () => true, held: false, flank: 0, habits: new Habits(),
       }))));
       return picked.includes('hurl');
     };
@@ -359,7 +374,7 @@ describe('뜯긴 상대가 잃는 것', () => {
 
   it('묵언은 던질 길이 벽에 가리면 먼저 다가오고, 그래도 가려 있으면 던진다', () => {
     const picks = (open: boolean, waited: number, above = 0, loft = true): number => Array.from({ length: 40 }, (_, i) => FOE.mute.choose({
-      distance: 22, above, facing: true, lost: false, last: 'hurl', raged: false, since: 0, random: () => i / 40, armed: (m) => m === 'hurl' || m === 'sweep', torn: 3, waited, walled: false, open: () => open, loft: () => loft, held: false,
+      distance: 22, above, facing: true, lost: false, last: 'hurl', raged: false, since: 0, random: () => i / 40, armed: (m) => m === 'hurl' || m === 'sweep', torn: 3, waited, walled: false, open: () => open, loft: () => loft, held: false, flank: 0, habits: new Habits(),
     })).filter((m) => m === 'hurl').length;
     expect([picks(true, 0), picks(false, 0), picks(false, 3)]).toEqual([40, 0, 40]);
     // 지붕 위의 여명에게는 다가갈수록 더 가린다. 바로 하늘로 넘겨 던진다
@@ -518,10 +533,11 @@ describe('등과 추진기를 뜯긴 묵언', () => {
 });
 
 describe('쓰러뜨리면', () => {
-  /** 내구를 바닥까지 깎아 두고 마지막 일격을 넣는다. */
-  const finish = (how: 'flash' | 'slash' | 'fire', tumbled = false): Hunt => {
+  /** 마지막 숨까지 몰아 무너뜨리고 마지막 일격을 넣는다. */
+  const finish = (how: 'flash' | 'slash' | 'fire'): Hunt => {
     const g = meet();
-    if (tumbled) g.fell(90);
+    g.gasp();
+    g.fell();
     g.battle.foe.hp = 5;
     if (how === 'flash') g.flash();
     else g.run(3, (t) => (how === 'fire' ? { fire: true } : mash(t)), () => g.battle.foe.hp <= 0);
@@ -543,24 +559,23 @@ describe('쓰러뜨리면', () => {
     expect(g.count('tear')).toBe(1);
   });
 
-  it('마지막 일격이 가른 것도 무기와 함께 떨어진다', () => {
-    const g = finish('flash', true);
-    g.run(5, () => ({}), () => g.battle.foe.mode === 'gone');
-    expect(sites(g)).toEqual(['arms', 'blade']);
+  it('마지막 숨이 무너지면 이음매가 빛나지 않는다. 뜯을 때가 아니라 끝낼 때다', () => {
+    const g = meet();
+    g.gasp();
+    g.fell(90);
+    expect(g.battle.seam).toMatchObject({ slot: null, lit: false });
   });
 });
 
-it('깨뜨리는 힘에 쓰러져도, 가른 것과 무기가 하나씩 떨어진다', () => {
+it('깨뜨리는 힘에 내구가 바닥나도 가른 것은 떨어지고, 상대는 한 번 더 일어선다', () => {
   const g = meet();
   g.fell();
   g.run(1, mash, () => g.count('hit') > 0);
   // 칼만으로는 남고, 최대 내구의 3%까지 더해야 바닥나는 만큼 남긴다
   g.battle.foe.hp = 72 * 1.55 + g.battle.foe.max * 0.02;
   chop(g);
-  expect(g.battle.foe).toMatchObject({ hp: 0, mode: 'fall' });
-  g.run(5, () => ({}), () => g.battle.foe.mode === 'gone');
-  expect(sites(g)).toEqual(['legs', 'blade']);
-  expect(g.count('fall')).toBe(1);
+  expect(sites(g)).toEqual(['legs']);
+  expect([g.battle.foe.last, g.count('defy'), g.count('fall')]).toEqual([true, 1, 0]);
 });
 
 describe('떨어지는 자리', () => {

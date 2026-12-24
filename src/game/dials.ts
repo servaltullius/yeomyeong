@@ -1,4 +1,5 @@
 // 화면에 붙박인 계기. 왼쪽 아래는 내 몸, 오른쪽 아래는 무기를 들여다보는 창 넷, 맨 위는 방위 창과 상대, 왼쪽 위는 할 일이다. 급한 것은 조준 고리(ring.ts)가 맡는다.
+import { follow } from '../core/math';
 import { GRADE, SLOT, TRAIT, type Slot } from '../parts/catalog';
 import { name as called, type Part } from '../parts/part';
 import { HULL, LINTEL, LINTEL_EYE, PLAQUE, PORT, YOKE } from '../ui/fittings';
@@ -22,8 +23,16 @@ const BODY = { lift: 122 };
 const CELL = { ...YOKE, lift: 92 };
 /** 상대의 이름이 적히는 높이. 방위 창의 가운데에서 잰다. */
 const TITLE = LINTEL.tone.drop + 26;
+/** 상대의 이름과 설명까지, 위쪽 계기가 화면 끝에서 차지하는 깊이. */
+export const SILL = BROW + LINTEL_EYE + TITLE + 50;
+/** 화면 위에 크게 띄우는 말의 두 선이 화면 위에서 떨어진 거리. */
+export const CALL = { top: 174, low: 210 };
+/** 안내 글의 마지막 줄이 화면 아래에서 떨어진 거리. */
+export const MEMO = 84;
 /** 처음과 무기가 바뀐 뒤 이만큼(초)은 무기의 이름을 함께 적는다. */
 const NAMED = 8;
+/** 연출 시점에 자리를 내줄 때 옅어지는 정도. */
+const ASIDE = 0.92;
 /** 출격하면 이 차례로 켜진다(초). 막대는 켜지면서 자란다. */
 const ON = { body: 0.45, arms: 0.65, foe: 0.85, grow: 0.35 };
 /** 잃은 내구가 붉게 남아 있는 시간. */
@@ -43,7 +52,7 @@ export type Box = readonly [left: number, top: number, right: number, bottom: nu
 export const taken = ({ wide, high }: Scope): Box[] => [
   [-wide / 2, high / 2 - 250, -wide / 2 + EDGE + HULL.long + 40, high / 2],
   [wide / 2 - EDGE - CELL.wide * 2 - 20, high / 2 - CELL.lift - CELL.high - 70, wide / 2, high / 2],
-  [-LINTEL.half - 80, -high / 2, LINTEL.half + 80, -high / 2 + BROW + LINTEL_EYE + TITLE + 50],
+  [-LINTEL.half - 80, -high / 2, LINTEL.half + 80, -high / 2 + SILL],
 ];
 
 /** 줄었다가 천천히 따라 내려오는 막대의 끝. */
@@ -78,6 +87,8 @@ export class Dials {
   private rival = { name: '', what: '' };
   /** 출격하고 지난 시간. */
   private age = 0;
+  /** 무기와 조작 안내가 비켜선 정도(0~1). */
+  private aside = 0;
   /** 부품을 한 번 박아 봤다. 그 뒤로는 큰 명판을 누르는 동안에만 낸다. */
   private taught = false;
   /** 무기 창에 비치는 부품들의 사진. */
@@ -90,7 +101,7 @@ export class Dials {
     this.names.clear();
     this.hull = trail();
     this.theirs = trail();
-    this.pain.left = this.last = this.perks.left = 0;
+    this.pain.left = this.last = this.perks.left = this.aside = 0;
     this.rival = rival;
     this.foe = { ...rival, left: NAMED };
     this.loots = [];
@@ -111,15 +122,21 @@ export class Dials {
     this.keysLeft = on ? 0 : 1;
   }
 
-  draw(dt: number, battle: Battle, goal: Goal | null): void {
+  /** staged는 연출 시점이 화면을 맡은 정도(0~1). 그동안 무기와 조작 안내는 비켜서, 가르고 쓰러뜨린 상대를 가리지 않는다. */
+  draw(dt: number, battle: Battle, goal: Goal | null, staged = 0): void {
     this.age += dt;
     this.header(dt, battle, this.wake(ON.foe));
     this.body(dt, battle, this.wake(ON.body));
-    this.arms(dt, battle, this.wake(ON.arms));
+    const arms = this.wake(ON.arms);
+    this.aside += (staged - this.aside) * follow(staged > this.aside ? 14 : 7, dt);
+    this.c.veil *= 1 - this.aside * ASIDE;
+    this.arms(dt, battle, arms);
     this.c.veil = 1;
     this.errand(goal);
     this.haul(dt);
+    this.c.veil = 1 - this.aside * ASIDE;
     this.guide(dt);
+    this.c.veil = 1;
   }
 
   /** from초에 켜지는 계기를 지금 얼마나 켤까. */
@@ -159,10 +176,10 @@ export class Dials {
     }
     if (this.pain.left > 0) c.text(`-${this.pain.sum}`, x1, y - 80, 30, { color: RED, align: 'right', alpha: fade(this.pain.left) });
 
-    // 급하면 누를 것만 청록으로 알린다. 남은 수리는 불이 든 보석으로 센다
-    const urge = v.low && v.kits > 0;
+    // 급하면 누를 것만 청록으로 알린다. 듣지 않을 때는 누르라고 하지 않는다. 남은 수리는 불이 든 보석으로 센다
+    const urge = v.low && v.heals;
     const low = y + 44;
-    const alpha = v.kits === 0 ? 0.45 : 1;
+    const alpha = v.heals ? 1 : 0.45;
     if (urge) c.tag('R', x0 + 14, low, 24, LIVE);
     else c.text('R', x0, low, 24, { alpha });
     c.text('수리', x0 + (urge ? 38 : 22), low, 21, { alpha, color: urge ? LIVE : LINE, bold: urge });
@@ -285,6 +302,8 @@ export class Dials {
     const name = called(part);
     const worth = better ? '지금 것보다 좋음' : '지금 것이 더 좋음';
     if (full > 0.9) this.taught = true;
+    // 승부수가 오는 동안에는 상대만 본다. 이 자리로 이름표가 내려오기도 한다. 누른 정도는 부품에서 박힐 자리로 이어지는 선이 보여 준다
+    if (battle.stake) return;
     if (this.taught && full <= 0.01) return this.slip(name, worth, better);
     const what = `${GRADE[part.grade].name} ${SLOT[part.slot].name}, ${worth}`;
     const { wide, well } = PLAQUE;

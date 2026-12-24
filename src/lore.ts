@@ -3,6 +3,7 @@
 import own from 'virtual:own-lore';
 import { DAWN } from './dawn';
 import type { Mount } from './game/events';
+import type { Habit } from './game/habits';
 import type { RoundKind } from './game/rounds';
 import type { TroopKind } from './game/troops';
 import type { FoeKind, Trait } from './game/tune';
@@ -59,8 +60,8 @@ export interface Lore {
   readonly sorties: Readonly<Record<Sortie, Named>>;
   /** 어깨에서 쏘아 쫓아가게 하는 것을 부르는 말. */
   readonly seeker: string;
-  /** 싸우는 동안 뜨는 말. 쫓아오는 것을 피하는 법, 구역의 끝, 읽힌 칼을 또 휘둘렀을 때, 상대가 힘을 푸는 순간이다. */
-  readonly calls: { readonly hunted: string; readonly bound: string; readonly slipped: string; readonly ignite: Readonly<Record<FoeKind, string>> };
+  /** 싸우는 동안 뜨는 말. 쫓아오는 것을 피하는 법, 구역의 끝, 읽힌 칼을 또 휘둘렀을 때, 상대가 힘을 푸는 순간, 마지막 승부를 거는 순간, 버릇을 읽혔을 때다. */
+  readonly calls: { readonly hunted: string; readonly bound: string; readonly slipped: string; readonly ignite: Readonly<Record<FoeKind, string>>; readonly gambit: Readonly<Record<FoeKind, string>>; readonly read: Readonly<Record<Habit, string>> };
   /** 자리마다, 그것을 뜯긴 상대가 잃는 공격. 실제로 잃는 것은 foes.ts와 동작표의 needs가 정한다. */
   readonly losses: Readonly<Record<FoeKind, Readonly<Record<TearSlot, string>>>>;
   /** 날아오는 것을 알리는 말. */

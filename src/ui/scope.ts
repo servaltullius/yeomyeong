@@ -32,6 +32,9 @@ export const clamp = (v: number): number => Math.min(Math.max(v, 0), 1);
 /** 끝에서 흐려진다. */
 export const fade = (left: number, out = 0.4): number => clamp(left / out);
 
+/** 폭을 기억해 둘 글의 수. 숫자가 자꾸 바뀌므로 넘치면 비운다. */
+const WIDTHS = 600;
+
 /** 화면 한 장. 자리는 화면 가운데를 0으로 하고 SPAN의 자로 잰다. */
 export class Scope {
   /** 지금 창에 들어오는 폭과 높이. SPAN보다 작아지지 않는다. */
@@ -40,11 +43,13 @@ export class Scope {
   /** 지금부터 긋는 것 모두에 곱하는 진하기. 출격할 때 계기를 차례로 켠다. */
   veil = 1;
   private readonly g: CanvasRenderingContext2D;
+  /** 재 둔 글의 폭. 같은 글을 장면마다 다시 잰다. */
+  private readonly widths = new Map<string, number>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.g = canvas.getContext('2d')!;
     // 화면에 쓰기 전에 글꼴을 부른다. 아직 없으면 첫 싸움의 글이 다른 글꼴로 나온다
-    for (const weight of [WEIGHT.plain, WEIGHT.bold]) void document.fonts.load(`${weight} 20px ${FAMILY}`, '여명 0');
+    for (const weight of [WEIGHT.plain, WEIGHT.bold]) void document.fonts.load(`${weight} 20px ${FAMILY}`, '여명 0').then(() => this.widths.clear());
   }
 
   /** 지우고 창의 크기에 맞춘다. */
@@ -244,7 +249,7 @@ export class Scope {
     g.globalAlpha = alpha * this.veil;
     g.fillStyle = color;
     g.fillText(line, x, y);
-    return g.measureText(line).width;
+    return this.long(line);
   }
 
   /** 빛깔로 채운 쪽지. 가운데가 x다. 놓치면 안 되는 말에만 쓴다. */
@@ -283,7 +288,19 @@ export class Scope {
 
   measure(line: string, size: number, bold = false): number {
     this.g.font = `${bold ? WEIGHT.bold : WEIGHT.plain} ${size}px ${FAMILY}`;
-    return this.g.measureText(line).width;
+    return this.long(line);
+  }
+
+  /** 지금 글꼴로 쓴 글의 폭. */
+  private long(line: string): number {
+    const { g, widths } = this;
+    const key = `${g.font}|${line}`;
+    let width = widths.get(key);
+    if (width === undefined) {
+      if (widths.size >= WIDTHS) widths.clear();
+      widths.set(key, (width = g.measureText(line).width));
+    }
+    return width;
   }
 
   /** 글을 폭에 맞춰 낱말 사이에서 나눈다. */

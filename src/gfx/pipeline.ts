@@ -2,11 +2,25 @@ import {
   DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4,
   WebGLRenderTarget, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
-import { NOISE_GLSL, SUN_DIR } from './world';
+import { HASH_GLSL } from './noise';
+import { FREE_GLSL, PRESS_UNIFORMS } from './press';
+import { Upscaler } from './upscale';
+import { SUN_DIR } from './world';
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const BLOOM_LEVELS = 6;
 export const MAX_WAVES = 4;
+/** 겹친 두 몸을 가른다. 서로의 빛과 그늘이 번지는 폭과, 앞선 몸의 윤곽에 걸리는 빛의 두께(m). */
+const HALO = 3;
+const RIM = 0.34;
+/** main의 알파에 적힌 번호를 푼다. armor.ts가 표본마다 1(그 밖), 2(여명), 17(상대)을 적고 MSAA가 넷을 평균 낸다. x 여명, y 상대가 덮은 몫. */
+const WHO_GLSL = /* glsl */ `
+vec2 who(float a){ float v = a - 1., f = floor(v * .25 + .5) * .25; return vec2(clamp(v - f * 16., 0., 1.), f); }`;
+/** 화면의 바깥이 겨누는 곳에서 밀려나는 폭. */
+const PULL_GLSL = /* glsl */ `
+vec2 pullOf(vec2 uv){ vec2 d = uv - uRadialC; return d * uRadial * smoothstep(.1, .5, length(d * vec2(uAspect, 1.))); }`;
+/** 마지막에 얹는 알갱이의 세기. */
+const GRAIN = 0.018;
 
 /** 빛의 세기를 화면의 밝기로 옮기는 곡선. */
 export const TONE_GLSL = /* glsl */ `
@@ -36,6 +50,12 @@ export interface ScreenFx {
   waves: Vector4[];
   desaturate: number;
   tint: Vector3;
+  /** 겹친 두 몸을 가르는 세기: x 상대에 지는 그늘, y 앞선 몸의 윤곽에 걸리는 빛, z 여명에 드는 빛. */
+  apart: Vector3;
+  /** 여명의 가슴이 있는 자리. */
+  heart: Vector3;
+  /** 상대의 불빛. 상대가 앞설 때 윤곽에 걸린다. */
+  foeLight: Vector3;
 }
 
 export class Pipeline {
@@ -49,6 +69,9 @@ export class Pipeline {
     waves: Array.from({ length: MAX_WAVES }, () => new Vector4(0, 0, 0, 0)),
     desaturate: 0,
     tint: new Vector3(1, 1, 1),
+    apart: new Vector3(1, 1, 1),
+    heart: new Vector3(),
+    foeLight: new Vector3(1, 0.16, 0.05),
   };
   /** 불꽃, 연기처럼 깊이를 직접 읽는 재질이 함께 쓰는 값. */
   readonly shared = {
@@ -67,6 +90,8 @@ export class Pipeline {
   private lit!: WebGLRenderTarget;
   private aoA!: WebGLRenderTarget;
   private aoB!: WebGLRenderTarget;
+  private haloA!: WebGLRenderTarget;
+  private haloB!: WebGLRenderTarget;
   private rays!: WebGLRenderTarget;
   private raysB!: WebGLRenderTarget;
   private streak!: WebGLRenderTarget;
@@ -75,20 +100,28 @@ export class Pipeline {
   private up: WebGLRenderTarget[] = [];
   private readonly mAo: ShaderMaterial;
   private readonly mAoBlur: ShaderMaterial;
+  private readonly mShare: ShaderMaterial;
+  private readonly mHalo: ShaderMaterial;
+  private readonly at = new Vector3();
   private readonly mApply: ShaderMaterial;
   private readonly mDown: ShaderMaterial;
   private readonly mUp: ShaderMaterial;
   private readonly mStreak: ShaderMaterial;
   private readonly mRays: ShaderMaterial;
+  private readonly mSmear: ShaderMaterial;
   private readonly mFinal: ShaderMaterial;
+  /** 화면보다 작게 그릴 때만 키운다. */
+  private readonly upscaler: Upscaler;
+  private small = false;
   private frame = 0;
 
   constructor(private readonly renderer: WebGLRenderer) {
+    this.upscaler = new Upscaler(renderer, GRAIN);
     const mk = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']): ShaderMaterial =>
       new ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false });
     this.mAo = mk(
       /* glsl */ `
-varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uInvProj; uniform vec2 uPx; uniform float uScale; uniform float uFrame;
+varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uInvProj; uniform vec2 uPx; uniform float uScale, uFrame, uCount;
 vec3 viewPos(vec2 uv){ float z = texture2D(tDepth, uv).x; vec4 p = uInvProj * vec4(vec3(uv, z) * 2. - 1., 1.); return p.xyz / p.w; }
 void main(){
   float z0 = texture2D(tDepth, vUv).x;
@@ -106,10 +139,10 @@ void main(){
     float radius = ring == 0 ? .55 : 2.6;
     float px = min(radius * uScale / -p.z, .22);
     float sum = 0.;
-    const int N = 9;
-    for (int i = 0; i < N; i++) {
+    for (int i = 0; i < 9; i++) {
+      if (float(i) >= uCount) break;
       float a = (float(i) + ign) * 2.399963;
-      float r = sqrt((float(i) + .5) / float(N));
+      float r = sqrt((float(i) + .5) / uCount);
       vec2 o = vec2(cos(a), sin(a)) * r * px;
       o.x *= uPx.x / uPx.y;
       vec3 q = viewPos(vUv + o) - p;
@@ -117,11 +150,11 @@ void main(){
       float c = max(dot(n, q / max(d, 1e-4)) - .1, 0.);
       sum += c * (1. - smoothstep(radius * .3, radius * 1.5, d));
     }
-    occ += sum / float(N) * (ring == 0 ? 1.15 : 1.35);
+    occ += sum / uCount * (ring == 0 ? 1.15 : 1.35);
   }
   gl_FragColor = vec4(clamp(1. - occ, 0., 1.), -p.z, 0., 1.);
 }`,
-      { tDepth: { value: null }, uInvProj: { value: new Matrix4() }, uPx: { value: new Vector2() }, uScale: { value: 1 }, uFrame: { value: 0 } },
+      { tDepth: { value: null }, uInvProj: { value: new Matrix4() }, uPx: { value: new Vector2() }, uScale: { value: 1 }, uFrame: { value: 0 }, uCount: { value: 9 } },
     );
     this.mAoBlur = mk(
       /* glsl */ `
@@ -135,16 +168,62 @@ void main(){
 }`,
       { tAo: { value: null }, uDir: { value: new Vector2() } },
     );
+    // 두 몸이 덮은 몫을 먼저 1/8로 줄인다. 싸서 적은 번호는 섞으면 풀 수 없어 한 점씩 읽는다
+    this.mShare = mk(
+      /* glsl */ `
+varying vec2 vUv; uniform sampler2D tColor;
+${WHO_GLSL}
+void main(){
+  ivec2 at = ivec2(gl_FragCoord.xy) * 8, end = textureSize(tColor, 0) - 1; vec2 s = vec2(0.);
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) s += who(texelFetch(tColor, min(at + ivec2(i * 2 + (j & 1), j * 2 + (i & 1)), end), 0).a);
+  gl_FragColor = vec4(s / 16., 0., 1.);
+}`,
+      { tColor: { value: null } },
+    );
+    this.mHalo = mk(
+      /* glsl */ `
+varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uDir;
+void main(){
+  vec2 s = vec2(0.); float w = 0.;
+  for (int i = -8; i <= 8; i++) { float t = float(i) / 8., k = exp(-t * t * 2.6); s += texture2D(tSrc, vUv + uDir * t).xy * k; w += k; }
+  gl_FragColor = vec4(s / w, 0., 1.);
+}`,
+      { tSrc: { value: null }, uDir: { value: new Vector2() } },
+    );
     this.mApply = mk(
       /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor, tAo;
+varying vec2 vUv; uniform sampler2D tColor, tAo, tHalo, tDepth; uniform vec3 uApart, uFoeLight; uniform vec2 uRim, uClip;
+${WHO_GLSL}
+${FREE_GLSL}
+float away(ivec2 at){ float z = texelFetch(tDepth, at, 0).x * 2. - 1.; return 2. * uClip.x * uClip.y / (uClip.y + uClip.x - z * (uClip.y - uClip.x)); }
 void main(){
-  vec3 c = texture2D(tColor, vUv).rgb; float ao = texture2D(tAo, vUv).x;
+  ivec2 here = ivec2(gl_FragCoord.xy); vec4 raw = texelFetch(tColor, here, 0); vec3 c = freed(raw.rgb); float ao = texture2D(tAo, vUv).x;
   float l = dot(c, vec3(.2126, .7152, .0722));
   float k = mix(ao * ao * .55 + ao * .45, 1., smoothstep(.7, 3., l));
-  gl_FragColor = vec4(max(c * mix(vec3(1.), vec3(k) * mix(vec3(1.), vec3(.94, .97, 1.05), 1. - k), .95), 0.), 1.);
+  c *= mix(vec3(1.), vec3(k) * mix(vec3(1.), vec3(.94, .97, 1.05), 1. - k), .95);
+  vec2 body = who(raw.a);
+  if (body.x + body.y > 0.) {
+    // 맞닿은 둘레에서는 앞뒤가 어떻든 여명이 밝고 상대가 어둡다. 한쪽만 바뀌므로 엎치락뒤치락해도 깜빡이지 않는다
+    vec2 near = texture2D(tHalo, gl_FragCoord.xy / (8. * vec2(textureSize(tHalo, 0)))).xy; float dim = 1. - smoothstep(.3, 1.6, l);
+    float shade = body.y * sqrt(body.y) * smoothstep(.02, .45, near.x) * (1. - smoothstep(1.5, 5., l)) * uApart.x;
+    float light = body.x * sqrt(body.x) * smoothstep(.02, .45, near.y) * dim * uApart.z;
+    c = c * mix(vec3(1.), vec3(.36, .4, .48), shade) + vec3(.0125, .0165, .024) * shade; // 찬 눈안개가 옅게 섞인 그늘
+    c *= 1. + vec3(1., 1.1, 1.3) * light; // 제 색에 곱해 황동이 황동으로 남는다
+    // 뒤의 몸과 맞닿은 앞선 몸의 윤곽. 여명에는 해의 반대쪽 하늘이 위에서, 상대에는 제 불빛이 아래에서 걸린다
+    bool mine = body.x >= body.y; float touch = smoothstep(.04, .3, mine ? near.y : near.x) * dim * uApart.y;
+    if (touch > 0.) {
+      vec2 lean = mine ? uRim : -uRim; ivec2 end = textureSize(tColor, 0) - 1; float open = 0., z = away(here);
+      for (int i = 1; i <= 4; i++) {
+        ivec2 at = clamp(here + ivec2(round(lean * float(i) * .25)), ivec2(0), end); vec2 there = who(texelFetch(tColor, at, 0).a);
+        open += (mine ? there.y : there.x) * step(z - .3, away(at));
+      }
+      float edge = pow(open * .25, 1.4) * touch * (mine ? body.x : body.y);
+      c += (mine ? vec3(.036, .074, .12) + l * vec3(.75, 1., 1.25) : uFoeLight * (.35 + 1.6 * l) * .5) * edge;
+    }
+  }
+  gl_FragColor = vec4(max(c, 0.), 1.);
 }`,
-      { tColor: { value: null }, tAo: { value: null } },
+      { tColor: { value: null }, tAo: { value: null }, tHalo: { value: null }, tDepth: { value: null }, uApart: { value: this.fx.apart }, uFoeLight: { value: this.fx.foeLight }, uRim: { value: new Vector2() }, uClip: { value: new Vector2() } },
     );
     this.mDown = mk(
       /* glsl */ `
@@ -199,13 +278,32 @@ void main(){
 }`,
       { tColor: { value: null }, tDepth: { value: null }, uSun: { value: new Vector2() }, uOn: { value: 0 }, uPass: { value: 0 }, uAspect: { value: 1 } },
     );
+    // 여섯 번씩 두 번 읽어 서른여섯 번 읽은 만큼 고르게 흐린다. 처음에는 촘촘히, 다음에는 성기게 읽는다
+    this.mSmear = mk(
+      /* glsl */ `
+varying vec2 vUv; uniform sampler2D tSrc; uniform float uAspect, uRadial, uWide; uniform vec2 uRadialC;
+${PULL_GLSL}
+void main(){
+  vec2 pull = pullOf(vUv); vec3 c = vec3(0.); float w = 0.;
+  for (int i = 0; i < 6; i++) {
+    float t = uWide > .5 ? float(i) / 6. : (float(i) + .5) / 36., k = uWide > .5 ? 1. - t * .6 : 1.;
+    c += texture2D(tSrc, vUv - pull * t).rgb * k; w += k;
+  }
+  gl_FragColor = vec4(c / w, 1.);
+}`,
+      { tSrc: { value: null }, uAspect: { value: 1 }, uRadial: { value: 0 }, uWide: { value: 0 }, uRadialC: { value: this.fx.radialCenter } },
+    );
     this.mFinal = mk(
       /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor, tBloom, tRays, tStreak; uniform float uTime, uAspect, uExposure, uRadial, uSplit, uRift, uVignette, uDesat;
+varying vec2 vUv; uniform sampler2D tColor, tBloom, tRays, tStreak, tSmear, tWho; uniform float uTime, uAspect, uExposure, uRadial, uSplit, uRift, uVignette, uDesat, uGrain;
 uniform vec2 uRadialC; uniform vec4 uWaves[${MAX_WAVES}]; uniform vec3 uTint;
-${NOISE_GLSL}
+${HASH_GLSL}
 ${TONE_GLSL}
+${WHO_GLSL}
+${PULL_GLSL}
 vec3 grab(vec2 uv){ return texture2D(tColor, uv).rgb; }
+/** 뿌연 막을 걷고 가운데를 세운다. 검은 끝은 잘라 내지 않고 눕혀, 그늘 속의 생김새가 남는다. 흰 끝은 그대로 둔다. */
+float crisp(float x){ x = clamp(x, 0., 1.); x = max(x - .04 * (1. - exp(-x * 14.)) * (1. - x), 0.); return x + (x * x * (3. - 2. * x) - x) * .24; }
 void main(){
   vec2 uv = vUv;
   float ring = 0.;
@@ -216,12 +314,12 @@ void main(){
     uv -= d / max(r, 1e-4) / vec2(uAspect, 1.) * k; ring += k;
   }
   vec2 fromC = uv - uRadialC;
-  vec3 c;
+  vec3 c = grab(uv);
   if (uRadial > .0005) {
-    c = vec3(0.); float w = 0.; float j = hash21(gl_FragCoord.xy + uTime);
-    for (int i = 0; i < 12; i++) { float t = (float(i) + j) / 12.; float k = 1. - t * .6; c += grab(uv - fromC * t * uRadial) * k; w += k; }
-    c /= w;
-  } else c = grab(uv);
+    // 겨누는 곳과 두 몸은 또렷하게 두고 바깥만 흐른다
+    vec2 size = vec2(textureSize(tColor, 0)), body = who(texelFetch(tWho, ivec2(clamp(uv, 0., .9999) * size), 0).a);
+    c = mix(c, texture2D(tSmear, uv).rgb, smoothstep(.5, 3., length(pullOf(uv) * size)) * (1. - .8 * min(body.x + body.y, 1.)));
+  }
   // 색 어긋남은 테두리에 비칠 만큼만 둔다. 방사 흐림이 도는 동안에는 흐린 화면 위에 또렷한 색 테가 얹히므로 끈다
   float sp = min(uSplit + ring * .05, .003), sharp = .85 * (1. - smoothstep(.0005, .006, uRadial));
   if (sp * sharp > .0002) { vec2 o = fromC * sp; c.r = mix(c.r, grab(uv + o).r, sharp); c.b = mix(c.b, grab(uv - o).b, sharp); }
@@ -245,21 +343,29 @@ void main(){
   c = mix(c, c * vec3(.9, 1.0, 1.13), (1. - smoothstep(0., .3, l)) * .6);
   c = mix(c, c * vec3(1.05, 1.0, .94), smoothstep(.35, .9, l) * .5);
   c = mix(12.92 * c, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c));
-  c += (hash21(gl_FragCoord.xy + fract(uTime) * 91.) - .5) * .018;
+  // 밝기로 건 것과 색마다 건 것을 반씩 섞는다. 밝기만 쓰면 색이 죽고, 색마다만 쓰면 지나치게 짙어진다
+  float y = dot(c, vec3(.2126, .7152, .0722));
+  c = .5 * (c * crisp(y) / max(y, 1e-3) + vec3(crisp(c.r), crisp(c.g), crisp(c.b)));
+  c += (hash21(gl_FragCoord.xy + fract(uTime) * 91.) - .5) * uGrain;
   gl_FragColor = vec4(c, 1.);
 }`,
       {
-        tColor: { value: null }, tBloom: { value: null }, tRays: { value: null }, tStreak: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 }, uRadial: { value: 0 },
-        uRadialC: { value: this.fx.radialCenter }, uSplit: { value: 0 }, uRift: { value: 0 }, uVignette: { value: 1 }, uDesat: { value: 0 }, uWaves: { value: this.fx.waves }, uTint: { value: this.fx.tint },
+        tColor: { value: null }, tBloom: { value: null }, tRays: { value: null }, tStreak: { value: null }, tSmear: { value: null }, tWho: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uExposure: { value: 1 }, uRadial: { value: 0 },
+        uRadialC: { value: this.fx.radialCenter }, uSplit: { value: 0 }, uRift: { value: 0 }, uVignette: { value: 1 }, uDesat: { value: 0 }, uGrain: { value: GRAIN }, uWaves: { value: this.fx.waves }, uTint: { value: this.fx.tint },
       },
     );
     this.quad.frustumCulled = false;
   }
 
-  resize(width: number, height: number): void {
-    const w = Math.max(2, Math.floor(width));
-    const h = Math.max(2, Math.floor(height));
-    for (const t of [this.main, this.lit, this.aoA, this.aoB, this.rays, this.raysB, this.streak, this.streakB, ...this.down, ...this.up]) {
+  /** width와 height는 화면의 크기, scale은 그 가운데 실제로 그릴 비율. */
+  resize(width: number, height: number, scale: number, samples: number): void {
+    const w = Math.max(2, Math.floor(width * scale));
+    const h = Math.max(2, Math.floor(height * scale));
+    this.small = scale < 1;
+    if (this.small) this.upscaler.resize(w, h, Math.floor(width), Math.floor(height));
+    else this.upscaler.idle();
+    this.mFinal.uniforms['uGrain']!.value = this.small ? 0 : GRAIN;
+    for (const t of [this.main, this.lit, this.aoA, this.aoB, this.haloA, this.haloB, this.rays, this.raysB, this.streak, this.streakB, ...this.down, ...this.up]) {
       t?.depthTexture?.dispose();
       t?.dispose();
     }
@@ -267,12 +373,14 @@ void main(){
     const depth = new DepthTexture(w, h, UnsignedIntType);
     depth.minFilter = NearestFilter;
     depth.magFilter = NearestFilter;
-    this.main = new WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, depthTexture: depth, samples: 4 });
+    this.main = new WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, depthTexture: depth, samples });
     this.lit = new WebGLRenderTarget(w, h, opts);
     const hw = Math.ceil(w / 2);
     const hh = Math.ceil(h / 2);
     this.aoA = new WebGLRenderTarget(hw, hh, opts);
     this.aoB = new WebGLRenderTarget(hw, hh, opts);
+    this.haloA = new WebGLRenderTarget(Math.ceil(w / 8), Math.ceil(h / 8), opts);
+    this.haloB = new WebGLRenderTarget(Math.ceil(w / 8), Math.ceil(h / 8), opts);
     this.rays = new WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opts);
     this.raysB = new WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), opts);
     this.streak = new WebGLRenderTarget(Math.ceil(w / 8), Math.ceil(h / 8), opts);
@@ -286,6 +394,28 @@ void main(){
     }
     this.shared.uResolution.value.set(w, h);
     this.shared.uDepth.value = depth;
+  }
+
+  /** 틈새 그늘을 볼 때 둘레를 읽는 수. */
+  set taps(n: number) {
+    this.mAo.uniforms['uCount']!.value = n;
+  }
+
+  /** 두 장면과 화면 처리가 쓸 셰이더를 모두 건다. 그리지 않으므로 기다리지 않고 돌아온다. */
+  link(scene: Scene, fxScene: Scene, camera: PerspectiveCamera): void {
+    const { renderer, quad } = this;
+    // 무엇에 그리는지에 따라 셰이더가 갈리므로, 그릴 때와 같은 곳을 걸어 둔다
+    renderer.setRenderTarget(this.main);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(this.lit);
+    renderer.compile(fxScene, camera);
+    for (const material of [this.mAo, this.mAoBlur, this.mShare, this.mHalo, this.mApply, this.mDown, this.mUp, this.mStreak, this.mRays, this.mSmear]) {
+      quad.material = material;
+      renderer.compile(quad, this.ortho);
+    }
+    renderer.setRenderTarget(null);
+    quad.material = this.mFinal;
+    renderer.compile(quad, this.ortho);
   }
 
   private pass(material: ShaderMaterial, target: WebGLRenderTarget | null): void {
@@ -305,7 +435,9 @@ void main(){
 
     renderer.setRenderTarget(this.main);
     renderer.autoClear = true;
+    PRESS_UNIFORMS.uPress.value = 1;
     renderer.render(scene, camera);
+    PRESS_UNIFORMS.uPress.value = 0;
     renderer.autoClear = false;
     const depth = this.main.depthTexture;
 
@@ -322,6 +454,24 @@ void main(){
     this.mAoBlur.uniforms['tAo']!.value = this.aoB.texture;
     this.mAoBlur.uniforms['uDir']!.value.set(0, 1 / this.aoA.height);
     this.pass(this.mAoBlur, this.aoA);
+    // 여명까지의 깊이로 미터를 화면의 크기로 옮긴다
+    const metre = (camera.projectionMatrix.elements[5]! * 0.5) / Math.max(-this.at.copy(fx.heart).applyMatrix4(camera.matrixWorldInverse).z, 8);
+    const reach = Math.min(HALO * metre, 0.12);
+    this.mShare.uniforms['tColor']!.value = this.main.texture;
+    this.pass(this.mShare, this.haloA);
+    const halo = this.mHalo.uniforms;
+    halo['tSrc']!.value = this.haloA.texture;
+    halo['uDir']!.value.set((reach * h) / w, 0);
+    this.pass(this.mHalo, this.haloB);
+    halo['tSrc']!.value = this.haloB.texture;
+    halo['uDir']!.value.set(0, reach);
+    this.pass(this.mHalo, this.haloA);
+    const apply = this.mApply.uniforms;
+    apply['tHalo']!.value = this.haloA.texture;
+    apply['tDepth']!.value = depth;
+    apply['uClip']!.value.set(camera.near, camera.far);
+    // 해의 반대쪽 위. 해가 화면 가운데를 지나도 이어진다
+    apply['uRim']!.value.set(-this.at.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse).x, 0.62).setLength(Math.min(RIM * metre, 0.02) * h);
     this.mApply.uniforms['tColor']!.value = this.main.texture;
     this.mApply.uniforms['tAo']!.value = this.aoA.texture;
     this.pass(this.mApply, this.lit);
@@ -378,8 +528,23 @@ void main(){
     r['uPass']!.value = 1;
     this.pass(this.mRays, this.rays);
 
+    if (fx.radial > 0.0005) {
+      const m = this.mSmear.uniforms;
+      m['uAspect']!.value = w / h;
+      m['uRadial']!.value = fx.radial;
+      m['tSrc']!.value = this.lit.texture;
+      m['uWide']!.value = 0;
+      // 틈새 그늘은 이미 썼으니 그 그림판을 다시 쓴다
+      this.pass(this.mSmear, this.aoB);
+      m['tSrc']!.value = this.aoB.texture;
+      m['uWide']!.value = 1;
+      this.pass(this.mSmear, this.aoA);
+    }
+
     const f = this.mFinal.uniforms;
     f['tColor']!.value = this.lit.texture;
+    f['tSmear']!.value = this.aoA.texture;
+    f['tWho']!.value = this.main.texture;
     f['tBloom']!.value = this.up[0]!.texture;
     f['tRays']!.value = this.rays.texture;
     f['tStreak']!.value = this.streak.texture;
@@ -391,7 +556,8 @@ void main(){
     f['uRift']!.value = fx.rift;
     f['uVignette']!.value = fx.vignette;
     f['uDesat']!.value = fx.desaturate;
-    this.pass(this.mFinal, null);
+    this.pass(this.mFinal, this.small ? this.upscaler.graded : null);
+    if (this.small) this.upscaler.draw(time);
     renderer.autoClear = true;
   }
 }

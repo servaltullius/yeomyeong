@@ -8,6 +8,8 @@ export interface Attack {
   hit: readonly [number, number];
   /** 이 시각부터 다음 동작으로 넘어갈 수 있다. */
   chain: number;
+  /** 이 시각부터 왼손이 풀려 팔 포를 쏜다. */
+  loose: number;
   power: number;
 }
 
@@ -15,7 +17,7 @@ export const BOOST: Pose = {
   ...STAND,
   py: -1.5, pz: 0.4, hx: 26, hy: -14, wx: 5, wy: -4, cx: 4, cy: -6, nx: -24, ny: 20,
   gx: -3.9, gy: -3.2, gz: -1.0, az: -158, el: -20, ro: 90, two: 0,
-  af: -24, ao: 30, at: 0, ae: 44,
+  af: -24, ao: 30, at: 0, ae: 44, re: 48,
   lx: 1.6, ly: 0.12, lz: 2.4, lw: 8, lp: -4, rx: -1.7, ry: 0.5, rz: -3.0, rw: -14, rp: 24,
   wo: 1, bo: 1, air: 1,
 };
@@ -40,7 +42,7 @@ export const RISE: Pose = {
 export const SINK: Pose = {
   ...STAND,
   py: -0.2, hx: 7, wx: 3, cx: 3, nx: -8, gx: -4.2, gy: -3.2, gz: 0.2, az: -138, el: -28,
-  af: 8, ao: 44, at: 0, ae: 40,
+  af: 8, ao: 44, at: 0, ae: 40, re: 60,
   lx: 1.6, ly: 1.5, lz: 1.3, lw: 8, lp: 16, rx: -1.7, ry: 2.8, rz: -1.6, rw: -16, rp: 40,
   wo: 1, bo: 0.4, air: 1,
 };
@@ -58,6 +60,13 @@ export const ASSAULT: Pose = {
   py: -0.4, pz: 0.6, hx: 56, wx: 5, cx: 5, nx: -50, gx: -3.8, gy: -3.6, gz: -1.6, az: -172, el: -62,
   af: -34, ao: 28, at: 0, ae: 18,
   lx: 1.2, ly: 4.6, lz: -5.4, lw: 4, lp: 76, rx: -1.25, ry: 5.4, rz: -5.9, rw: -6, rp: 84, wo: 1, bo: 1,
+};
+
+/** 위에서 상대에게 내리꽂힌다. 머리 위로 든 칼에 떨어지는 무게를 모두 싣는다. */
+export const DIVE: Pose = {
+  ...ASSAULT,
+  py: 0.6, hx: 26, hy: -10, wx: -6, cx: -12, cy: -8, nx: -14, ny: 12, gx: -1.6, gy: 4.6, gz: -0.2, az: 0, el: 146, ro: 0, re: 70,
+  af: -46, ao: 26, ae: 22, lx: 1.4, ly: 5.2, lz: -1.4, lp: 50, rx: -1.4, ry: 3.6, rz: -4.2, rp: 70,
 };
 
 /** 어깨 포를 겨누며 버틴다. 두 다리를 벌려 되미는 힘을 받아 낸다. */
@@ -109,6 +118,7 @@ const rise: Attack = {
   lunge: [0.13, 0.36, 7.5],
   hit: [0.225, 0.36],
   chain: 0.42,
+  loose: 0.38,
   power: 1,
 };
 
@@ -125,6 +135,7 @@ const sweep: Attack = {
   lunge: [0.16, 0.38, 8],
   hit: [0.255, 0.385],
   chain: 0.46,
+  loose: 0.43,
   power: 1.25,
 };
 
@@ -142,10 +153,77 @@ const crash: Attack = {
   lunge: [0.2, 0.6, 10],
   hit: [0.55, 0.66],
   chain: 0.98,
+  loose: 0.98,
   power: 2.1,
 };
 
-export const COMBO: readonly Attack[] = [rise, sweep, crash];
+/** 칼의 계열마다 이어지는 차례. 무거운 것은 두 번에 끝나고, 가벼운 것은 다섯 번을 잇는다. */
+export const COMBOS = { dawn: [rise, sweep, crash], mute: [sweep, crash], after: [rise, sweep, rise, sweep, crash] } as const satisfies Record<string, readonly Attack[]>;
+
+/** 회피하던 기세로 상대의 옆구리를 돌아 나가며 벤다. */
+export const VEER: Attack = {
+  clip: new Clip('veer', [
+    { t: 0.08, ease: 'out', pose: { py: -1.9, pz: -0.2, hx: 14, hy: -36, wx: 6, wy: -16, cx: 6, cy: -20, nx: -12, ny: 58, gx: -3.6, gy: -2.6, gz: 0.4, az: -112, el: -6, ro: 96, two: 0, af: 36, ao: 40, ae: 50, lx: 2.3, ly: 0.1, lz: 2.4, lw: 20, rx: -2.3, ry: 0.2, rz: -2.8, rw: -40, wo: 0.9, bo: 1, air: 1 } },
+    { t: 0.17, ease: 'in', pose: { pz: 0.6, hy: 10, wy: 10, cx: 2, cy: 14, nx: -8, ny: -20, gx: -1.3, gy: -1.8, gz: 4.7, az: -8, el: -2, ro: 94, af: -14, ao: 46, ae: 36 } },
+    { t: 0.25, ease: 'out', pose: { py: -1.5, hx: 8, hy: 40, wy: 20, cy: 26, nx: -2, ny: -58, gx: 1.9, gy: -0.4, gz: 3.5, az: 108, el: 8, ro: 98, af: -30, ao: 54, ae: 30, bo: 0.5 } },
+    { t: 0.46, ease: 'out3', pose: { py: -1.1, hy: 44, cy: 29, gx: 2.1, gy: 0, gz: 2.8, az: 128, el: 14, wo: 0.5, bo: 0, ly: 0, ry: 0, air: 0 } },
+    { t: 0.92, pose: { ...STAND } },
+  ], 0.035),
+  lunge: [0.02, 0.22, 9],
+  hit: [0.1, 0.235],
+  chain: 0.38,
+  loose: 0.3,
+  power: 1.1,
+};
+
+/** 돌격하던 무게를 칼끝에 모아 꿰뚫고, 꿴 채로 밀고 간다. */
+export const THRUST: Attack = {
+  clip: new Clip('thrust', [
+    { t: 0.09, ease: 'out', pose: { py: -1.4, pz: -0.8, hx: 26, hy: -22, wx: 4, wy: -9, cx: 2, cy: -13, nx: -24, ny: 40, gx: -3.5, gy: -1.9, gz: 0, az: 8, el: 24, ro: 90, two: 0, af: 44, ao: 30, ae: 30, lx: 1.6, ly: 0.8, lz: -1.8, lp: 40, rx: -1.6, ry: 1.2, rz: -2.8, rp: 52, wo: 1, bo: 1, air: 1 } },
+    { t: 0.17, ease: 'in', pose: { py: -1.5, pz: 1.4, hx: 22, hy: 20, wx: 4, wy: 10, cx: 0, cy: 16, nx: -20, ny: -38, gx: -4.7, gy: -0.9, gz: 3.4, az: -50, el: 24, af: -34, ao: 48, ae: 20, lx: 2.1, ly: 0.2, lz: -3.2, lp: 26, rx: -1.9, ry: 0.2, rz: 3.4, rp: 0 } },
+    { t: 0.32, ease: 'out', pose: { pz: 1.6, hy: 24, cy: 18, gz: 3.6, az: -54, bo: 0.8 } },
+    { t: 0.42, pose: { lp: 0, ly: 0, ry: 0, bo: 0.2, air: 0 } },
+    { t: 0.62, ease: 'out3', pose: { pz: 0.4, hx: 12, hy: 6, wy: 2, cy: 4, nx: -10, ny: -4, gx: -3.4, gy: -2.4, gz: 2.4, az: -60, el: 0, wo: 0.5, bo: 0 } },
+    { t: 1.0, pose: { ...STAND } },
+  ], 0.035),
+  lunge: [0, 0.3, 16],
+  hit: [0.12, 0.3],
+  chain: 0.44,
+  loose: 0.34,
+  power: 1.5,
+};
+
+/** 걷어차고 튕겨 오른 몸을 그대로 뒤집어 내리찍는다. 웅크리는 동안이 없어 이어 베는 끝보다 빠르다. */
+export const HEEL: Attack = {
+  clip: new Clip('crash', [
+    { t: 0.17, ease: 'out', pose: { py: 3.6, pz: 0.4, hx: -12, hy: -8, wx: -10, wy: 0, cx: -14, cy: 0, nx: 16, ny: 6, gx: -0.7, gy: 4.7, gz: 0.4, az: 0, el: 142, ro: 0, two: 1, re: 74, le: 60, air: 1, lx: 1.4, ly: 5.2, lz: 1.6, lp: 20, rx: -1.4, ry: 3.4, rz: -2.4, rp: 38, wo: 1, bo: 1 } },
+    { t: 0.23, ease: 'linear', pose: { py: 3.9, hx: -14, cx: -17, gy: 4.8, gz: 0.1, el: 154, ly: 5.6, ry: 3.7 } },
+    { t: 0.33, ease: 'in', pose: { py: -1.4, pz: 1.0, hx: 22, hy: 0, wx: 13, cx: 12, nx: -30, ny: 0, gx: -0.6, gy: -1.5, gz: 4.6, el: 9, air: 0.9, lx: 1.9, ly: 0, lz: 2.8, lp: 0, rx: -1.8, ry: 0, rz: -2.4, rp: 8, bo: 0.2, wo: 0.4 } },
+    { t: 0.375, ease: 'out', pose: { py: -2.9, hx: 26, wx: 15, cx: 14, gy: -2.2, gz: 4.2, el: 5, air: 0, rp: 0, wo: 0.15, bo: 0 } },
+    { t: 0.74, ease: 'out3', pose: { py: -2.7, hx: 24, el: 4, wo: 0 } },
+    { t: 1.2, pose: { ...STAND } },
+  ], 0.035),
+  lunge: [0.04, 0.33, 11],
+  hit: [0.275, 0.385],
+  chain: 0.7,
+  loose: 0.7,
+  power: 2.1,
+};
+
+/** 내리꽂히던 몸으로 땅까지 가른다. 칼은 떨어지는 동안(DIVE) 이미 들려 있다. */
+export const PLUNGE: Attack = {
+  clip: new Clip('plunge', [
+    { t: 0.09, ease: 'in', pose: { py: -1.2, pz: 1.0, hx: 24, hy: 0, wx: 13, cx: 13, cy: 0, nx: -30, ny: 0, gx: -0.6, gy: -1.5, gz: 4.6, az: 0, el: 22, ro: 0, two: 1, re: 74, le: 60, air: 0.9, lx: 2.1, ly: 0, lz: 3.0, lp: 0, rx: -2.0, ry: 0, rz: -2.8, rp: 8, bo: 0.2, wo: 0.5 } },
+    { t: 0.135, ease: 'out', pose: { py: -3.5, hx: 30, wx: 16, cx: 15, gy: -2.3, gz: 4.1, el: 20, air: 0, rp: 0, wo: 0.2, bo: 0 } },
+    { t: 0.52, ease: 'out3', pose: { py: -3.2, hx: 27, el: 17, wo: 0 } },
+    { t: 1.05, pose: { ...STAND } },
+  ], 0.02),
+  lunge: [0, 0.09, 8],
+  hit: [0.03, 0.16],
+  chain: 0.6,
+  loose: 0.6,
+  power: 2.4,
+};
 
 /** 칼을 왼쪽 허리로 거두고 온몸을 감는다. */
 export const COIL: Pose = {
@@ -168,20 +246,33 @@ export const FLASH: Attack = {
   lunge: [0.03, 0.2, 34],
   hit: [0.06, 0.2],
   chain: 0.95,
+  loose: 0.6,
   power: 3.4,
 };
 
-/** 맞아서 밀려난다. */
-export const REEL = new Clip('reel', [
-  { t: 0.09, ease: 'out', pose: { py: -1.5, pz: -1.2, hx: -18, hy: 14, wx: -12, wy: 10, cx: -14, cy: 12, nx: 18, ny: -10, gx: -4.6, gy: -1.6, gz: -0.6, az: -120, el: 18, two: 0, af: 40, ao: 70, ae: 30, lx: 2.0, lz: 2.6, rx: -2.0, rz: -3.0, wo: 0.8, bo: 0.5 } },
-  { t: 0.34, ease: 'out', pose: { py: -2.4, pz: -0.4, hx: 22, hy: -10, wx: 8, wy: -4, cx: 8, cy: -6, nx: -24, ny: 16, gx: -4.0, gy: -3.6, gz: 0.4, az: -140, el: -10, af: 20, ao: 40, ae: 50, wo: 0.4, bo: 0.2 } },
-  { t: 0.7, pose: { ...STAND } },
-], 0.02);
+/** 맞아서 밀려나는 시간. 어느 쪽에서 얼마나 세게 맞아도 같다. */
+export const REEL = 0.7;
+
+/**
+ * 맞아서 밀려난다. force는 힘이 가는 쪽(기체 기준, 길이 1), weight는 0이 스친 것, 1이 가장 무거운 것이다.
+ * 밀면 젖혀지고, 옆으로 쓸면 두 발을 벌리며 틀어지고, 위에서 찍으면 무릎이 꺾이며 주저앉는다.
+ */
+export function reel({ x, y, z }: { x: number; y: number; z: number }, weight: number): Clip {
+  const w = 0.6 + weight * 0.4;
+  const down = Math.max(-y, 0) * w;
+  const [side, push] = [x * w, z * w];
+  const wide = Math.min(Math.abs(side), 1);
+  return new Clip('reel', [
+    { t: 0.08 + weight * 0.05, ease: 'out', pose: { py: -1 - w * 0.5 - down * 2.4, px: side * 1.3, pz: push * 1.2, hx: push * 18 + down * 12, hy: -8 + side * 18, hz: -side * 11, wx: push * 12 + down * 8, wy: side * 14, wz: -side * 9, cx: push * 14 + down * 10, cy: side * 16, cz: -side * 8, nx: -push * 18 - down * 10, ny: -side * 20, nz: side * 12, gx: -4.6, gy: -1.6 - down, gz: -0.6, az: -120, el: 18 * w, two: 0, af: 40 * w, ao: 30 + w * 40, ae: 30, lx: 2 + wide * 1.2, lz: 2.6 - wide * 1.6, rx: -2 - wide * 1.2, rz: -3 + wide * 1.8, wo: 0.8 * w, bo: 0.5 * w } },
+    { t: 0.36, ease: 'out', pose: { py: -1.4 - w * 0.8 - down * 1.4, px: side * 0.4, pz: push * 0.4, hx: 10 + w * 10, hy: -10 - side * 6, hz: side * 3, wx: 4 + w * 4, wy: -4 - side * 4, wz: 0, cx: 4 + w * 5, cy: -6 - side * 4, cz: 0, nx: -14 - w * 9, ny: 16, nz: 0, gx: -4.0, gy: -3.6, gz: 0.4, az: -140, el: -10, af: 20, ao: 26 + w * 14, ae: 50, wo: 0.4 * w, bo: 0.2 * w } },
+    { t: REEL, pose: { ...STAND } },
+  ], 0.02);
+}
 
 /** 무릎을 꿇고 칼에 기댄다. */
 export const KNEEL = new Clip('kneel', [
   { t: 0.12, ease: 'out', pose: { py: -1.4, pz: -1.2, hx: -20, wx: -12, cx: -16, nx: 20, gx: -4.6, gy: -1.6, gz: 0.4, az: -110, el: 30, af: 40, ao: 70, ae: 20, wo: 0.8 } },
-  { t: 0.8, ease: 'in', pose: { py: -4.9, pz: 0.3, hx: 20, hy: -6, wx: 12, wy: 0, cx: 14, cy: 0, nx: -4, ny: 0, gx: -1.6, gy: -2.0, gz: 4.4, az: 0, el: -72, ro: 0, two: 1, re: 40, le: 40, lx: 1.7, lz: 3.0, rx: -1.7, rz: -2.6, rp: 34, wo: 0 } },
+  { t: 0.8, ease: 'in', pose: { py: -4.9, pz: 0.3, hx: 20, hy: -6, wx: 12, wy: 0, cx: 14, cy: 0, nx: -4, ny: 0, gx: -1.6, gy: -2.0, gz: 4.4, az: 0, el: -72, ro: 0, two: 1, re: 40, le: 40, lx: 3.05, lz: 3.2, lw: 38, rx: -1.7, rz: -2.6, rp: 34, wo: 0 } },
   { t: 1.0, ease: 'out', pose: { py: -5.1, hx: 24, cx: 18, nx: 14 } },
   { t: 2.4, ease: 'inout', pose: { nx: 24, cx: 22 } },
 ], 0.02);

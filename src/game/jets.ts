@@ -1,6 +1,7 @@
 import type { Object3D } from 'three';
 import { clamp } from '../core/math';
 import type { Flames } from '../fx/flames';
+import type { Vec3 } from '../geo/solid';
 import type { Actor } from '../mech/actor';
 import { HALO_JETS } from '../mech/hero';
 import type { BoneName } from '../mech/skeleton';
@@ -8,8 +9,12 @@ import type { BoneName } from '../mech/skeleton';
 /** 분사구 갈래. 뒤로 미는 큰 것들과, 네 쪽으로 튀는 작은 것들. wing과 halo는 등에 무엇을 달았느냐에 따라 한쪽만 뿜는다. */
 export type Jet = 'main' | 'wing' | 'halo' | 'left' | 'right' | 'front' | 'back';
 
+/** 골반 옆치마 뒤에 달린 분사구. 여명의 것은 치마판의 뒤끝을 물고 서 있고, 잔광의 것은 그보다 앞에 있다. */
+const HIP_JETS: readonly Vec3[] = [[0.42, -0.42, -1.28], [0.42, -1.16, -1.38]];
+export const AFTER_HIP_JETS: readonly Vec3[] = [[0.6, -0.42, -1.0], [0.6, -1.16, -1.0]];
+
 /** 주인공과 같은 틀의 몸에 분사구를 단다. 갈아 끼우는 부품은 계열이 달라도 분사구 자리가 같고, 처음부터 달린 후광만 자리가 다르다. */
-export function layJets(jets: Flames<Jet>, b: Readonly<Record<BoneName, Object3D>>): void {
+export function layJets(jets: Flames<Jet>, b: Readonly<Record<BoneName, Object3D>>, hips = HIP_JETS): void {
   for (const m of [false, true]) {
     const s = m ? 'R' : 'L';
     const side = m ? 'right' : 'left';
@@ -26,7 +31,7 @@ export function layJets(jets: Flames<Jet>, b: Readonly<Record<BoneName, Object3D
       jets.add('front', b[`pauldron${s}`], [x, 0.28, 1.46], [-90, 0, 0], 0.21, 3.4, m);
       jets.add('back', b[`pauldron${s}`], [x, 0.28, -1.46], [90, 0, 0], 0.21, 3.4, m);
     }
-    for (const y of [-0.42, -1.16]) jets.add('back', b[`skirtS${s}`], [0.6, y, -1.0], [76, 0, 4], 0.28, 3.8, m);
+    for (const at of hips) jets.add('back', b[`skirtS${s}`], at, [76, 0, 4], 0.28, 3.8, m);
   }
 }
 

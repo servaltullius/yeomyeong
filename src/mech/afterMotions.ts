@@ -55,8 +55,19 @@ const slashAt = (at: number, side: 'R' | 'L', coil = 0.3): KeyFrame[] => {
   ];
 };
 
+/** 몸을 옆으로 틀어 겨눴다가 찌른다. at은 칼끝이 닿는 때, coil은 겨누는 시간이다. */
+const thrustAt = (at: number, coil: number): KeyFrame[] => [
+  { t: at - coil, ease: 'out', pose: { ...PLANT, py: -2.6, pz: -1.0, hx: 16, hy: -50, wx: 4, wy: -18, cx: 4, cy: -22, cz: 0, nx: -16, ny: 82, nz: 6, gx: -4.3, gy: 0.5, gz: 1.7, az: 89, el: 3, ro: 0, two: 0, re: 74, af: 8, ao: 82, at: 0, ae: 8, lx: 1.2, lz: 3.3, lw: 4, rx: -1.3, rz: -3.3, rw: -70, wo: 1, bo: 0.3 } },
+  { t: at - 0.08, ease: 'linear', pose: { py: -2.9, gx: -4.7, bo: 1 } },
+  { t: at + 0.02, ease: 'in', pose: { py: -2.0, pz: 1.2, hx: 22, hy: 8, wx: 6, wy: 8, cx: 4, cy: 12, nx: -26, ny: -22, nz: 0, gx: -0.7, gy: -0.8, gz: 5.3, az: -27, el: 26, re: 40, af: -44, ao: 44, ae: 16, lz: -3.6, lp: 34, rz: 3.8, rw: 0, air: 1 } },
+  { t: at + 0.16, ease: 'linear', pose: { el: 27 } },
+];
+
 const REST: KeyFrame = { t: 0, ease: 'inout', pose: { ...GLIDE } };
 const home = (t: number): KeyFrame => ({ ...REST, t });
+
+/** 승부수를 던지기 전에 온 힘을 모으는 몸. 떠 있던 몸이 땅을 딛고 깊이 웅크려 칼을 뒤로 감는다. */
+export const AFTER_COIL: Partial<Pose> = { ...coilR, py: -3.0, hx: 28, cx: 14, nx: -34 };
 
 /** 온 힘을 쏟은 뒤 칼을 짚고 늘어진다. */
 const slump: Partial<Pose> = {
@@ -88,6 +99,7 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
       { at: 1.24, round: FLAT, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.7 },
       { at: 1.97, round: UPRIGHT, count: 1, gap: 0, from: EDGE, spread: 0, lead: 1 },
     ],
+    link: 2.34,
   },
   /** 이연참. 갔다가 되돌아온다. */
   twin: {
@@ -102,6 +114,7 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
       { aim: [0, 0.62], turn: 8, tell: 0.34, lunge: [0.6, 0.8, 24], stop: 9.5, hit: [0.7, 0.84], damage: 15, shove: 24 },
       { aim: [0.86, 1.24], turn: 10, tell: 0.96, lunge: [1.2, 1.42, 28], stop: 9, hit: [1.32, 1.46], damage: 18, shove: 36 },
     ],
+    link: 1.6,
   },
   /** 삼연참. 마지막 한 번은 한 박자 늦게 내리꽂는다. 서두르면 먼저 피해 버린다. */
   wheel: {
@@ -134,6 +147,8 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
     ], 0.03, GLIDE),
     // 발이 지붕보다 딛고 오를 수 있는 턱(terrain의 STEP) 넘게 낮으면 지붕 끝의 벽에 막혀 여명에게 닿지 못한다. 가장 높은 지붕에도 내지르기 전에 올라서야 하므로 일찍 뛴다
     blows: [{ aim: [0, 0.76], turn: 9, tell: 0.5, lunge: [0.84, 1.04, 48], stop: 11, hit: [0.88, 1.08], damage: 24, shove: 48, vault: { from: 0.34, to: 1.2, high: 6, over: -0.5 } }],
+    link: 1.2,
+    veers: [{ from: 0.08, to: 0.5, speed: 34, keep: 20 }],
   },
   /** 솟아올라 머리 위에서 내리꽂힌다. */
   dive: {
@@ -150,6 +165,7 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
       home(2.9),
     ], 0.02, GLIDE),
     blows: [{ aim: [0, 1.08], turn: 9, tell: 0.92, lunge: [0.4, 1.1, 50], stop: 6.5, hit: [1.28, 1.36], damage: 27, shove: 40, slam: { at: 1.31, radius: 9 } }],
+    link: 1.56,
   },
   /** 흘려 피한 다음의 되받아치기. */
   riposte: {
@@ -182,6 +198,77 @@ export const AFTER_ATTACKS: Readonly<Record<AfterMove, FoeAttack>> = {
       { aim: [2.82, 3.48], turn: 16, tell: 3.16, lunge: [3.52, 3.7, 34], hit: [3.54, 3.7], damage: 26, shove: 44, through: true },
     ],
   },
+  /** 거짓 베기. 감았던 칼을 풀며 옆으로 스며들어 다른 것으로 바꿔 덤빈다. 눈이 번쩍이지 않으면 거짓이다. */
+  feint: {
+    clip: new Clip('after-feint', [
+      { t: 0.26, ease: 'out', pose: coilR },
+      { t: 0.4, ease: 'in', pose: { ...coilR, hy: -30, cy: -14, az: -112, el: 10, bo: 0.8 } },
+      { t: 0.62, ease: 'out', pose: { ...GLIDE, hz: -16, bo: 1, wo: 1 } },
+      home(1.3),
+    ], 0.03, GLIDE),
+    blows: [],
+    aim: [0, 0.62],
+    link: 0.56,
+    veers: [{ from: 0.26, to: 0.56, speed: 64, keep: 16 }],
+  },
+  /** 등 뒤로 돌아간 것까지 몸을 돌려 벤다. */
+  spin: {
+    clip: new Clip('after-spin', [
+      ...slashAt(0.66, 'L', 0.8),
+      { t: 1.2, ease: 'out3', pose: { ...PLANT, hy: -44, az: -136, el: -14, wo: 0.3, bo: 0 } },
+      home(1.95),
+    ], 0.04, GLIDE),
+    blows: [{ aim: [0, 0.54], turn: 13, tell: 0.27, lunge: [0.52, 0.72, 24], stop: 9.5, hit: [0.62, 0.76], damage: 17, shove: 30 }],
+    link: 0.92,
+  },
+  /** 남은 것이 칼뿐일 때, 자리를 옮겨 가며 세 번 찌른다. 마지막은 한 박자 늦고 깊다. */
+  needle: {
+    clip: new Clip('after-needle', [
+      ...thrustAt(0.86, 0.5),
+      ...thrustAt(1.62, 0.42),
+      ...thrustAt(2.62, 0.7),
+      { t: 3.0, ease: 'out', pose: { ...PLANT, bo: 0, wo: 0.3 } },
+      { t: 3.5, ease: 'inout', pose: slump },
+      { t: 4.2, ease: 'linear', pose: { cx: 23 } },
+      home(5.0),
+    ], 0.03, GLIDE),
+    blows: [
+      { aim: [0, 0.76], turn: 11, tell: 0.5, lunge: [0.82, 1.0, 34], stop: 11, hit: [0.86, 1.02], damage: 15, shove: 22, vault: { from: 0.34, to: 1.14, high: 6, over: -0.5 } },
+      { aim: [1.08, 1.52], turn: 14, tell: 1.26, lunge: [1.58, 1.76, 34], stop: 11, hit: [1.62, 1.78], damage: 15, shove: 22 },
+      { aim: [1.84, 2.52], turn: 14, tell: 2.26, lunge: [2.58, 2.76, 40], stop: 10.5, hit: [2.62, 2.8], damage: 24, shove: 44 },
+    ],
+    veers: [{ from: 0.08, to: 0.5, speed: 40, keep: 18 }, { from: 1.1, to: 1.4, speed: 62, keep: 16 }, { from: 1.88, to: 2.3, speed: 58, keep: 18 }],
+  },
+  /** 마지막 승부. 둘레를 돌며 칼바람을 네 번 뿌리고, 하늘에서 내리꽂힌 다음, 온몸으로 꿰뚫고 지나간다. 다 쏟고 나면 오래 늘어진다. */
+  requiem: {
+    clip: new Clip('after-requiem', [
+      { t: 0.5, ease: 'out', pose: { ...GLIDE, py: 1.8, hx: -10, wx: -8, cx: -12, cz: 0, nx: 20, nz: 0, af: 10, ao: 74, ae: 20, gx: -4.6, gy: -1.4, gz: 1.0, az: -80, el: -14, wo: 1, bo: 1 } },
+      ...slashAt(1.16, 'R', 0.7),
+      ...slashAt(1.78, 'L', 0.52),
+      ...slashAt(2.4, 'R', 0.52),
+      ...slashAt(3.02, 'L', 0.52),
+      { t: 3.6, ease: 'out3', pose: { ...PLANT, py: 13, hx: -8, hy: 0, wx: -8, wy: 0, cx: -12, cy: 0, cz: 0, nx: 34, ny: 0, nz: 0, gx: -0.7, gy: 4.4, gz: 1.4, az: 0, el: 110, ro: 0, two: 1, re: 74, le: 60, lx: 1.3, ly: 13.6, lz: -0.6, lp: 44, rx: -1.3, ry: 15, rz: -2.4, rp: 54, air: 1, wo: 1, bo: 1 } },
+      { t: 4.14, ease: 'inout', pose: { py: 13.4, hx: 26, wx: 10, cx: 12, nx: -6, gy: 1.2, gz: 4.4, el: -30 } },
+      { t: 4.28, ease: 'in', pose: { py: -2.2, pz: 0.4, hx: 26, gx: -0.6, gy: -1.2, gz: 4.3, el: -12, lx: 2.4, ly: 0, lz: 2.4, lp: 0, rx: -2.2, ry: 0, rz: -2.2, rp: 12, bo: 0.6 } },
+      { t: 4.36, ease: 'out', pose: { ...PLANT, py: -3.2, hx: 30, wo: 0.6, bo: 0.2 } },
+      ...slashAt(5.24, 'R', 0.9),
+      { t: 5.56, ease: 'out', pose: { ...PLANT, bo: 0, wo: 0.4 } },
+      { t: 6.06, ease: 'inout', pose: slump },
+      { t: 7.9, ease: 'linear', pose: { cx: 25, nx: 18 } },
+      home(8.6),
+    ], 0.03, GLIDE),
+    blows: [
+      { aim: [0, 4.04], turn: 9, tell: 3.88, lunge: [3.3, 4.04, 70], stop: 6.5, far: 70, hit: [4.24, 4.32], damage: 17, shove: 36, slam: { at: 4.27, radius: 10 } },
+      { aim: [4.4, 5.14], turn: 14, tell: 4.84, lunge: [5.18, 5.38, 38], hit: [5.2, 5.38], damage: 19, shove: 46, through: true },
+    ],
+    volleys: [
+      { at: 1.18, round: { ...FLAT, damage: 8 }, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.35, needs: 'back' },
+      { at: 1.8, round: { ...UPRIGHT, damage: 8 }, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.7, needs: 'back' },
+      { at: 2.42, round: { ...FLAT, damage: 8 }, count: 1, gap: 0, from: EDGE, spread: 0, lead: 0.35, needs: 'back' },
+      { at: 3.04, round: { ...UPRIGHT, damage: 8 }, count: 1, gap: 0, from: EDGE, spread: 0, lead: 1, needs: 'back' },
+    ],
+    veers: [{ from: 0.4, to: 3.1, speed: 34, keep: 40 }],
+  },
 };
 
 /** 날개를 활짝 펴고 몸을 젖힌다. */
@@ -194,7 +281,8 @@ export const AFTER_IGNITE = new Clip('after-ignite', [
 
 export const AFTER_STAGGER = new Clip('after-stagger', [
   { t: 0.12, ease: 'out', pose: { ...PLANT, py: -1.2, pz: -1.8, hx: -22, hy: 20, wx: -14, wy: 12, cx: -20, cy: 16, cz: -6, nx: 26, ny: -20, nz: -18, gx: -4.8, gy: -0.6, gz: -0.8, az: -120, el: 30, af: 46, ao: 84, ae: 14, lx: 1.8, lz: -0.8, rx: -2.0, rz: -3.6, wo: 1, bo: 0.2 } },
-  { t: 0.5, ease: 'out', pose: slump },
+  { t: 0.46, ease: 'in', pose: { ...slump, hx: 12, wx: 8, cx: 8, nx: -4, nz: 6 } },
+  { t: 0.66, ease: 'out', pose: { ...slump, py: -4.4 } },
   { t: 1.4, ease: 'inout', pose: { cx: 25, nx: 18 } },
   home(2.0),
 ], 0.03, GLIDE);

@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three';
-import { NOISE_GLSL } from '../gfx/world';
+import { billow } from '../gfx/billow';
+import { NOISE_GLSL } from '../gfx/noise';
 import { fxMaterial, SOFT_GLSL, SpriteRing, WHITE_GLSL, type DepthUniforms } from './shared';
 
 const KIND = { dust: 0, steam: 1, snow: 2, mist: 3, fire: 4, flash: 5 } as const;
@@ -49,7 +50,7 @@ void main(){
   vP = position.xy; vC = aC; vZ = -v.z; gl_Position = projectionMatrix * v;
 }`,
       /* glsl */ `
-varying vec2 vP; varying vec4 vC; varying float vAge, vZ, vKind, vSeed; varying vec3 vSun; ${SOFT_GLSL} ${NOISE_GLSL} ${WHITE_GLSL}
+varying vec2 vP; varying vec4 vC; varying float vAge, vZ, vKind, vSeed; varying vec3 vSun; uniform sampler2D uBillow; ${SOFT_GLSL} ${NOISE_GLSL} ${WHITE_GLSL}
 /** 눈의 낱알. 덩이가 가까워도 한 칸이 화면에서 서너 점에 머물게 결을 곱게 바꾼다. least는 멀리서의 배수, px는 p가 한 점마다 변하는 양이다. */
 float grit(vec2 p, float least, float px){
   float l = max(log2(.3 / max(px, 1e-5)), log2(least)), k = floor(l), f = exp2(k); vec2 q = mat2(.8, .6, -.6, .8) * p;
@@ -64,6 +65,7 @@ void main(){
     float core = exp(-r * r * 26.) * 1.9 + exp(-r * 5.5) * .42;
     gl_FragColor = vec4(vC.rgb * (core + ray) * pow(1. - age, 2.2) * (1. - smoothstep(.6, 1., r)) * softFade(vZ, 1.5) * smoothstep(3., 14., vZ), 0.); return;
   }
+  float lod = max(log2(px * 57.), 0.);
   float back = pow(clamp(-vSun.z * .5 + .5, 0., 1.), 3.);
   if (vKind > .5 && vKind < 3.5) {
     float n, d, lit;
@@ -74,21 +76,25 @@ void main(){
       d = (1. - smoothstep(.1, 1., r + (n - .5) * .9)) * (1. - smoothstep(.8, 1., r)) * smoothstep(age * .7 - .2, age * .7 + .3, n) * smoothstep(0., .12, age) * (1. - smoothstep(.45, 1., age));
       lit = .5 + vP.y * .3 + (n - .5) * .5 + back * .4;
     } else {
-      bool snow = vKind > 1.5; vec2 q = vP * 1.35 + vSeed * 37.;
-      n = vnoise(q * 1.6 + age * .5) * .48 + vnoise(q * 3.8 + 5. - vec2(0., age)) * .32 + (snow ? vnoise(q * 8. + 2.) * .11 + grit(q, 15., px) * .07 : vnoise(q * 8. + 2.) * .13);
-      float body = (1. - smoothstep(snow ? .2 : .3, 1., r + (n - .5) * 1.3)) * (1. - smoothstep(.8, 1., r));
+      bool snow = vKind > 1.5; vec2 q = vP * .3 + vSeed * vec2(7.3, 3.7);
+      // 넓은 흐름이 봉우리를 휘고, 같은 봉우리를 해 쪽으로 한 걸음 옮겨 다시 읽어 볕 든 쪽과 그늘진 쪽을 가른다
+      float w = textureLod(uBillow, q * .55 + age * vec2(.05, -.06), lod).r - .5;
+      vec2 a = q + w * .22 - vec2(0., age * .1);
+      float hill = textureLod(uBillow, a, lod).g, behind = textureLod(uBillow, a + vSun.xy * .035, lod).g;
+      float fine = textureLod(uBillow, q * 1.7 + w * vec2(-.2, .2) - vec2(0., age * .22), lod + .77).b;
+      n = hill * .72 + fine * .28;
+      float body = (1. - smoothstep(.3, .86, r + (.57 - n) * 2.3 + w * 1.15)) * (1. - smoothstep(.82, 1., r));
       // 성긴 데부터 뜯겨 나간다. 눈은 마지막에 낱알로 흩어지되, 뒤의 몸이 검은 점으로 뚫려 보이지 않게 낱알 사이도 옅게 남긴다
-      float grain = snow ? grit(q + 11., 27., px) * .16 : 0.;
-      float torn = snow ? smoothstep(age * .84 - .2, age * .84 + .26, n + grain * age) : smoothstep(age * .72 - .22, age * .72 + .26, n + (1. - r) * .2);
+      float grain = snow ? grit(vP * 1.35 + vSeed * 37., 27., px) * .16 : 0.;
+      float torn = snow ? smoothstep(age * .84 + .06, age * .84 + .42, n + grain * age) : smoothstep(age * .62 + .14, age * .62 + .4, n + (1. - r) * .16);
       d = body * torn * smoothstep(0., .05, age) * (1. - smoothstep(snow ? .55 : .3, 1., age));
-      vec3 nrm = normalize(vec3(vP + (n - .5) * 1.1, sqrt(max(1. - r * r, .02))));
-      lit = clamp(dot(nrm, vSun) * .6 + .42, 0., 1.); lit = lit * lit * .4 + lit * .6 + back * (1.1 - body * .55);
+      lit = clamp(.46 + .4 * dot(vP, vSun.xy) + (hill - behind) * 3.2 + (n - .57) * .9, 0., 1.); lit = lit * lit * 1.15 + back * (1.2 - body * 1.05);
     }
     float a = d * vC.a * softFade(vZ, vKind > 1.5 ? 1.2 : 2.) * smoothstep(2.5, 11., vZ);
     gl_FragColor = vec4(vC.rgb * whiteLit(clamp(lit, 0., 1.5)) * a, a); return;
   }
   vec2 q = vP * 1.5 + vSeed * 37.; float warp = fbm(q * 1.3 + age * .7); float n = fbm(q * 1.9 + warp * 1.6 - vec2(0., age * .8));
-  float body = (1. - smoothstep(.15, 1., r + (n - .5) * 1.1));
+  float body = (1. - smoothstep(.15, 1., r + (n - .5) * (vKind > 3.5 ? 1.7 : 1.1))) * (1. - smoothstep(.86, 1., r));
   float gone = smoothstep(age * .75 - .1, age * .75 + .42, n * .9 + .1);
   float d = body * gone * softFade(vZ, 2.6) * smoothstep(1.5, 6., vZ);
   vec3 nrm = normalize(vec3(vP + (n - .5) * .9, sqrt(max(1. - r * r, .02))));
@@ -96,14 +102,14 @@ void main(){
   vec3 smoke = vC.rgb * whiteLit(lit * lit * .75 + back * (1. - body * .6) * .7);
   if (vKind > 3.5) {
     // 아궁이의 불. 속은 호박색이고 식으며 검붉어진다
-    float heat = clamp(n * 1.5 + .3 - age * 1.8 - r * .4, 0., 1.);
-    vec3 fire = mix(vec3(1.3, .15, .02), mix(vec3(7.5, 2.5, .4), vec3(12., 6.6, 2.2), smoothstep(.5, 1., heat)), smoothstep(.08, .6, heat)) * smoothstep(0., .25, heat);
-    float a = d * vC.a * (1. - smoothstep(.5, 1., age)); gl_FragColor = vec4(smoke * .32 * a + fire * d * vC.a, a * .92); return;
+    float heat = clamp((n - .48) * 3.4 + .86 - age * 1.75 - r * .42, 0., 1.);
+    vec3 fire = mix(vec3(.9, .09, .012), mix(vec3(5.2, 1.35, .16), vec3(9.5, 4.1, .85), smoothstep(.62, 1., heat)), smoothstep(.08, .6, heat)) * smoothstep(0., .25, heat);
+    float a = d * vC.a * (1. - smoothstep(.5, 1., age)); gl_FragColor = vec4(smoke * .8 * a + fire * d * vC.a, a * .92); return;
   }
   float a = d * vC.a * (1. - smoothstep(.35, 1., age)) * smoothstep(0., .06, age);
   gl_FragColor = vec4(smoke * a, a);
 }`,
-      { ...shared, uNow: this.uNow },
+      { ...shared, uNow: this.uNow, uBillow: { value: billow() } },
     );
     this.ring = new SpriteRing(capacity, ['aA', 'aB', 'aC', 'aD'], material, 4);
     this.mesh = this.ring.mesh;

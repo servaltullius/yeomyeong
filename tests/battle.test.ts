@@ -121,13 +121,16 @@ describe('전투 규칙', () => {
     }
   });
 
-  it('내구만 깎아서는 아무것도 뜯기지 않고, 바닥나면 무너진 뒤 폭발하며 무기가 떨어진다', () => {
+  it('내구만 깎아서는 무너지지도 뜯기지도 않고, 바닥나면 마지막 숨이 무너진 뒤에 폭발하며 무기가 떨어진다', () => {
     const g = make();
     g.battle.fit({ ...PLAIN, hull: 1e4, crush: 0 }, FIRST);
     g.battle.reset();
     g.battle.engage();
-    g.run(300, () => ({ fire: true, pod: true, cannon: true }), () => g.battle.foe.hp <= 0);
-    expect([g.battle.foe.mode, g.count('stagger'), g.count('tear')]).toEqual(['fall', 0, 0]);
+    g.run(300, () => ({ fire: true, pod: true, cannon: true }), () => g.battle.foe.last);
+    expect([g.battle.foe.mode, g.count('stagger'), g.count('tear')]).toEqual(['ignite', 0, 0]);
+    g.run(60, () => ({ fire: true, pod: true, cannon: true }), () => g.battle.foe.hp <= 0);
+    expect([g.battle.foe.mode, g.count('tear')]).toEqual(['fall', 0]);
+    expect(g.count('stagger')).toBeGreaterThan(0);
     g.run(5, () => ({}), () => g.battle.foe.mode === 'gone');
     expect(g.count('explode')).toBe(1);
     expect(g.events.flatMap((e) => (e.type === 'tear' ? [e.site] : []))).toEqual(['blade']);

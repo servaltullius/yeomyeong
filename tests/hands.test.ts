@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Intent } from '../src/game/battle';
 import { FOE } from '../src/game/foes';
+import { Habits } from '../src/game/habits';
 import { DEEP, deep } from '../src/game/tally';
 import { FIRST, PLAIN, type FoeKind } from '../src/game/tune';
 import type { FoeMove } from '../src/mech/foeMotions';
@@ -206,7 +207,7 @@ describe('적이 쏘는 것과 맞는 것', () => {
     const g = calm(70);
     strip(g);
     for (const [distance, above] of [[75, 0], [40, 0], [40, 20], [75, 20]] as const) for (const last of [null, 'leap', 'rush'] as const) for (let i = 0; i < 12; i++) {
-      const move = FOE.mute.choose({ distance, above, facing: true, lost: false, last, raged: false, since: 0, random: () => i / 12, armed: (m) => g.battle['armed'](m), torn: 1, waited: 1, walled: false, open: () => true, loft: () => true, held: false });
+      const move = FOE.mute.choose({ distance, above, facing: true, lost: false, last, raged: false, since: 0, random: () => i / 12, armed: (m) => g.battle['armed'](m), torn: 1, waited: 1, walled: false, open: () => true, loft: () => true, held: false, flank: 0, habits: new Habits() });
       expect(move).not.toBe('swarm');
     }
   });
@@ -322,11 +323,25 @@ describe('쓰러진 뒤', () => {
     const g = calm(60);
     g.run(2, hands({ pod: [0, 0] }), () => shots(g, 'pod') === 2);
     g.battle.hero.hp = 1;
-    g.battle['rattle'](5, 0, g.hero.position.clone(), g.hero.position.clone().set(0, 0, 1));
+    g.battle['spared'] = true;
+    g.battle['rattle'](5, 0, g.hero.position.clone(), g.hero.position.clone().set(0, 0, 1), 'slug');
     expect(g.battle.hero.hp).toBe(0);
     g.run(8, () => ({}), () => !g.battle.unsettled);
     expect(g.battle.unsettled).toBe(false);
     g.run(3);
     expect(shots(g, 'pod')).toBe(2);
+  });
+
+  it('쓰러지기 전에 쏜 것이 적의 내구를 바닥내면, 적은 다시 일어서지 않고 쓰러진다', () => {
+    const g = calm(60);
+    g.run(2, hands({ pod: [0, 0] }), () => shots(g, 'pod') === 2);
+    g.battle.hero.hp = g.battle.foe.hp = 1;
+    g.battle['spared'] = true;
+    g.battle['rattle'](5, 0, g.hero.position.clone(), g.hero.position.clone().set(0, 0, 1), 'slug');
+    expect(g.battle.hero.mode).toBe('down');
+    g.run(8, () => ({}), () => !g.battle.unsettled);
+    expect(g.battle.foe.hp).toBe(0);
+    expect(['fall', 'gone']).toContain(g.battle.foe.mode);
+    expect(g.events.filter((e) => e.type === 'defy')).toEqual([]);
   });
 });

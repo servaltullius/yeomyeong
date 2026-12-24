@@ -4,9 +4,10 @@
 import { RING } from '../ui/fittings';
 import { cast } from '../ui/foundry';
 import { AMBER, DIM, LINE, LIVE, RED, ROSE, clamp, fade, rad, type Scope, type Spot } from '../ui/scope';
-import type { Battle } from './battle';
+import { TIMELY, type Battle } from './battle';
+import { MEMO, SILL } from './dials';
 import type { Prey } from './prey';
-import { armed, incoming, opening, vitals, type Arm, type ArmState } from './readout';
+import { armed, incoming, opening, stake, vitals, type Arm, type ArmState } from './readout';
 import { Troop } from './troops';
 
 /** 게임의 거리를 화면에 적는 숫자로. */
@@ -39,13 +40,31 @@ const LATE = { chase: 4.5, full: 9, alpha: 0.5 };
 /** 공격 신호가 조여드는 시간과, 맞힌 자국이 남는 시간. */
 const WARN = 0.5;
 const STRUCK = { light: 0.16, heavy: 0.4 };
+/** 칼이 맞물리면 눈금 테가 한 칸 돌았다가 멎는 시간과, 그 한 칸(도). */
+export const NOTCH = 0.3;
+const TOOTH = 15;
+/**
+ * 승부수의 원. 닿기까지 남은 1초를 pace만큼 멀리 그려, 고리에 닿는 순간 맞는다. far보다 먼 것은 거기서 기다린다.
+ * 고리를 두른 띠는 지금 튀면 간파하는 동안이다. 원이 띠에 들어서면 누른다.
+ */
+const STAKE = { at: RIM + 6, pace: 120, far: 1.9 };
+/**
+ * 고리 위아래에 붙는 이름표가 고리에서 떨어진 거리. 곁에 이미 하나가 있거나 승부수의 띠가 돌면 far에 붙는다.
+ * 제 쪽에 자리가 없으면 반대쪽의 다음 줄로 옮겨 붙는다. row는 줄 사이, stay는 제 쪽에 자리가 난 뒤에도 옮긴 데 머무는 시간(초)이다.
+ * 화면 밖에서 오는 것의 이름은 이름표에 깔리지 않게 그 바깥의 name에 적는다.
+ */
+const LABEL = { near: 16, far: 52, row: 42, stay: 1.6, name: 62 };
+/** 승부수가 오는 동안 붙는 이름표. */
+const DARE = '승부수';
 /** 고리가 화면의 가장자리에서 떨어져 있어야 하는 만큼. 이름표와 계기를 덮지 않는다. */
 const KEEP = { side: 260, top: 280, low: 250 };
 /** 출격할 때 줄이 벌어져 있다가 맞물리는 정도. */
 const APART = 3;
 
 /** 잠깐 튀었다 사라지는 것. */
-type Beat = Arm | 'energy' | `fresh-${Arm}`;
+type Beat = Arm | 'energy' | 'mesh' | `fresh-${Arm}`;
+
+type Box = readonly [left: number, top: number, right: number, bottom: number];
 
 /** 화면 밖에서 이쪽을 겨누는 것. */
 export interface Aimer { readonly name: string; readonly toward: number; readonly full: number }
@@ -54,6 +73,15 @@ export class Ring {
   /** 지금 고리가 선 곳. */
   x = 0;
   y = 0;
+  /** 위쪽 계기나 크게 띄운 말이 화면 위에서 내려온 깊이. 이름표는 이 밑에만 붙는다. */
+  lid = SILL;
+  /** 위쪽 이름표가 고리 아래에, 아래쪽 이름표가 고리 위에 더 머물 시간(초). */
+  private sunk = 0;
+  private risen = 0;
+  /** 위쪽에 붙던 이름표. */
+  private crown = '';
+  /** 이번에 붙인 이름표들의 네모. */
+  private labels: Box[] = [];
   private readonly beats = new Map<Beat, number>();
   private warned = 0;
   private struck = { left: 0, heavy: false };
@@ -74,6 +102,8 @@ export class Ring {
     this.warned = this.struck.left = this.combo.left = this.rung = this.x = this.y = 0;
     this.apart = APART;
     this.roused = 1;
+    this.sunk = this.risen = 0;
+    this.labels = [];
     this.late = null;
   }
 
@@ -107,6 +137,8 @@ export class Ring {
   draw(dt: number, battle: Battle, target: Spot | null, aimers: readonly Aimer[], yaw: number, wide: number): void {
     this.clock += dt;
     this.warned -= dt;
+    this.sunk -= dt;
+    this.risen -= dt;
     this.struck.left -= dt;
     this.combo.left -= dt;
     for (const [what, left] of this.beats) if (left <= dt) this.beats.delete(what); else this.beats.set(what, left - dt);
@@ -119,6 +151,7 @@ export class Ring {
     this.y += (ty - this.y) * k;
 
     const prey = target ? battle.prey : null;
+    this.labels = [];
     this.rouse(dt, battle, prey, wide);
     this.frame(dt, battle, prey, yaw, wide);
     this.tone(dt, prey?.stunned === true, this.foe(battle, prey));
@@ -156,7 +189,8 @@ export class Ring {
     const lag = this.late === null ? 0 : ((((yaw - this.late) % 360) + 540) % 360) - 180;
     this.late = yaw - lag * Math.exp(-dt * LATE.chase);
     c.put(bezel, x, y, { turn: -rad(this.late), alpha: LATE.alpha * clamp((Math.abs(lag) - 0.5) / LATE.full) });
-    c.put(bezel, x, y, { turn: north, tilt: wide * 0.3, axis: 1.9, alpha: seen(FRAME.bezel) });
+    const notch = this.pulse('mesh') / NOTCH;
+    c.put(bezel, x, y, { turn: north + rad(TOOTH * notch * notch), tilt: wide * 0.3, axis: 1.9, alpha: Math.max(seen(FRAME.bezel), notch) });
     c.put(ring, x, y, { alpha: seen(FRAME.calm) });
   }
 
@@ -203,6 +237,46 @@ export class Ring {
     }
   }
 
+  /**
+   * 고리 위에 이름표를 붙인다. 상대가 높이 떠서 위에 자리가 없으면 고리 아래의 셋째 줄에 붙인다. 고리 안으로 내리면 상대의 머리를 가린다.
+   * 상대가 오르내릴 때마다 위아래로 튀면 읽을 수 없으니, 한번 옮기면 잠시 머문다. 옮긴 데에도 자리가 없어질 때만 바로 돌아온다. 새로 뜬 이름표는 제 쪽부터 본다.
+   * 승부수는 뛰어 찍는 동안 고리가 크게 오르내리므로, 한번 내려가면 닿을 때까지 아래에 둔다.
+   */
+  private over(line: string, gap: number, size: number, color: string, look?: { bold: boolean }): void {
+    if (line !== this.crown) [this.crown, this.sunk] = [line, 0];
+    const [at, low] = [this.y - RIM - gap, this.y + RIM + LABEL.far + LABEL.row];
+    if (at < this.lid + 22 - this.c.high / 2 || this.pressed) this.sunk = LABEL.stay;
+    else if (low > this.floor) this.sunk = 0;
+    this.label(line, this.sunk > 0 ? Math.min(low, this.floor) : at, size, color, look);
+  }
+
+  /** 이름표를 가장 아래로 내릴 수 있는 높이. 그 밑은 안내 글의 자리다. */
+  private get floor(): number {
+    return this.c.high / 2 - MEMO - 40;
+  }
+
+  /** 승부수의 이름표가 고리 아래에 내려가 있나. */
+  private get pressed(): boolean {
+    return this.crown === DARE && this.sunk > 0;
+  }
+
+  /** 고리 아래에 붙는 이름표의 높이. 상대가 발밑에 있어 안내 글까지 자리가 없으면 고리 위로 옮긴다. 두 줄이 함께 옮겨 서로 겹치지 않는다. */
+  private below(gap: number): number {
+    const top = this.y - RIM - LABEL.far - LABEL.row;
+    if (this.y + RIM + LABEL.far > this.floor - (this.pressed ? LABEL.row : 0)) this.risen = LABEL.stay;
+    else if (top - LABEL.row < this.lid + 22 - this.c.high / 2) this.risen = 0;
+    return this.risen > 0 ? top - (gap < LABEL.far ? 0 : LABEL.row) : this.y + RIM + gap;
+  }
+
+  /** 고리의 위아래 가운데에 붙는 이름표. 세계에 붙는 글이 비켜 서도록 자리를 적어 둔다. look이 없으면 판을 깔고 적는다. */
+  private label(line: string, y: number, size: number, color: string, look?: { bold: boolean }): void {
+    const { c, x } = this;
+    const [half, tall] = [c.measure(line, size, true) / 2 + size * 0.55, size * 0.73];
+    this.labels.push([x - half, y - tall, x + half, y + tall]);
+    if (look) c.text(line, x, y, size, { align: 'center', color, ...look });
+    else c.tag(line, x, y, size, color);
+  }
+
   /** 위쪽. 바깥은 상대에게 쌓인 울림, 안쪽은 남은 내구다. 쌓인 울림을 돌려준다. */
   private foe(battle: Battle, prey: Prey | null): number {
     if (!prey) return 0;
@@ -216,8 +290,10 @@ export class Ring {
     // 칼을 읽은 상대는 제때 피하거나 모아치기 전까지 울리지 않는다
     const read = !troop && foe.reads && !prey.stunned;
     c.dial(x, y, OUTER, TOP, HALF, strain, { width: prey.stunned ? 3 : 5, color: prey.stunned ? (this.blink ? LIVE : LINE) : AMBER, alpha: read ? 0.4 : 1 });
-    if (prey.stunned) c.tag('무너짐', x, y - RIM - 16, 21, LIVE);
-    else if (read) c.text('읽힘', x, y - RIM - 10, 19, { align: 'center', color: DIM });
+    if (!troop && foe.stake) return strain;
+    if (prey.stunned) this.over(!troop && foe.last ? '끝낼 때' : '무너짐', LABEL.near, 21, LIVE);
+    else if (!troop && foe.last) this.over('마지막 숨', LABEL.near, 21, AMBER);
+    else if (read) this.over('읽힘', 10, 19, DIM, { bold: false });
     return strain;
   }
 
@@ -228,9 +304,15 @@ export class Ring {
     const bad = v.dry || this.pulse('energy') > 0;
     c.dial(x, y, INNER, LOW, HALF, v.energy, { width: 3.6, color: bad ? (this.blink ? RED : ROSE) : LINE });
     this.points(LOW, v.energy, bad ? RED : LINE);
+    if (v.brink > 0) {
+      // 심장이 멎기까지. 남은 몫이 가운데로 모이고, 초를 센다
+      c.dial(x, y, OUTER, LOW, HALF, v.brink, { width: 8, color: this.blink ? RED : ROSE });
+      this.label(`심장 ${Math.ceil(battle.hero.brink)}`, this.below(LABEL.near), 24, RED);
+      return;
+    }
     if (v.strain > 0.02) c.dial(x, y, OUTER, LOW, HALF, v.strain, { width: 5, color: v.shaken ? (this.blink ? RED : ROSE) : v.tense ? RED : AMBER });
-    if (v.shaken) c.tag('자세 무너짐', x, y + RIM + 16, 21, RED);
-    else if (v.dry) c.text('추진 바닥남', x, y + RIM + 12, 19, { color: ROSE, align: 'center', bold: true });
+    if (v.shaken) this.label('자세 무너짐', this.below(LABEL.near), 21, RED);
+    else if (v.dry) this.label('추진 바닥남', this.below(12), 19, ROSE, { bold: true });
   }
 
   /** 양옆. 왼쪽은 왼팔과 어깨, 오른쪽은 오른손과 등이다. */
@@ -276,7 +358,8 @@ export class Ring {
   /** 날아오는 것과 겨누는 것. 양옆에서 두 호가 돌아와 닫히면 닿는다. */
   private threat(battle: Battle, aimers: readonly Aimer[]): void {
     const { c, x, y } = this;
-    if (this.warned > 0) {
+    // 승부수가 날아드는 동안에는 제 원만 조여든다. 붉은 원 둘이 다른 때에 닫히면 헷갈린다
+    if (this.warned > 0 && !battle.staked) {
       const k = this.warned / WARN;
       c.arc(x, y, R * (1 + k * 1.15), 0, 360, { width: 3 + (1 - k) * 4, color: RED, alpha: 1 - k * 0.35 });
     }
@@ -284,14 +367,33 @@ export class Ring {
       const deg = (toward * 180) / Math.PI;
       const half = 5 + full * 9;
       c.arc(x, y, RIM + 15, deg - half, deg + half, { width: 5 + full * 5, color: RED });
-      c.text(name, x + Math.cos(toward) * (RIM + 34), y + Math.sin(toward) * (RIM + 42), 18, { color: ROSE, align: Math.cos(toward) > 0.35 ? 'left' : Math.cos(toward) < -0.35 ? 'right' : 'center', bold: true });
+      c.text(name, x + Math.cos(toward) * (RIM + 34), y + Math.sin(toward) * (RIM + LABEL.name), 18, { color: ROSE, align: Math.cos(toward) > 0.35 ? 'left' : Math.cos(toward) < -0.35 ? 'right' : 'center', bold: true });
     }
+    this.stake(battle);
     const come = incoming(battle);
     if (!come) return;
     const half = 90 * come.near;
     for (const mid of [0, 180]) c.arc(x, y, RIM + 5, mid - half, mid + half, { width: come.close ? 8 : 4, color: RED });
-    if (come.close) c.tag('SHIFT', x, y + RIM + 28, 24, LIVE);
-    else c.text(come.name, x, y + RIM + 26, 21, { color: ROSE, align: 'center', bold: true });
+    // 화면 밖에서 오는 것은 그쪽에 이름을 적어 두었다
+    const v = vitals(battle);
+    const low = this.below(v.brink > 0 || v.shaken || v.dry ? LABEL.far : 28);
+    if (come.close) this.label('SHIFT', low, 24, LIVE);
+    else if (!aimers.some(({ name }) => name === come.name)) this.label(come.name, low, 21, ROSE, { bold: true });
+  }
+
+  /** 온 힘을 실은 한 방. 원이 조여들어 띠에 들어서면 튈 때다. */
+  private stake(battle: Battle): void {
+    const come = stake(battle);
+    if (!come) return;
+    const { c, x, y } = this;
+    const band = TIMELY * STAKE.pace;
+    const near = clamp((STAKE.far - come.left) / 0.3);
+    const lit = come.now && come.poised;
+    // 참지 못하고 먼저 튀었으면 띠가 사라진다. 비킬 때는 그대로 알린다
+    if (come.poised) c.arc(x, y, STAKE.at + band / 2, 0, 360, { width: band, color: LIVE, alpha: lit ? 0.6 : 0.22 * near });
+    c.arc(x, y, STAKE.at + Math.min(come.left, STAKE.far) * STAKE.pace, 0, 360, { width: come.now ? 9 : 5, color: lit ? LIVE : RED, alpha: 0.35 + 0.65 * near });
+    this.over(DARE, LABEL.far, 24, RED);
+    if (come.now) this.label('SHIFT', this.below(LABEL.far), 26, LIVE);
   }
 
   /** 겨누는 것 위에 놓이는 바늘 넷과 거리. 고리와 달리 늦지 않고 따라간다. */
@@ -321,13 +423,13 @@ export class Ring {
   }
 
   /** 고리 밖에 적은 글들의 네모. 세계에 붙는 글은 여기를 비켜 선다. */
-  get notes(): (readonly [left: number, top: number, right: number, bottom: number])[] {
-    const { x, y, tally } = this;
-    return [[x - RIM - 52, y - 20, x - RIM, y + 20], [x + FAR.x - 6, y + FAR.y - 16, x + FAR.x + 62, y + FAR.y + 16], ...(tally ? [tally] : [])];
+  get notes(): Box[] {
+    const { x, y, tally, labels } = this;
+    return [[x - RIM - 52, y - 20, x - RIM, y + 20], [x + FAR.x - 6, y + FAR.y - 16, x + FAR.x + 62, y + FAR.y + 16], ...(tally ? [tally] : []), ...labels];
   }
 
   /** 잇달아 맞힌 수가 적힌 네모. 없으면 null이다. */
-  private get tally(): readonly [left: number, top: number, right: number, bottom: number] | null {
+  private get tally(): Box | null {
     if (this.combo.left <= 0 || this.combo.count < 2) return null;
     const [x, y] = [this.x + R * 0.86 + 26, this.y - R * 0.86 - 16];
     return [x, y - 28, x + 130, y + 28];

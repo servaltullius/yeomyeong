@@ -1,11 +1,12 @@
 // 눈 덮인 산꼭대기의 버려진 황동 도시. 가운데 광장(반지름 100)은 비우고, 둘레와 먼 곳에만 세운다.
 // 소리로 신을 깨우려던 도시라서 도시가 곧 악기다. 가장 높은 탑은 소리굽쇠, 신전은 파이프오르간이고, 지붕마다 작은 소리굽쇠가 선다.
 // 광장의 둘레는 열두 모다. 한 변마다 생김새와 높이가 다르고, 해가 드는 쪽은 낮춰 빛이 바닥까지 들어온다.
-import { BufferAttribute, BufferGeometry, Color, Mesh, Object3D, Vector3, type Material } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Object3D, Vector3, type Material } from 'three';
 import { clamp, lerp, rng } from '../core/math';
-import { Sink, type BoxSpec, type Paint, type Vec3 } from '../geo/solid';
+import { carve } from '../geo/carve';
+import { Heap, Sink, type BoxSpec, type Paint, type Vec3 } from '../geo/solid';
 import { DEG, Frame, RU } from '../mech/brass';
+import { quilts } from './quilt';
 
 type Random = () => number;
 type Uv = readonly [number, number];
@@ -48,12 +49,7 @@ interface Shape extends Partial<Pick<BoxSpec, 'top' | 'shift' | 'cut' | 'bevel' 
 /** 조각을 모으는 곳. 모서리를 깎거나 둥근 것은 Sink에 맡기고, 면만 있는 조각은 여기서 바로 만들어 삼각형을 아낀다. */
 class Yard {
   readonly sink = new Sink();
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly color: number[] = [];
-  private readonly surf: number[] = [];
-  private readonly face: number[] = [];
-  private readonly seed: number[] = [];
+  private readonly heap = new Heap();
   private pieces = 0;
 
   /** 조각마다 다른 난수. */
@@ -69,23 +65,13 @@ class Yard {
     n.normalize();
     const u = Math.abs(n.y) > 0.92 ? new Vector3(1, 0, 0) : new Vector3(n.z, 0, -n.x).normalize();
     const v = new Vector3().crossVectors(n, u);
-    const c = new Color(paint.color);
     for (let k = 1; k + 1 < pts.length; k++) for (const p of [pts[0]!, pts[k]!, pts[k + 1]!]) {
-      this.position.push(p.x, p.y, p.z);
-      this.normal.push(n.x, n.y, n.z);
-      this.color.push(c.r, c.g, c.b);
-      this.surf.push(paint.metal, paint.rough, paint.glow ?? 0, 0);
-      this.face.push(u.dot(p), v.dot(p), PLAIN);
-      this.seed.push(seed);
+      this.heap.put(p.x, p.y, p.z, n.x, n.y, n.z, paint, 0, u.dot(p), v.dot(p), PLAIN, seed);
     }
   }
 
   toGeometry(): BufferGeometry {
-    const g = new BufferGeometry();
-    for (const [name, data, size] of [['position', this.position, 3], ['normal', this.normal, 3], ['color', this.color, 3], ['aSurf', this.surf, 4], ['aFace', this.face, 3], ['aSeed', this.seed, 1]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
-    const out = mergeGeometries([this.sink.toGeometry(), g]);
-    out.computeBoundingSphere();
-    return out;
+    return Heap.geometry(this.sink.heap, this.heap);
   }
 }
 
@@ -988,12 +974,7 @@ export function buildStage(material: Material): Object3D {
   plaza(near, rnd, vents);
   city(far, rnd);
 
-  for (const [yard, shadow] of [[near, true], [far, false]] as const) {
-    const mesh = new Mesh(yard.toGeometry(), material);
-    mesh.receiveShadow = shadow;
-    mesh.castShadow = shadow;
-    group.add(mesh);
-  }
+  for (const [yard, cell] of [[near, 32], [far, 80]] as const) group.add(...quilts(carve(yard.toGeometry(), cell), material));
   // 증기가 새는 자리. 연출이 읽어 김을 피운다
   group.userData['vents'] = vents;
   return group;

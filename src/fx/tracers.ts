@@ -1,7 +1,9 @@
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type IUniform, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, type InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type IUniform, type Material } from 'three';
 import type { Round, RoundKind, Rounds } from '../game/rounds';
+import { weld } from '../geo/carve';
 import { Sink, type Paint } from '../geo/solid';
-import { NOISE_GLSL } from '../gfx/world';
+import { herd } from '../gfx/herd';
+import { NOISE_GLSL } from '../gfx/noise';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 type Rgb = readonly [number, number, number];
@@ -126,9 +128,8 @@ void main(){
   }
 
   private cast(s: Sink, material: Material, capacity: number): InstancedMesh {
-    const mesh = new InstancedMesh(s.toGeometry(), material, capacity);
+    const mesh = herd(weld(s.toGeometry()), material, capacity);
     mesh.castShadow = true;
-    mesh.frustumCulled = false;
     // 색을 처음부터 달아 두어야 첫 발에 재질을 다시 만들지 않는다
     mesh.setColorAt(0, COAT.mine);
     mesh.count = 0;
@@ -387,7 +388,7 @@ void main(){
     }
     beams.geometry.instanceCount = n;
     arcs.geometry.instanceCount = arc;
-    for (const mesh of Object.values(solids)) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    for (const mesh of Object.values(solids)) if (mesh.count > 0) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     for (const g of [n > 0 ? beams.geometry : null, arc > 0 ? arcs.geometry : null]) if (g) for (const name of ['aA', 'aB', 'aC']) g.attributes[name]!.needsUpdate = true;
   }
 

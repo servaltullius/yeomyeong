@@ -1,7 +1,11 @@
-import { InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { Color, type InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { weld } from '../geo/carve';
 import { Sink, type Paint } from '../geo/solid';
+import { herd } from '../gfx/herd';
 
 const COUNT = 180;
+/** 조각의 생김새 수. 저마다 COUNT의 3분의 1을 맡는다. */
+const KINDS = 3;
 const GRAVITY = 26;
 
 interface Piece {
@@ -36,9 +40,30 @@ function rotate(q: Quaternion, spin: Vector3, dt: number): void {
   q.premultiply(turn.setFromAxisAngle(axis.copy(spin).divideScalar(w), w * dt));
 }
 
+/** 뜯긴 겉판, 부러진 관, 이가 남은 톱니의 토막. 셋 다 크기는 1m쯤이다. */
+function shards(paints: readonly Paint[]): Sink[] {
+  const [skin, bone] = [paints[0]!, paints[1] ?? paints[0]!];
+  const arc = (r: number, from: number, to: number, n: number, warp: (k: number) => number = () => 0): [number, number][] =>
+    Array.from({ length: n + 1 }, (_, k) => {
+      const a = from + ((to - from) * k) / n;
+      return [Math.sin(a) * (r + warp(k)), Math.cos(a) * (r + warp(k)) - 0.62];
+    });
+  const plate = new Sink();
+  plate.extrude({ outline: [...arc(0.8, -0.78, 0.7, 7), ...arc(0.72, 0.58, -0.9, 7)], thick: (x) => 0.62 + 0.24 * Math.sin(x * 9), bevel: 0.02, paint: skin, edgePaint: bone });
+  plate.box({ size: [0.5, 0.07, 0.1], at: [0.02, 0.06, 0.1], bevel: 0.02, paint: bone });
+  const pipe = new Sink();
+  pipe.lathe({ profile: [[0.11, -0.52], [0.16, -0.52], [0.16, 0.3], [0.25, 0.3], [0.25, 0.42], [0.11, 0.42], [0.11, -0.52]], seg: 9, rot: [0, 0, 78], paint: bone });
+  pipe.box({ size: [0.2, 0.34, 0.05], at: [0.5, 0.16, 0.12], rot: [18, 30, 24], bevel: 0.01, paint: skin });
+  const cog = new Sink();
+  cog.extrude({ outline: [...arc(0.84, -0.66, 0.62, 12, (k) => (k % 3 === 1 ? 0.14 : 0)), ...arc(0.5, 0.5, -0.56, 6)], thick: 0.2, bevel: 0.025, paint: skin, edgePaint: bone });
+  return [plate, pipe, cog];
+}
+
 /** 떨어져 나간 쇳조각과 통째로 뜯긴 장갑판. */
 export class Debris {
-  readonly mesh: InstancedMesh;
+  /** 생김새마다 한 벌씩. 날아다니는 것이 없으면 그리지 않는다. */
+  readonly mesh = new Object3D();
+  private readonly kinds: readonly InstancedMesh[];
   readonly wrecks: Wreck[] = [];
   /** 큰 조각이 땅을 때렸을 때. */
   onImpact: (at: Vector3, speed: number, radius: number) => void = () => {};
@@ -48,17 +73,15 @@ export class Debris {
   private head = 0;
 
   constructor(private readonly scene: Object3D, material: Material, paints: readonly Paint[]) {
-    const s = new Sink();
-    s.box({ size: [1, 0.3, 0.7], cut: [[1, 0, 1, 0.6], [-1, 0, 1, 0.8], [1, 1, 0, 0.8]], bevel: 0.05, paint: paints[0]! });
-    s.box({ size: [0.5, 0.35, 0.4], at: [0.1, 0.2, 0], bevel: 0.04, paint: paints[1] ?? paints[0]! });
-    this.mesh = new InstancedMesh(s.toGeometry(), material, COUNT);
-    this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
-    const zero = new Matrix4().makeScale(0, 0, 0);
-    for (let i = 0; i < COUNT; i++) {
-      this.pieces.push({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), spin: new Vector3(), size: 0, life: 0, rest: true });
-      this.mesh.setMatrixAt(i, zero);
-    }
+    this.kinds = shards(paints).map((s) => {
+      const mesh = herd(weld(s.toGeometry()), material, COUNT / KINDS);
+      mesh.castShadow = true;
+      // 색을 쓰는 것과 같은 셰이더로 그리게 흰 빛깔을 입힌다. 곱해도 색은 그대로다
+      mesh.setColorAt(0, new Color(1, 1, 1));
+      this.mesh.add(mesh);
+      return mesh;
+    });
+    for (let i = 0; i < COUNT; i++) this.pieces.push({ p: new Vector3(), v: new Vector3(), q: new Quaternion(), spin: new Vector3(), size: 0, life: 0, rest: true });
     scene.add(this.mesh);
   }
 
@@ -81,13 +104,13 @@ export class Debris {
     part.visible = false;
   }
 
-  /** 부위와 같은 것을 하나 만들어 날린다. 원래의 것은 그대로 둔다. */
-  toss(part: Mesh, v: Vector3, spin: Vector3, burn = 0): void {
+  /** 부위와 같은 것을 하나 만들어 날린다. 원래의 것은 그대로 둔다. material은 겉이 달라질 때만 준다. */
+  toss(part: Mesh, v: Vector3, spin: Vector3, burn = 0, material = part.material): void {
     part.updateWorldMatrix(true, false);
     if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     const sphere = part.geometry.boundingSphere!;
     const object = new Object3D();
-    const copy = new Mesh(part.geometry, part.material);
+    const copy = new Mesh(part.geometry, material);
     copy.castShadow = true;
     copy.receiveShadow = true;
     copy.position.copy(sphere.center).negate();
@@ -116,12 +139,13 @@ export class Debris {
   update(dt: number): void {
     const m = new Matrix4();
     const scale = new Vector3();
+    for (const mesh of this.kinds) mesh.count = 0;
     this.pieces.forEach((c, i) => {
-      if (c.life <= 0 && c.size === 0) return;
+      if (c.life <= 0) return;
       c.life -= dt;
-      if (c.life <= 0) c.size = 0;
-      const floor = c.size > 0 && !c.rest ? this.floor(c.p) + c.size * 0.18 : 0;
-      if (c.size > 0 && !c.rest) {
+      if (c.life <= 0) return;
+      if (!c.rest) {
+        const floor = this.floor(c.p) + c.size * 0.18;
         c.v.y -= GRAVITY * dt;
         c.p.addScaledVector(c.v, dt);
         rotate(c.q, c.spin, dt);
@@ -134,10 +158,13 @@ export class Debris {
           c.rest = c.v.y < 0.6;
         }
       }
-      m.compose(c.p, c.q, scale.setScalar(c.size * Math.min(1, Math.max(c.life, 0))));
-      this.mesh.setMatrixAt(i, m);
+      const mesh = this.kinds[i % KINDS]!;
+      mesh.setMatrixAt(mesh.count++, m.compose(c.p, c.q, scale.setScalar(c.size * Math.min(1, c.life))));
     });
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.kinds) {
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+    }
     for (const w of this.wrecks) {
       w.burn = Math.max(0, w.burn - dt);
       if (w.rest) continue;

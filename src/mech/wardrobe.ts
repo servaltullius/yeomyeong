@@ -1,5 +1,6 @@
 import { Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import { CARRIES } from '../game/arms';
+import { weld } from '../geo/carve';
 import { repaint } from '../geo/repaint';
 import type { Sink } from '../geo/solid';
 import { LINES, SLOTS, type Line, type Slot, type TearSlot } from '../parts/catalog';
@@ -28,7 +29,7 @@ export interface Cast {
   pair?: Sink;
 }
 /** 뼈의 차례대로 늘어놓는다. */
-export const pour = ({ one, pair }: Cast): BufferGeometry[] => [...(one ? [one.toGeometry()] : []), ...(pair ? [pair.toGeometry(), pair.mirrored().toGeometry()] : [])];
+export const pour = ({ one, pair }: Cast): BufferGeometry[] => [...(one ? [one] : []), ...(pair ? [pair, pair.mirrored()] : [])].map((s) => weld(s.toGeometry()));
 
 const SHAPES: Readonly<Record<Exclude<Line, 'dawn'>, Readonly<Record<Slot, () => Cast>>>> = {
   mute: {

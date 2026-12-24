@@ -180,6 +180,7 @@ export function hunter(random: () => number, wobble: number, { aim, how, graft, 
   const fight = reader(random, wobble);
   const tap = tapper();
   let seen = 0;
+  let then = 0;
   let done = false;
   return keyed((b, dt) => {
     const slash = tap(dt);
@@ -188,6 +189,9 @@ export function hunter(random: () => number, wobble: number, { aim, how, graft, 
     const a = b.heroActor.position;
     const calm = !b.foeAlive || (b.incoming?.left ?? 9) > 0.5;
     const drop = graft && calm && b.foe.mode !== 'stagger' ? b.drops.list.find((d) => d.age >= d.flight && d.at.distanceTo(a) < 45) : undefined;
+    // 간파한 뒤의 느려진 시간은 그만큼만 센다. 상대가 굳어 있는 시간도 함께 느리게 간다
+    seen += b.time - then;
+    then = b.time;
     if (b.foe.mode !== 'stagger') {
       seen = 0;
       done = false;
@@ -197,7 +201,6 @@ export function hunter(random: () => number, wobble: number, { aim, how, graft, 
       return { ...IDLE, mx: near ? 0 : (drop.at.x - a.x) / d, mz: near ? 0 : (drop.at.z - a.z) / d, graft: near, fire: true, pod: b.readiness('pod') === 1, mend: base.mend };
     }
     if (how === 'none') return { ...base, slash: false, charge: false, fire: true, pod: b.readiness('pod') === 1, cannon: b.readiness('cannon') === 1 };
-    seen += dt;
     if (seen < react) return { ...base, slash: false, charge: false };
     const want = aim.find((s) => !b.lost.has(s));
     const { slot, held: gripped } = b.seam;

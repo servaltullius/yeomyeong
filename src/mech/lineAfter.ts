@@ -1,352 +1,235 @@
-// 잔광 계열. 황동 신을 짓기 전에 만들어 본 첫 시제품의 부품이다. 소리굽쇠와 종과 하프의 꼴을 따르고, 증기 구멍의 자리는 여명 것과 같다.
-import { SplineCurve, Vector2 } from 'three';
-import { Sink, type Paint, type Vec3 } from '../geo/solid';
-import { AK, BR, DEG, Frame } from './brass';
-import { AFTER as A } from './paints';
+// 잔광 계열의 부품. 어깨는 종, 아래팔은 하프의 활, 정강이는 잎날, 등은 소리굽쇠, 칼은 두 갈래로 떤다.
+import { oval, type Knot } from '../geo/shell';
+import { Sink, type Vec3 } from '../geo/solid';
+import { COPPER, curl, flange, hinge, horn, leaf, peg, piston, reed, tine, wire, type Vein } from './afterKit';
+import { BR, Frame } from './brass';
+import { AFTER as A, COAL } from './paints';
+import { bolt } from './works';
 
-/** 녹이 벗겨져 드러난 묵은 구리. 겹친 판의 둘째 층과 테에 쓴다. */
-export const COPPER: Paint = AK.bone;
+/** 종의 벽. [반지름, 높이, 바깥 등줄기가 솟은 높이]를 입술에서 어깨로 적는다. */
+export const BELL: readonly (readonly [number, number, number])[] = [[1.78, -1.86, 0.12], [1.53, -1.6, 0.1], [1.3, -1.14, 0.08], [1.19, -0.6, 0.07], [1.18, 0, 0.06], [1.12, 0.4, 0.05], [0.88, 0.8, 0.02], [0.44, 1.03, 0], [0.1, 1.1, 0]];
+/** 종의 단면. 바깥(+x)에 등줄기 하나가 선다. */
+const round = (r: number, keel: number): Knot[] => oval(r, r * 1.02).map((k, i): Knot => (i === 9 ? [r + keel, 0, 0.035] : k));
+/** 입술의 선. 몸 쪽은 들리고 바깥은 꽃잎처럼 뾰족하게 처진다. */
+const LIP: readonly Knot[] = [[0, 0.075], [0.25, 0.12], [0.5, 0.075], [0.65, 0.05], [0.75, 0, 1], [0.85, 0.05], [1, 0.075]];
 
-type Cut = readonly [number, number, number, number];
-type Outline = readonly (readonly [number, number])[];
-
-/** 세로 모서리 넷을 깎는다. */
-export const post = (t = 0.78): Cut[] => [[1, 0, 1, t], [-1, 0, 1, t], [1, 0, -1, t], [-1, 0, -1, t]];
-/** 앞에서 본 네 귀를 깎는다. */
-export const dial = (t = 0.78): Cut[] => [[1, 1, 0, t], [-1, 1, 0, t], [1, -1, 0, t], [-1, -1, 0, t]];
-
-/** 왼쪽만 그려 양쪽에 단다. */
-export function twin(s: Sink, draw: (f: Frame) => void): void {
-  const one = new Sink();
-  draw(new Frame(one, [0, 0, 0]));
-  s.append(one).append(one.mirrored());
-}
-
-/** 옆을 보는 얇은 판. 외곽선은 (앞뒤, 위아래)이고 바깥은 +x를 본다. */
-export function fin(s: Sink, outline: Outline, at: Vec3, rot: Vec3, thick = 0.12, paint: Paint = A.silver): void {
-  s.extrude({ outline, thick, bevel: thick * 0.26, at, rot: [rot[0], rot[1] - 90, rot[2]], paint, edgePaint: A.pale });
-}
-
-/** 팽팽한 줄. */
-export const wire = (f: Frame, a: Vec3, b: Vec3, r = 0.026, paint: Paint = A.pale): void => void f.tube([a, b], r, paint, { steps: 1, seg: 5 });
-
-/** 끊어져 말린 줄. */
-export const curl = (f: Frame, path: readonly Vec3[], r = 0.026, paint: Paint = A.pale): void => void f.tube(path, r, paint, { steps: path.length * 4, seg: 5 });
-
-/** 줄감개. 축이 +y고, 끝에 납작한 손잡이가 달렸다. */
-export function peg(f: Frame, at: Vec3, rot: Vec3, k = 1): void {
-  const g = new Frame(f.s, f.at(at), f.rot(rot));
-  g.lathe([0, 0, 0], [[0.13 * k, -0.06 * k], [0.13 * k, 0.05 * k], [0.07 * k, 0.09 * k], [0.055 * k, 0.26 * k]], BR.gold, { seg: 8 });
-  g.box([0.08 * k, 0.26 * k, 0.3 * k], [0, 0.37 * k, 0], A.lemon, { cut: [[0, 1, 1, 0.74], [0, 1, -1, 0.74], [0, -1, 1, 0.74], [0, -1, -1, 0.74]], bevel: 0.022 * k });
-}
-
-/** 나팔 입. 입구가 -y를 보고, 뒤로 back만큼 관이 이어진다. 분사구가 여기로 뿜는다. */
-export function trumpet(f: Frame, at: Vec3, rot: Vec3, r: number, back: number, skin: Paint = COPPER): void {
-  const t = r * 0.46;
-  f.lathe(at, [
-    [0, r * 0.7], [t * 0.86, r * 0.7], [t * 1.1, r * 0.25], [r * 0.72, -r * 0.16], [r * 0.98, -r * 0.34], [r * 1.06, -r * 0.3], [r * 1.04, -r * 0.18], [r * 0.78, 0], [t * 1.3, r * 0.44], [t * 1.12, r * 0.9], [t * 1.12, r * 0.9 + back],
-  ], skin, { rot, seg: 14, paints: { 0: BR.amber, 1: BR.dark, 2: BR.dark, 3: BR.gold, 4: BR.gold, 5: BR.gold } });
-  // 입 안에 걸린 떨림판
-  new Frame(f.s, f.at(at), f.rot(rot)).box([t * 0.44, r * 0.3, t * 2.3], [0, r * 0.5, 0], BR.gold, { bevel: 0 });
-}
-
-export interface Tines {
-  /** 두 갈래 사이의 틈과 갈래 하나의 너비, 두께. */
-  gap: number;
-  wide: number;
-  thick: number;
-  /** -x 갈래와 +x 갈래의 길이. */
-  long: readonly [number, number];
-  /** 끝으로 가면서 남는 너비. */
-  taper?: number;
-  /** 굽은 바닥에서 갈라지기 시작하는 곳까지의 높이. */
-  solid?: number;
-}
-
-/** 소리굽쇠. 굽은 바닥이 원점이고, 두 갈래가 +y로 뻗으며, 겉이 ±z를 본다. */
-export function fork(f: Frame, at: Vec3, rot: Vec3, { gap, wide, thick, long: [l, r], taper = 0.78, solid = wide * 1.5 }: Tines, paint: Paint, edgePaint: Paint = A.pale, seg = 9): void {
-  const [inner, outer] = [gap / 2, gap / 2 + wide];
-  const [low, high] = [outer, inner + solid];
-  const bow = (radius: number, y: number, from: number, to: number): [number, number][] =>
-    Array.from({ length: seg + 1 }, (_, i) => {
-      const a = (from + ((to - from) * i) / seg) * DEG;
-      return [Math.sin(a) * radius, y - Math.cos(a) * radius];
-    });
-  const slim = wide * (1 - taper);
-  const right: [number, number][] = [[outer - slim, r - wide * 0.34], [outer - slim - wide * 0.24, r], [inner + wide * 0.14, r], [inner, r - wide * 0.2]];
-  const left: [number, number][] = [[-inner, l - wide * 0.2], [-inner - wide * 0.14, l], [-outer + slim + wide * 0.24, l], [-outer + slim, l - wide * 0.34]];
-  f.extrude([...bow(outer, low, -90, 90), ...right, ...bow(inner, high, 90, -90), ...left], thick, at, paint, { rot, bevel: Math.min(thick, wide) * 0.2, edgePaint });
-}
-
-/** 점들을 지나는 매끈한 중심선에 너비를 입힌 띠의 외곽선. jag는 끝이 부러진 자리의 [너비 방향, 길이 방향] 이다. */
-export function ribbon(line: Outline, wide: (t: number) => number, jag: Outline = []): [number, number][] {
-  const n = line.length - 1;
-  const at = (i: number, k: number, out = 0): [number, number] => {
-    const [a, b] = [line[Math.max(i - 1, 0)]!, line[Math.min(i + 1, n)]!];
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [tx, ty] = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
-    const w = wide(i / n) * 0.5 * k;
-    return [line[i]![0] - ty * w + tx * out, line[i]![1] + tx * w + ty * out];
-  };
-  return [...line.map((_, i) => at(i, 1)), ...jag.map(([k, out]) => at(n, k, out)), ...line.map((_, i) => at(n - i, -1))];
-}
-
-/** 몇 점만 찍어 매끈하게 이은 선. */
-export const smooth = (points: Outline, n: number): [number, number][] => new SplineCurve(points.map(([x, y]) => new Vector2(x, y))).getPoints(n).map((p) => [p.x, p.y]);
-
-export interface Bow {
-  /** 굽은 바닥의 반지름. */
-  half: number;
-  /** 갈래의 배가 부른 정도와 끝이 밖으로 벌어지는 정도. */
-  belly: number;
-  flare: number;
-  wide: number;
-  thick: number;
-  /** -x 갈래와 +x 갈래의 길이. */
-  long: readonly [number, number];
-  /** 끝으로 가며 줄어드는 비율. */
-  slim?: number;
-  torn?: boolean;
-}
-
-/** 수금의 두 팔. 바닥이 원점이고 두 갈래가 +y로 솟으며 배가 불렀다가 다시 모인다. 같은 선에 너비와 두께가 다른 것을 겹치면 층진 단면이 된다. */
-export function lyre(f: Frame, at: Vec3, rot: Vec3, { half, belly, flare, wide, thick, long: [l, r], slim = 0.5, torn = false }: Bow, paint: Paint, edgePaint: Paint = A.silver, seg = 9): void {
-  const reach = Math.max(l, r);
-  const arm = (side: number, long: number, i: number): [number, number] => {
-    const y = (long * i) / seg;
-    const u = y / reach;
-    return [side * (half + belly * Math.sin(Math.PI * u ** 0.8) + flare * u * u), half + y];
-  };
-  const line = [
-    ...Array.from({ length: seg }, (_, i) => arm(-1, l, seg - i)),
-    ...Array.from({ length: seg + 1 }, (_, i): [number, number] => {
-      const a = (i / seg - 0.5) * Math.PI;
-      return [Math.sin(a) * half, half - Math.cos(a) * half];
-    }),
-    ...Array.from({ length: seg }, (_, i) => arm(1, r, i + 1)),
-  ];
-  const left = (t: number): number => Math.min(Math.max((Math.abs(t * 3 - 1.5) - 0.5) * (t < 0.5 ? l : r), 0) / reach, 1);
-  f.s.extrude({
-    outline: ribbon(line, (t) => wide * (1 - slim * left(t)), torn ? [[0.62, 0.5], [0.3, 0.04], [-0.1, 0.34], [-0.42, -0.24], [-0.7, 0.12]] : []),
-    thick: (_, y) => thick * (1 - slim * Math.min(Math.max(y - half, 0) / reach, 1)),
-    bevel: Math.min(wide, thick) * 0.16, at: f.at(at), rot: f.rot(rot), paint, edgePaint,
-  });
-}
-
-/** 종꼴 돋을새김. 위가 원점이고 겉이 +z를 본다. 이 계열의 판마다 하나씩 박힌 문장이다. */
-function seal(f: Frame, at: Vec3, rot: Vec3, w: number, h: number, rim: Paint = COPPER, field: Paint = A.deep): void {
-  const g = new Frame(f.s, f.at(at), f.rot(rot));
-  const half: Outline = [[0.2, 0], [0.32, -0.1], [0.35, -0.5], [0.41, -0.8], [0.5, -0.93], [0.5, -1]];
-  const shape = (k: number, y: number, tall: number): [number, number][] => [...half.map(([x, v]) => [x * w * k, y + v * tall] as [number, number]), ...[...half].reverse().map(([x, v]) => [-x * w * k, y + v * tall] as [number, number])];
-  g.extrude(shape(1, 0, h), 0.14, [0, 0, 0.02], rim, { bevel: 0.035, edgePaint: A.silver });
-  g.extrude(shape(0.7, -h * 0.13, h * 0.74), 0.14, [0, 0, 0.07], field, { bevel: 0.03 });
-  g.box([w * 0.09, h * 0.42, 0.1], [0, -h * 0.5, 0.15], BR.gold, { bevel: 0.02 });
-  g.lathe([0, -h * 0.74, 0.13], [[w * 0.12, 0], [w * 0.12, 0.05], [w * 0.05, 0.1], [0, 0.1]], BR.gold, { rot: [90, 0, 0], seg: 6 });
-}
-
-/** 겹쳐 내려가는 비늘. 위가 원점이고 -y로 늘어지며 겉이 +z를 본다. 녹슨 판 밑으로 닳은 주석 테두리가 비어져 나온다. */
-export function scale(f: Frame, at: Vec3, rot: Vec3, w: number, h: number, paint: Paint, thick = 0.16, point = 0.72): void {
-  const g = new Frame(f.s, f.at(at), f.rot(rot));
-  const cut: Cut[] = [[1, -1, 0, point], [-1, -1, 0, point], [1, 0, 1, 0.82], [-1, 0, 1, 0.82]];
-  g.box([w + 0.12, h + 0.09, thick * 0.6], [0, -(h + 0.09) / 2, -thick * 0.34], A.silver, { top: [0.86, 1], cut, bevel: thick * 0.14, omit: [0, 0, -1] });
-  g.box([w, h, thick], [0, -h / 2, 0], paint, { top: [0.86, 1], cut, bevel: thick * 0.24, omit: [0, 0, -1] });
-}
-
-/** 음조 새김. 둘레를 따라 선 짧은 살의 길이가 소리의 물결을 그린다. */
-export function tone(f: Frame, y: number, r: number, high: number, n: number, lean = 0): void {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const h = high * (0.16 + 0.84 * Math.abs(Math.sin(a * 4) * Math.cos(a * 3 + 0.5)));
-    new Frame(f.s, f.at([0, y, 0]), f.rot([0, a / DEG, 0])).box([((Math.PI * 2 * r) / n) * 0.4, h, 0.09], [0, 0, r], BR.gold, { rot: [lean, 0, 0], bevel: 0, omit: [0, 0, -1] });
-  }
-}
-
-/** 위에서 본 타원의 호를 따라 휜 띠. 각도는 앞이 0, 바깥(+x)이 90이고, slim이 크면 끝으로 갈수록 가늘다. */
-export function rib(f: Frame, at: Vec3, tilt: Vec3, [rx, rz]: readonly [number, number], [from, to]: readonly [number, number], deep: number, high: number, paint: Paint, top: Paint = A.silver, slim = 0.62, seg = 12): void {
-  const edge = (t: number, k: number): [number, number] => {
-    const a = (from + (to - from) * t) * DEG;
-    return [Math.sin(a) * (rx + deep * k), Math.cos(a) * (rz + deep * k)];
-  };
-  const line = Array.from({ length: seg + 1 }, (_, i) => i / seg);
-  const along = (x: number, y: number): number => (Math.atan2(x / rx, y / rz) / DEG - from) / (to - from);
-  const g = new Frame(f.s, f.at(at), f.rot(tilt));
-  f.s.extrude({
-    outline: [...line.map((t) => edge(t, 0.5)), ...line.map((t) => edge(1 - t, -0.5))],
-    thick: slim > 0 ? (x, y) => high * (1 - slim * Math.max(along(x, y), 0) ** 2) : high,
-    bevel: Math.min(deep, high) * 0.22, at: g.at([0, 0, 0]), rot: g.rot([90, 0, 0]), paint: top, edgePaint: paint,
-  });
-}
-
-/** 오목하게 휘어 벌어지는 종. 입이 -y를 보고 y=0이 어깨다. 안쪽도 보인다. top은 어깨, waist는 허리, mouth는 입의 반지름이다. */
-function bell(f: Frame, at: Vec3, [top, waist, mouth]: Vec3, h: number, paint: Paint, lip: Paint = A.silver, seg = 28): void {
-  const t = Math.min(0.12, h * 0.1);
-  const wall = (k: number): [number, number] => {
-    const flare = Math.max((k - 0.35) / 0.65, 0) ** 2.4;
-    return [waist + (mouth - waist) * flare + (top - waist) * Math.max(1 - k / 0.35, 0) ** 2, -h * k];
-  };
-  f.lathe(at, [
-    [waist - 0.2, -h * 0.1], [waist - 0.12, -h * 0.55], [mouth - t * 1.5, -h + t * 0.4], [mouth - t * 0.5, -h - t * 0.5], [mouth + t * 0.35, -h - t * 0.4], [mouth + t * 0.6, -h + t * 0.3], [mouth + t * 0.3, -h + t * 0.9], [wall(0.92)[0] + 0.02, -h * 0.9],
-    wall(0.84), wall(0.72), wall(0.58), wall(0.42), wall(0.24), wall(0.1), [top, 0], [top - 0.14, 0.06], [top * 0.6, 0.09],
-  ], paint, { seg, paints: { 0: BR.dark, 1: BR.dark, 2: BR.dark, 3: lip, 4: lip, 5: lip, 6: lip } });
-}
-
-/** 종 어깨. 종 셋이 겹쳐 있어 안의 것일수록 좁고 길게 내려온다. 맨 바깥 종의 처마 밑이 분사구고, 바깥쪽이 들린 채 멎은 종의 꼴이다. */
-export function afterPauldron(): Sink {
+/** 어깨를 덮은 종 하나. 구리 갈고리 넷이 머리를 물고, 바깥 갈고리에서 선 등줄기가 뾰족한 입술까지 흐른다. 갈고리 밑의 울림구멍으로 옆과 앞뒤로 튄다. cracked면 금이 가 빛이 샌다. */
+export function afterPauldron(cracked = false): Sink {
   const s = new Sink();
-  const b = new Frame(s, [0.42, 0.3, 0], [0, 0, 14]);
-  bell(b, [0, -0.1, 0], [0.92, 0.88, 1.12], 1.92, A.deep, COPPER, 24);
-  bell(b, [0, -0.24, 0], [1.24, 1.12, 1.4], 1.16, A.indigo);
-  tone(b, -0.78, 1.17, 0.42, 44, -9);
-  b.lathe([0, -0.46, 0], [[1.12, -0.05], [1.25, -0.03], [1.25, 0.03], [1.12, 0.05]], BR.gold, { seg: 28 });
-  // 처마 밑의 틈: 어두운 벽과 그 앞에 선 리드
-  b.lathe([0, 0, 0], [[1.2, -0.34], [1.2, 0.3]], BR.dark, { seg: 28 });
-  for (const [turn, half] of [[11, 30], [90, 24], [169, 30]] as const) rib(new Frame(s, b.at([0, -0.03, 0]), b.rot([0, turn, 0])), [0, 0, 0], [0, 0, 0], [1.26, 1.26], [-half, half], 0.06, 0.1, BR.amber, BR.amber, 0, 6);
-  for (let i = 0; i < 28; i++) new Frame(s, b.at([0, -0.06, 0]), b.rot([0, (i * 360) / 28, 0])).box([0.09, 0.44, 0.2], [0, 0, 1.32], i % 7 ? COPPER : BR.gold, { bevel: 0, omit: [0, 0, -1] });
-  // 처마가 된 바깥 종
-  b.lathe([0, 0, 0], [[1.14, 0.34], [1.46, 0.18], [1.54, 0.1], [1.63, 0.12], [1.66, 0.2], [1.61, 0.28], [1.45, 0.36], [1.3, 0.48], [1.2, 0.64], [1.14, 0.84], [1.12, 0.98], [0.9, 1.0]], A.indigo, { seg: 32, paints: { 0: BR.dark, 1: BR.dark, 2: A.silver, 3: A.silver, 4: A.silver, 5: A.silver } });
-  // 팔각으로 물러나는 종머리와 매다는 고리
-  for (const [y, r, h, paint] of [[0.96, 1.08, 0.2, BR.gold], [1.14, 0.94, 0.26, A.deep], [1.38, 0.7, 0.24, A.deep], [1.6, 0.46, 0.22, COPPER]] as const) b.lathe([0, y, 0], [[r - 0.12, -0.02], [r, 0.02], [r, h - 0.05], [r - 0.05, h], [0, h]], paint, { rot: [0, 22.5, 0], seg: 8 });
-  b.gear([0, 1.98, 0], 0.36, 0.17, 0.26, A.silver, 0, [0, 0, 0]);
-  b.box([0.3, 0.2, 0.42], [0, 1.82, 0], BR.gold, { cut: post(0.8), bevel: 0.04 });
+  const f = new Frame(s, [0.55, -0.05, 0], [0, 0, 14]);
+  const slits = [0.53, 0.75, 0.944].flatMap((c) => [-0.02, 0.02].map((d) => ({ s: [c + d - 0.009, c + d + 0.009] as const, t: [0.49, 0.62] as const, depth: 'open' as const, slope: 0 })));
+  const skin = f.shell({
+    closed: true, plain: true, thick: 0.13, paint: A.silver, back: BR.dark, bend: 8, bevel: 0.035, marks: slits, lo: LIP, hem: { width: [0, 0, 0.1, 0], height: 0.05, paint: COPPER },
+    stations: BELL.map(([r, y, keel]) => ({ y, ring: round(r, keel) })),
+  });
+  // 틈 뒤의 불빛
+  f.shell({ closed: true, plain: true, paint: COAL, bevel: 0.01, bend: 24, caps: [false, false], stations: [{ y: -0.4, ring: oval(1.02, 1.04, 2, 8) }, { y: 0.3, ring: oval(0.98, 1.0, 2, 8) }] });
+  // 안쪽의 구리 종. 한 뼘 삐져나온다
+  f.shell({ closed: true, plain: true, thick: 0.08, paint: COPPER, back: BR.dark, bend: 13, bevel: 0.03, lo: LIP, stations: [{ y: -2.16, ring: round(1.44, 0.08) }, { y: -1.86, ring: round(1.26, 0.06) }, { y: -1.3, ring: round(1.1, 0.04) }, { y: -0.4, ring: round(1.03, 0.02) }] });
+  // 입술 위에 판 홈 하나
+  f.ribbon(skin, { path: Array.from({ length: 48 }, (_, i) => [i / 48, 0.155] as const), width: 0.05, height: 0.03, slope: 0.012, paint: A.deep, loop: true });
+  // 종머리를 문 갈고리. 끝이 벽에서 들려 그 밑으로 증기가 빠진다
+  const talon = (turn: number, long: number, wide: number, up: number): void => void leaf(f.sub([0, 0, 0], [0, turn, 0]), [
+    { at: [0, 0.2 - long, 1.24 + up * 0.8], w: 0.015, d: 0.03 }, { at: [0, 0.3 - long * 0.56, 1.14 + up], w: 0.2 * wide, d: 0.17, k: 0.06 }, { at: [0, 0.5, 1.0 + up * 0.62], w: 0.34 * wide, d: 0.24, k: 0.09 },
+    { at: [0, 0.88, 0.72 + up * 0.14], w: 0.36 * wide, d: 0.22, k: 0.08 }, { at: [0, 1.08, 0.36], w: 0.26, d: 0.14, k: 0.05 }, { at: [0, 1.13, 0.02], w: 0.14, d: 0.06, k: 0.02 },
+  ], { paint: COPPER, trim: A.silver, face: [0, 0.7, 0.7], wrap: 70, thick: 0.08, hem: 0.035, bend: 9 });
+  talon(90, 1.18, 1.15, 0.3);
+  talon(11, 0.74, 1, 0.22);
+  talon(160, 0.74, 1, 0.22);
+  talon(-90, 0.24, 0.8, 0.1);
+  // 종을 매단 고리
+  for (const turn of [0, 90]) f.sub([0, 1.08, 0], [0, turn, 0]).tube([[-0.17, 0, 0], [-0.16, 0.2, 0], [0, 0.31, 0], [0.16, 0.2, 0], [0.17, 0, 0]], 0.055, BR.iron, { steps: 9, seg: 7 });
+  // 몸에 물린 이음 고리
+  flange(new Frame(s, [0, 0, 0]), [-0.8, -0.3, 0], [0, 0, 90], 0.64, { bore: 0.3 });
+  // 입술에서 비스듬히 기어오른 금
+  if (cracked) for (const path of [[[0.6, 0.02], [0.606, 0.12], [0.602, 0.2], [0.617, 0.3], [0.614, 0.37], [0.624, 0.45]], [[0.61, 0.255], [0.598, 0.31], [0.6, 0.36]]] as const) f.ribbon(skin, { path, width: 0.024, height: 0.022, paint: BR.vein });
   return s;
 }
 
-/** 하프 팔뚝. 층진 울림통에서 뒤로 휜 활까지 줄을 맸다. */
+/** 휜 막대의 길. 자리와 반폭과 반두께다. */
+export type Prong = readonly (readonly [number, number, number, number, number])[];
+
+/** 팔뚝을 감싼 얇은 잎의 마디. 손목에서 팔꿈치 위로 오른다. */
+export const FORE_LEAF: readonly Vein[] = [
+  { at: [0.04, -2.96, 0.1], w: 0.1, d: 0.08, k: 0.02 }, { at: [0.08, -2.5, 0.14], w: 0.26, d: 0.22, k: 0.07 }, { at: [0.12, -1.7, 0.16], w: 0.42, d: 0.34, k: 0.11 },
+  { at: [0.12, -0.9, 0.18], w: 0.5, d: 0.4, k: 0.13 }, { at: [0.1, -0.1, 0.28], w: 0.4, d: 0.32, k: 0.1 }, { at: [0.08, 0.62, 0.42], w: 0.03, d: 0.04 },
+];
+export const FORE_SKIN = { paint: A.silver, trim: COPPER, face: [0.34, 0, 1] as Vec3, wrap: 88, lean: 0.12, thick: 0.09, hem: 0.06 } as const;
+/** 하프의 활이 지나는 길. 팔꿈치 쪽이 가장 굵고, 끝은 팔꿈치 위로 솟는다. */
+export const BOW: Prong = [
+  [0.06, -2.86, -0.24, 0.1, 0.12], [0.1, -2.44, -0.72, 0.12, 0.15], [0.16, -1.76, -1.16, 0.14, 0.19], [0.22, -0.9, -1.44, 0.16, 0.24], [0.28, -0.06, -1.44, 0.17, 0.27], [0.34, 0.66, -1.12, 0.13, 0.2], [0.38, 1.24, -0.64, 0.03, 0.04],
+];
+
+/** 겉이 벗겨져도 남는 아래팔의 뼈대. */
+export function foreBone(f: Frame): void {
+  hinge(f, [0, 0, 0], 0.44, 1.1);
+  f.shell({ closed: true, plain: true, paint: BR.iron, bend: 16, bevel: 0.03, stations: [{ y: -3.0, ring: oval(0.24, 0.22, 2.6) }, { y: -2.5, ring: oval(0.2, 0.2, 2.4) }, { y: -1.2, ring: oval(0.26, 0.24, 2.4) }, { y: -0.3, ring: oval(0.38, 0.34, 2.8) }] });
+  // 울림판에 박은 줄받침
+  tine(f, [{ at: [0.04, -2.66, -0.22], w: 0.06, d: 0.05 }, { at: [0.04, -1.4, -0.27], w: 0.07, d: 0.06 }, { at: [0.04, -0.3, -0.36], w: 0.08, d: 0.06 }], A.silver, { face: [0, 0, -1], bend: 40 });
+  f.tube([[-0.24, -0.34, 0.12], [-0.36, -1.1, 0.04], [-0.26, -2.0, 0.02], [-0.16, -2.7, 0.04]], 0.07, BR.dark, { steps: 8, seg: 7 });
+  // 팔꿈치 뒤에서 활을 문 팔
+  tine(f, [{ at: [0, 0, -0.16], w: 0.11, d: 0.22 }, { at: [0.12, -0.02, -0.76], w: 0.08, d: 0.13 }, { at: [0.27, -0.04, -1.34], w: 0.1, d: 0.2 }], A.deep, { face: [0, 1, 0] });
+}
+
+/** 하프의 활을 진 아래팔. 팔꿈치 뒤에서 손목까지 구리 활 하나가 휘고, 여덟 현이 팔뚝을 울림판 삼아 걸렸다. */
 export function afterForeArm(): Sink {
   const s = new Sink();
   const f = new Frame(s, [0, 0, 0]);
-  f.lathe([0, 0, 0], [[0, -0.56], [0.36, -0.56], [0.52, -0.46], [0.52, 0.46], [0.36, 0.56], [0, 0.56]], BR.iron, { rot: [0, 0, 90], seg: 22, paints: { 1: BR.gold, 3: BR.gold } });
-  f.lathe([0, 0, 0], [[0.36, -2.98], [0.36, -0.4]], BR.dark, { seg: 14 });
-  for (const k of [1, -1]) f.lathe([k * 0.54, 0, 0], [[0.3, 0], [0.3, 0.06], [0.2, 0.06], [0.2, 0.13], [0, 0.13]], k > 0 ? COPPER : A.deep, { rot: [0, 0, k * -90], seg: 6 });
-  // 울림통. 손목으로 갈수록 가늘어지는 팔각 통 위로 테가 두 번 물러난다
-  f.box([0.94, 2.2, 1.06], [0, -1.62, 0], A.indigo, { top: [1.2, 1.2], cut: post(0.78), bevel: 0.06 });
-  for (const [y, w, h, paint] of [[-0.46, 1.06, 0.16, COPPER], [-0.62, 1.3, 0.2, A.deep], [-2.62, 1.12, 0.2, A.deep], [-2.8, 0.94, 0.18, COPPER]] as const) f.box([w, h, w * 1.1], [0, y, 0], paint, { cut: post(0.78), bevel: 0.04 });
-  f.lathe([0, -2.9, 0], [[0.4, -0.08], [0.48, -0.08], [0.46, 0.04]], BR.gold, { seg: 18 });
-  // 앞의 갈라진 틈과 등의 문장
-  f.box([0.34, 1.62, 0.14], [0, -1.6, 0.56], COPPER, { rot: [-3, 0, 0], cut: dial(0.86), bevel: 0.035 });
-  f.box([0.2, 1.42, 0.14], [0, -1.6, 0.6], BR.dark, { rot: [-3, 0, 0], cut: dial(0.86), bevel: 0.02 });
-  f.box([0.05, 1.2, 0.1], [0, -1.6, 0.65], BR.vein, { rot: [-3, 0, 0], bevel: 0 });
-  seal(f, [0, -0.86, -0.6], [3, 180, 0], 0.72, 1.6);
-  seal(f, [-0.55, -0.92, 0], [3, -90, 0], 0.66, 1.4);
-  // 활과 앞기둥. 손목에서 만나 팔꿈치 너머로 솟는다
-  const h = new Frame(s, [0.74, 0, 0], [0, -90, -3]);
-  const bow = smooth([[0.24, -2.92], [-0.5, -2.5], [-1.06, -1.56], [-1.3, -0.4], [-1.18, 0.66], [-0.72, 1.6], [0.02, 2.32]], 14);
-  h.extrude(ribbon(bow, (t) => 0.56 - 0.3 * t), 0.14, [0, 0, 0], A.silver, { bevel: 0.06, edgePaint: A.silver });
-  h.extrude(ribbon(bow, (t) => 0.34 - 0.2 * t), 0.42, [0, 0, 0], COPPER, { bevel: 0.06, edgePaint: COPPER });
-  const pillar = smooth([[0.22, -2.9], [0.36, -1.4], [0.3, 0.2], [0.04, 2.24]], 8);
-  h.extrude(ribbon(pillar, (t) => 0.3 - 0.12 * t), 0.3, [0, 0, 0.02], A.deep, { bevel: 0.06, edgePaint: A.deep });
+  foreBone(f);
+  // 바깥 앞을 덮은 잎. 뒤는 비었다
+  leaf(f, FORE_LEAF, FORE_SKIN);
+  tine(f, BOW.map(([x, y, z, w, d]) => ({ at: [x, y, z] as Vec3, w, d })), COPPER, { face: [0, 0, -1], bend: 11 });
+  // 현과 줄감개. 손목으로 갈수록 짧다
+  const line = (y: number): Vec3 => {
+    const i = Math.max(BOW.findIndex((b) => b[1] > y) - 1, 0);
+    const [a, b] = [BOW[i]!, BOW[i + 1]!];
+    const u = (y - a[1]) / (b[1] - a[1]);
+    return [a[0] + (b[0] - a[0]) * u, y, a[2] + (b[2] - a[2]) * u];
+  };
   for (let i = 0; i < 8; i++) {
-    const t = i / 7;
-    const y = 1.36 - t * 3.4;
-    wire(h, [0.16 + 0.12 * Math.sin(t * 3), y - 0.34, 0], [-1.08 + 0.62 * (2 * t - 0.76) ** 2, y + 0.26, 0], 0.03);
+    const y = -2.28 + i * 0.3;
+    const [x, , z] = line(y);
+    wire(f, [x, y, z + 0.1], [0.04, y - 0.34 + i * 0.02, -0.2], 0.022);
+    if (i % 2) peg(f, [x + 0.1, y, z], [0, 0, -90], 0.62);
   }
-  for (const y of [-0.8, -2.3]) f.box([0.44, 0.3, 0.5], [0.56, y, 0.1], BR.iron, { bevel: 0.05 });
-  for (const [z, y] of [[-1.24, 0.86], [-1.42, 0.1], [-1.36, -0.66]] as const) peg(h, [z, y, -0.16], [-90, 0, 0], 0.62);
-  // 활의 머리: 층진 마개
-  for (const [y, w] of [[2.3, 0.3], [2.44, 0.2]] as const) h.box([w, 0.16, 0.5], [0.03, y, 0], BR.gold, { rot: [0, 0, -38], cut: dial(0.8), bevel: 0.035 });
+  // 활을 당기는 통
+  piston(f, [0.06, -0.5, -0.28], [0.2, -0.5, -1.36], 0.09);
+  flange(f, [0.62, 0, 0], [0, 0, -90], 0.5, { bore: 0.2 });
   return s;
 }
 
-/** 두 갈래로 솟은 정강이. 층진 잎날 둘이 뱃머리처럼 모이고, 그 사이의 틈에서 줄이 운다. */
+/** 정강이를 덮는 잎의 마디. more만큼 넓히고 back만큼 물린다. */
+export const shinVeins = (more = 0, back = 0): Vein[] => ([
+  [-4.58, 1.7, 0.05, 0.04, 0.02, 0], [-4.05, 1.24, 0.34, 0.24, 0.1, 0], [-3.4, 0.8, 0.46, 0.38, 0.14, 0.01], [-2.4, 0.5, 0.72, 0.56, 0.17, 0.02], [-1.35, 0.42, 0.88, 0.68, 0.2, 0.04],
+  [-0.4, 0.54, 0.76, 0.6, 0.2, 0.08], [0.4, 0.78, 0.44, 0.38, 0.16, 0.14], [1.12, 1.04, 0.04, 0.05, 0.03, 0.22],
+] as const).map(([y, z, w, d, k, x]) => ({ at: [x, y, z - back], w: w + more * Math.min(w * 3, 1), d, k }));
+export const SHIN_SKIN = { paint: A.silver, trim: COPPER, wrap: 82, lean: 0.12, thick: 0.12, hem: 0.08, bend: 9 } as const;
+
+/** 종아리의 잎. x가 1이면 바깥쪽이다. */
+export const calfVeins = (x: number): Vein[] => [
+  { at: [x * 0.3, -4.02, -0.3], w: 0.04, d: 0.05 }, { at: [x * 0.42, -3.4, -0.46], w: 0.2, d: 0.16, k: 0.06 }, { at: [x * 0.58, -2.5, -0.68], w: 0.36, d: 0.26, k: 0.1 },
+  { at: [x * 0.66, -1.6, -0.72], w: 0.42, d: 0.3, k: 0.12 }, { at: [x * 0.64, -0.8, -0.54], w: 0.3, d: 0.22, k: 0.08 }, { at: [x * 0.62, -0.1, -0.5], w: 0.03, d: 0.04 },
+];
+export const calfSkin = (x: number) => ({ paint: A.indigo, trim: COPPER, face: [x * 0.72, 0, -0.7] as Vec3, wrap: 78, thick: 0.09, hem: 0.06 });
+
+/** 겉이 벗겨져도 남는 정강이의 뼈대: 무릎축, 가는 정강뼈, 앞뒤의 통이 물리는 가로대. */
+export function shinBone(f: Frame): void {
+  hinge(f, [0, 0, 0], 0.54, 1.78, { barrel: 0.56 });
+  f.shell({ closed: true, plain: true, paint: BR.iron, bevel: 0.04, bend: 16, stations: [{ y: -4.3, ring: oval(0.28, 0.3, 2.6) }, { y: -3.7, ring: oval(0.24, 0.27, 2.4) }, { y: -2.2, ring: oval(0.27, 0.34, 2.4) }, { y: -0.9, ring: oval(0.36, 0.44, 2.8) }, { y: -0.3, ring: oval(0.42, 0.42, 3) }] });
+  const bar = (at: Vec3, half: number, r: number): void => void f.lathe(at, [[r * 0.7, -half - 0.06], [r, -half - 0.04], [r, 0.2 - half], [r * 0.7, 0.22 - half], [r * 0.7, half - 0.22], [r, half - 0.2], [r, half + 0.04], [r * 0.7, half + 0.06]], COPPER, { rot: [0, 0, 90], seg: 10 });
+  bar([0, -0.95, -0.92], 0.42, 0.13);
+  bar([0, -3.55, 0.72], 0.54, 0.11);
+  f.shell({ closed: true, plain: true, paint: BR.iron, bend: 24, bevel: 0.02, at: [0, -0.95, -0.3], rot: [-90, 0, 0], stations: [{ y: 0, ring: oval(0.2, 0.24, 3, 8) }, { y: 0.6, ring: oval(0.12, 0.13, 3, 8) }] });
+  f.shell({ closed: true, plain: true, paint: BR.iron, bend: 24, bevel: 0.02, at: [0, -3.55, 0.1], rot: [90, 0, 0], stations: [{ y: 0, ring: oval(0.16, 0.2, 3, 8) }, { y: 0.6, ring: oval(0.1, 0.12, 3, 8) }] });
+  // 발꿈치로 가는 힘줄
+  for (const x of [1, -1]) wire(f, [x * 0.16, -1.1, -0.66], [x * 0.12, -4.2, -0.3], 0.034);
+}
+
+/** 앞으로 볼록한 잎날 하나가 무릎 위에서 발등까지 흐르는 정강이. 뒤는 갈라져 관과 막대가 드러난다. */
 export function afterShin(): Sink {
   const s = new Sink();
   const f = new Frame(s, [0, 0, 0]);
-  f.lathe([0, 0, 0], [[0, -0.66], [0.4, -0.66], [0.58, -0.54], [0.58, 0.54], [0.4, 0.66], [0, 0.66]], BR.iron, { rot: [0, 0, 90], seg: 24, paints: { 1: BR.gold, 3: BR.gold } });
-  f.lathe([0, 0, 0], [[0.42, -4.4], [0.42, -0.4]], BR.dark, { seg: 14 });
-  for (const k of [1, -1]) f.lathe([k * 0.64, 0, 0], [[0.4, -0.04], [0.4, 0.07], [0.27, 0.07], [0.27, 0.15], [0.15, 0.15], [0.12, 0.21], [0, 0.21]], COPPER, { rot: [0, 0, k * -90], seg: 6, paints: { 2: A.silver, 3: A.silver, 4: BR.gold, 5: BR.gold } });
-  // 아래로 벌어지는 통
-  f.box([1.24, 2.96, 1.4], [0, -2.1, -0.2], A.deep, { top: [0.78, 0.7], cut: post(0.78), bevel: 0.07 });
-  // 두 갈래 사이에 맨 줄과 줄받침
-  wire(f, [0, -0.5, 0.74], [0, -3.3, 0.94], 0.036, BR.vein);
-  for (const [y, z] of [[-0.62, 0.66], [-3.26, 0.84]] as const) f.box([0.5, 0.16, 0.34], [0, y, z], BR.gold, { bevel: 0.035 });
-  // 잎날: 안쪽 가장자리는 곧고 바깥이 배가 부르다. k만큼 안으로 물러난 층을 겹친다
-  const leaf = (k: number): Outline => {
-    const outer = smooth([[-0.1 + k * 0.1, 2.46 - k * 1.9], [0.24 - k * 0.6, 1.72 - k * 0.4], [0.54 - k, 0.7], [0.66 - k, -0.6], [0.7 - k, -2.1 + k]], 8);
-    return [[-0.42 + k, -2.1 + k], [-0.42 + k, 1.9 - k], [-0.28 + k * 0.4, 2.42 - k * 1.9], ...outer];
-  };
-  twin(s, (k) => {
-    const q = new Frame(k.s, [0.53, -1.4, 0.72], [-5, 42, 0]);
-    q.extrude(leaf(0), 0.14, [0, 0, 0.03], A.silver, { bevel: 0.05, edgePaint: A.silver });
-    q.extrude(leaf(0.09), 0.46, [0, 0, 0], A.indigo, { bevel: 0.09, edgePaint: A.indigo });
-    q.extrude(leaf(0.3), 0.24, [0, 0, 0.16], A.deep, { bevel: 0.05, edgePaint: COPPER });
-    // 옆의 겹친 비늘. 물에 오래 잠긴 아래쪽이 짙다
-    for (const [y, h, w, paint] of [[-0.44, 1.2, 0.98, A.indigo], [-1.24, 1.2, 1.12, A.indigo], [-2.04, 1.24, 1.26, A.deep]] as const) scale(k, [0.5 - y * 0.06, y, -0.24], [-6, 90, 0], w, h, paint, 0.22, 0.76);
-    seal(k, [0.74, -0.86, -0.24], [-3, 90, 0], 0.66, 1.9);
-    // 종아리를 타고 내려와 뒤로 벌어진 나팔
-    k.tube([[0.34, -0.7, -0.62], [0.42, -1.2, -0.98], [0.46, -2.0, -1.12], [0.46, -2.7, -0.92]], 0.2, BR.iron, { steps: 12, seg: 9 });
-    trumpet(k, [0.46, -3.22, -1.18], [36, 0, 0], 0.42, 0.12);
-    for (const y of [-1.3, -2.2]) k.box([0.5, 0.16, 0.52], [0.45, y, -1.06], BR.gold, { bevel: 0.035 });
-  });
-  // 발목을 덮는 두 겹의 종
-  bell(f, [0, -3.3, 0.04], [0.86, 0.84, 1.0], 1.02, A.deep, COPPER, 24);
-  bell(f, [0, -3.16, 0.04], [0.92, 0.94, 1.2], 0.76, A.indigo, A.silver, 28);
-  f.lathe([0, -3.24, 0.04], [[0.88, -0.06], [1.0, -0.04], [1.0, 0.04], [0.88, 0.06]], BR.gold, { seg: 26 });
+  shinBone(f);
+  const front = leaf(f, shinVeins(), { ...SHIN_SKIN, marks: [{ s: [0.592, 0.622], t: [0.33, 0.64], depth: 'open', slope: 0 }] });
+  // 잎맥 옆 틈의 바닥을 흐르는 빛
+  f.tube([0.34, 0.42, 0.5, 0.58, 0.63].map((t) => front.stand(0.607, t, -0.085).at), 0.045, BR.vein, { steps: 12, seg: 6 });
+  // 한 겹 아래의 어두운 잎. 가장자리를 따라 구리 현 하나가 S자로 흐른다
+  const under = leaf(f, shinVeins(0.15, 0.2).slice(0, 7), { paint: A.indigo, wrap: 90, lean: 0.12, thick: 0.08, bend: 13 });
+  for (const s of [0.05, 0.95]) f.tube([0.16, 0.26, 0.36, 0.46, 0.56, 0.66, 0.76].map((t) => under.stand(s, t, 0.045).at), 0.034, COPPER, { steps: 16, seg: 6 });
+  for (const k of [0.4, 0.44]) bolt(f.onto(front.stand(k, 0.2)), [0, 0, 0], 0.05, COPPER);
+  // 종아리: 뒤로 부푼 잎날 한 쌍. 가운데는 비워 속을 보인다
+  for (const x of [1, -1]) {
+    leaf(f, calfVeins(x), calfSkin(x));
+    // 증기를 내려보내는 관. 바깥은 나팔로, 안쪽은 납작한 피리의 입으로 끝난다
+    const r = x > 0 ? 0.42 : 0.34;
+    f.tube([[x * 0.26, -0.6, -0.36], [x * 0.34, -1.3, -0.78], [x * 0.4, -2.1, -0.94], [x * 0.46, -2.86, -0.92]], r * 0.36, BR.iron, { steps: 9, seg: 9, rib: 0.09 });
+    (x > 0 ? horn : reed)(f, [x * 0.46, -3.22, -1.18], [36, 0, 0], r, 0.08);
+  }
+  for (const x of [1, -1]) flange(f, [x * 0.94, 0, 0], [0, 0, x * -90], 0.62, { bore: 0.26 });
   return s;
 }
 
-/** 등에 세우는 소리굽쇠. 층진 잔에서 두 갈래가 솟고, 멍에에 맨 줄이 울림돌을 붙든다. 뒤쪽 나팔 둘이 분사구다. torn이면 바깥 갈래와 멍에가 부러졌다. */
-export function backFork(torn: boolean): Sink {
+/** 소리굽쇠의 두 갈래가 지나는 길. 밑동에서 갈라져 뒤로 젖혔다가 앞으로 휘어 오른다. */
+const PRONGS = {
+  inner: [[-0.42, 2.3, -0.06, 0.2, 0.3], [-0.5, 3.6, -0.18, 0.18, 0.27], [-0.66, 5.4, -0.12, 0.15, 0.23], [-0.98, 7.2, 0.24, 0.12, 0.18], [-1.4, 8.7, 0.8, 0.08, 0.12], [-1.7, 9.4, 1.14, 0.03, 0.04]],
+  outer: [[0.76, 2.3, -0.06, 0.2, 0.3], [0.84, 3.6, -0.18, 0.18, 0.27], [0.76, 5.5, -0.12, 0.15, 0.23], [0.48, 7.4, 0.24, 0.12, 0.18], [0.04, 9.1, 0.86, 0.08, 0.12], [-0.28, 9.9, 1.26, 0.03, 0.04]],
+} as const;
+
+/** 갈래를 높이 top에서 끊는다. */
+function cutProng(prong: Prong, top: number): Prong {
+  const i = prong.findIndex((p) => p[1] > top);
+  if (i < 0) return prong;
+  const [a, b] = [prong[i - 1]!, prong[i]!];
+  const u = (top - a[1]) / (b[1] - a[1]);
+  return [...prong.slice(0, i), a.map((v, k) => v + (b[k]! - v) * u) as unknown as Prong[number]];
+}
+
+/** 부러진 막대의 끝에 드러난 거친 결정. */
+export function shards(f: Frame, [x, y, z, w, d]: Prong[number]): void {
+  for (const [dx, dz, h, lean, r] of [[0.36, 0.42, 0.52, 7, 0.5], [-0.4, 0.1, 0.34, -11, 0.44], [0.2, -0.36, 0.7, 4, 0.42], [-0.24, -0.62, 0.24, 14, 0.4]] as const) f.lathe([x + dx * w, y - 0.22, z + dz * d], [[w * r, 0], [w * r * 0.86, 0.1 + h * 0.5], [0, 0.18 + h]], A.pale, { rot: [lean, 20 + dx * 90, -lean], seg: 5 });
+}
+
+/** 등에 세우는 소리굽쇠. tall은 안쪽과 바깥 갈래가 남은 높이다. */
+export function backFork(tall: readonly [number, number] = [99, 99]): Sink {
   const s = new Sink();
   const f = new Frame(s, [0, 0, 0]);
-  f.lathe([0.4, 0.3, 0], [[0, -0.6], [0.36, -0.6], [0.5, -0.46], [0.5, 0.46], [0.36, 0.6], [0, 0.6]], BR.iron, { rot: [0, 0, 90], seg: 20, paints: { 1: BR.gold, 3: BR.gold } });
-  // 몸이 벌려 세우는 만큼 안으로 기울여, 쉴 때는 두 굽쇠가 탑처럼 나란히 선다
-  const g = new Frame(s, [0.5, 0.1, -0.1], [3, 26, 17]);
-  // 여덟 모로 층진 잔
-  g.lathe([0, 0, 0], [[0.36, 0.3], [0.46, 0.36], [0.46, 0.62], [0.62, 0.7], [0.62, 0.92], [0.5, 0.98], [0.44, 1.3], [0.56, 1.56], [0.8, 1.72], [0.8, 1.94], [1.0, 2.02], [1.0, 2.24], [0.86, 2.32], [0, 2.32]], A.indigo, { rot: [0, 22.5, 0], seg: 8, paints: { 0: A.deep, 1: A.deep, 2: COPPER, 3: COPPER, 4: COPPER, 7: A.deep, 8: COPPER, 9: BR.gold, 10: BR.gold, 11: BR.gold, 12: A.deep } });
-  const base = 1.92;
-  const bow = { half: 0.74, belly: 0.36, flare: 0 } as const;
-  const cut = 2.4;
-  const over = (n: number, short = 0.4): readonly [number, number] => [n, torn ? Math.min(n, cut) : n - short];
-  lyre(g, [0, base, 0], [0, 0, 0], { ...bow, wide: 1.24, thick: 0.44, long: over(3.3, 0), slim: 0.92 }, A.indigo, A.deep);
-  lyre(g, [0, base, 0], [0, 0, 0], { ...bow, wide: 0.98, thick: 0.16, long: over(7.7), slim: 0.44, torn }, A.silver, A.silver, 10);
-  lyre(g, [0, base, 0], [0, 0, 0], { ...bow, wide: 0.84, thick: 0.7, long: over(7.6), slim: 0.44, torn }, COPPER, COPPER, 10);
-  lyre(g, [0, base, 0], [0, 0, 0], { ...bow, wide: 0.3, thick: 0.92, long: over(6.9), slim: 0.44, torn }, A.deep, A.deep, 10);
-  // 멍에. 갈래마다 추가 물렸고, 부러진 쪽은 안쪽 추에 매달린 토막만 남았다
-  const mid = base + 0.74 + 3.7;
-  const spread = bow.half + bow.belly * 0.98;
-  for (const x of torn ? [-spread] : [-spread, spread]) {
-    g.box([0.86, 0.62, 1.0], [x, mid, 0], A.deep, { cut: dial(0.82), bevel: 0.06 });
-    for (const y of [-0.24, 0.24]) g.box([0.98, 0.14, 1.1], [x, mid + y, 0], BR.gold, { cut: dial(0.86), bevel: 0.035 });
+  const [inner, outer] = [cutProng(PRONGS.inner, tall[0]), cutProng(PRONGS.outer, tall[1])];
+  const whole = tall[0] > 9;
+  // 자루
+  f.shell({ closed: true, plain: true, paint: BR.iron, bend: 16, bevel: 0.03, stations: [{ at: [0, -0.1, 0], ring: oval(0.34, 0.34, 2.4) }, { at: [0.06, 0.5, 0], ring: oval(0.22, 0.24, 2.4) }, { at: [0.16, 1.2, 0], ring: oval(0.26, 0.3, 2.6) }] });
+  // 굽쇠 한 몸. 한쪽 끝에서 밑동을 돌아 다른 끝까지 이어지고, 안쪽 면에만 구리가 남았다
+  const path = [...[...inner].reverse(), [-0.22, 1.5, 0, 0.23, 0.33], [0.17, 1.16, 0.02, 0.27, 0.35], [0.56, 1.5, 0, 0.23, 0.33], ...outer] as Prong;
+  tine(f, path.map(([x, y, z, w, d]) => ({ at: [x, y, z] as Vec3, w, d })), A.steel, { lining: COPPER, bend: 6, ...(whole ? {} : { caps: [BR.iron, BR.iron] as const, torn: [0.42, 0.42] as const }) });
+  // 밑동을 앞뒤에서 문 잎
+  for (const side of [1, -1]) leaf(f, [
+    { at: [0.02, -0.2, side * 0.3], w: 0.08, d: 0.06 }, { at: [0.08, 0.36, side * 0.34], w: 0.32, d: 0.2, k: 0.08 }, { at: [0.16, 1.1, side * 0.42], w: 0.46, d: 0.26, k: 0.1 }, { at: [0.18, 1.8, side * 0.42], w: 0.24, d: 0.14, k: 0.05 }, { at: [0.18, 2.36, side * 0.38], w: 0.02, d: 0.02 },
+  ], { paint: A.indigo, trim: COPPER, face: [0, 0, side], wrap: 76, thick: 0.09, hem: 0.055, bend: 16 });
+  // 바깥 갈래의 등에 물린 분사구. 밑동의 것만 나팔로 벌어지고, 위의 것은 굽쇠에 붙은 납작한 피리의 입이다
+  horn(f, [0.62, 2.2, -1.0], [80, 0, 0], 0.46, 0.08);
+  f.tube([[0.64, 2.3, -0.62], [0.72, 2.36, -0.44], [0.8, 2.4, -0.22]], 0.18, COPPER, { steps: 3, seg: 10 });
+  reed(f, [0.7, 4.1, -0.82], [80, 0, 0], 0.32, 0.06);
+  f.tube([[0.7, 4.16, -0.5], [0.76, 4.2, -0.4], [0.82, 4.2, -0.2]], 0.13, COPPER, { steps: 3, seg: 8 });
+  for (const [y, z] of [[2.2, -0.12], [4.12, -0.2]] as const) f.shell({ closed: true, plain: true, paint: BR.iron, bend: 20, bevel: 0.02, stations: [{ at: [0.81, y, z + 0.01], ring: oval(0.25, 0.38, 3) }, { at: [0.82, y + 0.3, z - 0.02], ring: oval(0.25, 0.37, 3) }] });
+  if (whole) {
+    // 현을 건 가로대
+    f.lathe([0.05, 5.62, -0.1], [[0.08, -0.66], [0.12, -0.62], [0.12, -0.5], [0.06, -0.46], [0.06, 0.46], [0.12, 0.5], [0.12, 0.62], [0.08, 0.66]], COPPER, { rot: [0, 0, 90], seg: 8 });
+    for (let i = 0; i < 5; i++) wire(f, [0.13 - 0.38 + i * 0.19, 1.6, 0], [0.05 - 0.38 + i * 0.19, 5.62, -0.1], 0.02 + i * 0.003);
+  } else {
+    // 부러진 끝. 거친 결정이 드러나고, 끊긴 현이 말렸다
+    for (const prong of [inner, outer]) shards(f, prong.at(-1)!);
+    curl(f, [[-0.1, 1.6, 0], [-0.06, 2.5, 0.1], [0.1, 3.1, 0.34], [0.02, 3.3, 0.66], [-0.2, 3.1, 0.7]], 0.02);
+    curl(f, [[0.32, 1.6, 0], [0.3, 2.2, 0.06], [0.16, 2.6, 0.3], [0.3, 2.74, 0.5]], 0.022);
   }
-  if (torn) g.extrude([[-0.8, 0.16], [0.1, 0.14], [0.34, 0.02], [0.12, -0.02], [0.24, -0.12], [-0.02, -0.1], [-0.8, -0.16]], 0.34, [0, mid, 0], COPPER, { rot: [0, 0, -7], bevel: 0.05, edgePaint: BR.gold });
-  else g.box([spread * 2, 0.32, 0.36], [0, mid, 0], COPPER, { bevel: 0.05 });
-  // 갈래 사이에 뜬 울림돌과 그것을 붙든 줄
-  const heart = base + 0.98;
-  g.lathe([0, heart, 0], [[0.24, -0.14], [0.38, -0.14], [0.38, 0.14], [0.24, 0.14], [0.24, -0.14]], BR.gold, { rot: [90, 0, 0], seg: 6 });
-  g.gem([0, heart, 0], 0.17, 0.62, torn ? A.deep : BR.heart);
-  for (const x of [-0.42, -0.14, 0.14, 0.42]) {
-    if (torn && x > 0) curl(g, [[x * 0.6, heart + 0.3, 0], [x * 0.9, heart + 1.0, 0.1], [x * 1.3, heart + 1.5, 0.3], [x * 0.9, heart + 1.8, 0.42], [x * 0.5, heart + 1.55, 0.34]], 0.034);
-    else wire(g, [x * 0.6, heart + 0.3, 0], [x, mid - 0.1, 0], 0.034);
-  }
-  // 분사구로 증기를 나르는 관
-  f.tube([[0.5, 0.7, -0.5], [0.6, 1.3, -0.72], [0.62, 2.2, -0.56], [0.62, 3.2, -0.56], [0.62, 3.86, -0.3], [0.62, 4.2, -0.36], [0.62, 4.17, -0.62]], 0.15, BR.iron, { steps: 21, seg: 8 });
-  trumpet(f, [0.62, 2.2, -1.0], [80, 0, 0], 0.45, 0.16);
-  trumpet(f, [0.62, 4.1, -1.0], [80, 0, 0], 0.36, 0.24);
   return s;
 }
 
-export const afterWing = (): Sink => backFork(false);
+export function afterWing(): Sink {
+  const s = backFork();
+  flange(new Frame(s, [0, 0, 0]), [0, -0.02, 0], [0, 0, 0], 0.5, { bore: 0.24 });
+  return s;
+}
 
-/** 두 갈래 창검. 앞 갈래가 베는 날이고, 두 날 사이에 줄 하나가 떨린다. */
+/** 두 갈래로 떠는 칼. 긴 날과 조금 짧은 날 사이에 빛 한 줄이 걸렸다. */
 export function afterBlade(): Sink {
   const s = new Sink();
   const f = new Frame(s, [0, 0, 0]);
-  f.lathe([0, 0, 0], [[0.17, -2.3], [0.17, 2.0]], BR.dark, { seg: 12 });
-  for (let i = 0; i < 8; i++) f.lathe([0, -1.9 + i * 0.5, 0], [[0.17, -0.23], [0.24, -0.17], [0.27, 0], [0.24, 0.17], [0.17, 0.23]], i % 2 ? A.deep : BR.iron, { seg: 10 });
-  // 자루 끝에 거꾸로 물린 작은 종과 그 추
-  f.lathe([0, -2.2, 0], [[0, -0.86], [0.12, -0.8], [0.12, -0.6], [0.24, -0.6], [0.34, -0.68], [0.35, -0.58], [0.27, -0.42], [0.24, -0.16], [0.18, -0.04], [0, 0]], A.indigo, { seg: 14, paints: { 0: BR.gold, 1: BR.gold, 2: BR.dark, 3: A.silver, 4: A.silver } });
-  // 날을 문 굽쇠의 목
-  f.lathe([0, 2.0, 0], [[0.2, 0], [0.42, 0.12], [0.42, 0.3], [0.28, 0.42], [0.34, 0.9]], BR.gold, { seg: 14 });
-  const g = new Frame(s, [0, 2.5, 0], [0, -90, 0]);
-  fork(g, [0, 0, 0], [0, 0, 0], { gap: 0.44, wide: 0.42, thick: 0.62, long: [4.3, 5.2], taper: 0.6 }, A.indigo, A.silver);
-  fork(g, [0, -0.14, 0], [0, 0, 0], { gap: 1.22, wide: 0.18, thick: 0.4, long: [2.2, 2.7], taper: 0.5 }, A.silver);
-  // 앞 날: 길고 곧다. 등에서 날로 얇아진다
-  s.extrude({ outline: [[0.3, 3.7], [0.62, 4.0], [0.8, 6.0], [0.82, 10.4], [0.62, 13.2], [0.26, 14.6], [0.24, 12.6], [0.26, 8.0]], thick: (x) => (x > 0.6 ? 0.03 : 0.24), rot: [0, -90, 0], bevel: 0.02, paint: A.pale });
-  f.extrude([[0.78, 4.4], [0.88, 6.0], [0.9, 10.4], [0.7, 13.2], [0.27, 14.6], [0.6, 13.0], [0.76, 10.4], [0.74, 6.0]], 0.05, [0, 0, 0], BR.amber, { rot: [0, -90, 0], bevel: 0.01 });
-  // 뒤 날: 조금 짧고, 끝이 밖으로 벌어진다
-  s.extrude({ outline: [[-0.26, 3.7], [-0.24, 8.0], [-0.28, 11.0], [-0.56, 12.9], [-0.66, 11.4], [-0.66, 6.0], [-0.58, 3.9]], thick: (x) => (x < -0.5 ? 0.08 : 0.24), rot: [0, -90, 0], bevel: 0.03, paint: A.silver, edgePaint: A.pale });
-  // 가운데 줄과 그것을 버티는 줄받침
-  wire(f, [0, 3.2, 0], [0, 11.3, 0], 0.035, BR.vein);
-  for (const y of [6.6, 9.0, 11.3]) f.box([0.16, 0.12, 0.7], [0, y, 0], BR.gold, { bevel: 0.03 });
+  // 자루. 구리줄을 세 곳에만 감았다
+  f.lathe([0, 0, 0], [[0.15, -2.3], [0.17, -1.4], [0.15, 0], [0.18, 1.6], [0.24, 2.2]], BR.iron, { seg: 14 });
+  for (const y of [-1.9, -0.72, 0.72]) f.lathe([0, y, 0], [[0.16, -0.2], [0.23, -0.16], [0.21, 0], [0.23, 0.16], [0.16, 0.2]], COPPER, { seg: 14 });
+  // 자루 끝의 작은 종
+  f.lathe([0, -2.26, 0], [[0, -0.5], [0.2, -0.5], [0.34, -0.66], [0.36, -0.58], [0.26, -0.36], [0.22, -0.14], [0.12, 0], [0, 0.02]], A.silver, { seg: 16, paints: { 0: BR.dark, 1: BR.dark, 2: COPPER } });
+  // 두 갈래가 갈라지는 굵은 밑동
+  tine(f, ([[-0.5, 4.7, 0.17], [-0.47, 3.6, 0.21], [-0.34, 2.66, 0.25], [0, 2.3, 0.27], [0.34, 2.66, 0.25], [0.48, 3.6, 0.21], [0.52, 4.7, 0.17]] as const).map(([z, y, w]) => ({ at: [0, y, z] as Vec3, w, d: w * 0.92 })), COPPER, { face: [1, 0, 0], bend: 11 });
+  // 날. 등은 두껍고 바깥 가장자리만 얇다
+  const edge = (side: number, rows: readonly (readonly [number, number, number])[]): void => void f.shell({
+    closed: true, plain: true, paint: A.steel, bend: 2.5, bevel: 0.02,
+    stations: rows.map(([y, wide, thick]) => ({ y, ring: ([[-thick, 0], [-thick * 1.1, wide * 0.36], [-0.012, wide], [0.012, wide], [thick * 1.1, wide * 0.36], [thick, 0]] as const).map(([x, z]) => [x * side, (0.3 + z) * side, 0.012] as const) })),
+  });
+  edge(1, [[3.5, 0.24, 0.14], [4.4, 0.5, 0.17], [6.4, 0.62, 0.15], [9.6, 0.66, 0.13], [12.2, 0.54, 0.1], [13.8, 0.28, 0.06], [14.6, 0.03, 0.012]]);
+  edge(-1, [[3.5, 0.22, 0.14], [4.3, 0.4, 0.17], [6.2, 0.5, 0.15], [9.2, 0.52, 0.13], [11.6, 0.42, 0.1], [12.9, 0.22, 0.06], [13.7, 0.03, 0.012]]);
+  // 가운데의 빛과 그것을 붙든 줄받침
+  wire(f, [0, 2.7, 0], [0, 12.4, 0], 0.045, BR.vein);
+  for (const y of [5.0, 5.34]) f.shell({ closed: true, plain: true, paint: COPPER, bend: 24, bevel: 0.015, at: [0, y, 0], rot: [90, 0, 0], stations: [{ y: -0.26, ring: oval(0.09, 0.07, 3, 8) }, { y: 0.26, ring: oval(0.09, 0.07, 3, 8) }] });
+  for (const x of [1, -1]) bolt(f.sub([x * 0.24, 2.44, 0], [0, 0, -x * 90]), [0, 0, 0], 0.09, A.pale);
   return s;
 }

@@ -1,7 +1,7 @@
 import { BufferAttribute, Color, Euler, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type IUniform, type Object3D } from 'three';
 import { follow, rng } from '../core/math';
 import type { Vec3 } from '../geo/solid';
-import { NOISE_GLSL } from '../gfx/world';
+import { NOISE_GLSL } from '../gfx/noise';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 /** 한 구멍에서 이어 나오는 증기 덩이의 수. */

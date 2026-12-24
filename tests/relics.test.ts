@@ -131,7 +131,8 @@ describe('바랜 내구', () => {
     bare.battle.hero.hp = 1.2;
     bare.run(1, (t) => ({ slash: t === 0 }));
     expect(bare.battle.hero.mode).not.toBe('down');
-    bare.battle['rattle'](7, 1, bare.hero.position.clone(), new Vector3(0, 0, 1));
+    bare.battle['spared'] = true;
+    bare.battle['rattle'](7, 1, bare.hero.position.clone(), new Vector3(0, 0, 1), 'slug');
     expect(bare.battle.hero.mode).toBe('down');
   });
 
@@ -169,8 +170,9 @@ describe('바랜 내구', () => {
 
   it('쓰러뜨려도 돌아오고, 부순 잡졸은 조금만 돌려준다', () => {
     const g = meet({ worn: wearing(relic('blade')), gap: 11 });
+    g.gasp();
+    g.fell();
     Object.assign(g.battle.hero, { hp: 50, pale: 30 });
-    g.battle.foe.hp = 1;
     g.run(2, mash, () => g.battle.foe.mode === 'fall');
     expect(g.battle.hero.hp).toBeGreaterThan(75);
     const h = meet({ worn: wearing(relic('blade')), gap: 60 });

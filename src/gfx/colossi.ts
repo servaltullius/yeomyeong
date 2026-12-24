@@ -1,9 +1,11 @@
 // 유적의 두 거상. 부서진 황동 신의 겉몸에서 떨어진 머리와 손, 그리고 하늘에 선 톱니 원형 문.
-import { BufferAttribute, BufferGeometry, Color, Euler, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Euler, Matrix3, Matrix4, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { carve } from '../geo/carve';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from '../core/math';
-import { Sink, type Paint, type Vec3 } from '../geo/solid';
+import { Sink, upturn, type Paint, type Vec3 } from '../geo/solid';
 import { DEG, Frame, RU } from '../mech/brass';
+import { quilts } from './quilt';
 
 /** 오래 만져 닳은 높은 곳. 테두리와 못에만 쓴다. */
 const WORN: Paint = { color: 0xc49a55, metal: 0.95, rough: 0.3 };
@@ -231,6 +233,7 @@ class Cast {
     const sides: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
     const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / step));
     const spot = (r: number, z: number, a: number): Vector3 => new Vector3(Math.sin(a * DEG) * r, Math.cos(a * DEG) * r, z);
+    const nm = new Matrix3().getNormalMatrix(m);
     let run = 0;
     for (let k = 0; k < 8; k++) {
       const [p, q] = [ring[k]!, ring[(k + 1) % 8]!];
@@ -249,7 +252,10 @@ class Cast {
           const [aa, ab] = [a0 + ((a1 - a0) * i) / n, a0 + ((a1 - a0) * (i + 1)) / n];
           const pts = [spot(...rz(t0), aa), spot(...rz(t0), ab), spot(...rz(t1), ab), spot(...rz(t1), aa)];
           const nor = [lean(s0, aa), lean(s0, ab), lean(s1, ab), lean(s1, aa)];
-          const uv: Uv[] = [[aa * DEG * r1, run + wide * t0], [ab * DEG * r1, run + wide * t0], [ab * DEG * r1, run + wide * t1], [aa * DEG * r1, run + wide * t1]];
+          // 녹물이 아래로 흐르게 뒤집는다. 짧은 토막은 통째로 정해 이음매가 없고, 빙 도는 고리는 옆을 보는 두 자리에서만 바뀐다
+          const mid = (Math.abs(a1 - a0) < 120 ? (a0 + a1) / 2 : (aa + ab) / 2) * DEG;
+          const way = upturn(new Vector3(Math.sin(mid) * (q[0] - p[0]), Math.cos(mid) * (q[0] - p[0]), q[1] - p[1]), nm);
+          const uv = ([[aa, t0], [ab, t0], [ab, t1], [aa, t1]] as const).map(([a, t]): Uv => [a * DEG * r1 * way, (run + wide * t) * way]);
           const far = [off(t0), off(t0), off(t1), off(t1)];
           for (const o of [[0, 1, 2], [0, 2, 3]]) this.tri(m, o.map((x) => pts[x]!), o.map((x) => nor[x]!), o.map((x) => uv[x]!), o.map((x) => far[x]!), bevel ? edge : paint, bevel ? 1 : 0, seed);
         }
@@ -288,11 +294,13 @@ class Cast {
     };
     const normals = [0, 1, 2].map((a) => [normal(a, -1), normal(a, 1)] as const);
     const of = (a: number, s: Vec3): Vector3 => normals[a]![s[a]! > 0 ? 1 : 0];
+    const nm = new Matrix3().getNormalMatrix(m);
+    const [rise, deep] = [upturn(new Vector3(0, 1, 0), nm), upturn(new Vector3(0, 0, 1), nm)];
     const put = (list: readonly (readonly [number, Vec3])[], edge: number): void => {
       const pts = list.map(([a, s]) => corner(a, s));
       const nor = list.map(([a, s]) => of(a, s));
       const wall = Math.abs(nor[0]!.y) > 0.7;
-      const uv = pts.map((q, i): Uv => (wall ? [q.x, q.z] : Math.abs(nor[i]!.x) > 0.7 ? [q.z, q.y] : [q.x, q.y]));
+      const uv = pts.map((q, i): Uv => (wall ? [q.x * deep, q.z * deep] : Math.abs(nor[i]!.x) > 0.7 ? [q.z * rise, q.y * rise] : [q.x * rise, q.y * rise]));
       for (let k = 1; k + 1 < list.length; k++) this.tri(m, [pts[0]!, pts[k]!, pts[k + 1]!], [nor[0]!, nor[k]!, nor[k + 1]!], [uv[0]!, uv[k]!, uv[k + 1]!], [flat, flat, flat], paint, edge, seed);
     };
     const hidden = spec.omit && new Vector3(...spec.omit).normalize();
@@ -1198,12 +1206,6 @@ export function buildColossi(material: Material): Object3D {
     stand(godHand(), [85, 0, 165], [0, 172, 0], 0.78),
   ]);
   const far = stand(greatGate(), [-40, 0, 330], [0, 180, 0]);
-  for (const [geometry, shadow] of [[near, true], [far, false]] as const) {
-    geometry.computeBoundingSphere();
-    const mesh = new Mesh(geometry, material);
-    mesh.receiveShadow = shadow;
-    mesh.castShadow = shadow;
-    group.add(mesh);
-  }
+  for (const whole of [near, far]) group.add(...quilts(carve(whole, 32), material));
   return group;
 }

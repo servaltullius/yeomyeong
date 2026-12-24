@@ -224,7 +224,7 @@ describe('여명이 버티는 힘', () => {
     const g = calm(30);
     const hit = (impact: number): number => {
       const from = g.battle.hero.hp;
-      g.battle['rattle'](g.battle['loss'](10), impact, g.hero.position.clone(), g.hero.position.clone().setY(0).normalize());
+      g.battle['rattle'](g.battle['loss'](10), impact, g.hero.position.clone(), g.hero.position.clone().setY(0).normalize(), 'slug');
       return from - g.battle.hero.hp;
     };
     expect(hit(60)).toBe(10);
@@ -252,7 +252,7 @@ describe('여명이 버티는 힘', () => {
 });
 
 describe('묵언의 두 번째 모습', () => {
-  it('절반 아래로 깎이면 한 번만 장갑을 벗어 던지고, 떠서 돌며, 파동부터 터뜨린다', () => {
+  it('절반 아래로 깎이면 한 번만 장갑을 벗어 던지고, 떠서 돌며, 승부수를 건 뒤 파동을 터뜨린다', () => {
     const g = make(2);
     g.battle.engage();
     g.battle.hero.hp = g.battle.hero.max = 1e6;
@@ -268,7 +268,9 @@ describe('묵언의 두 번째 모습', () => {
     g.run(30);
     expect(g.count('ignite')).toBe(1);
     const next = g.events.slice(from);
-    expect(next.find((e) => e.type === 'tell')).toMatchObject({ move: 'hush' });
+    const tells = next.flatMap((e) => (e.type === 'tell' ? [e.move] : []));
+    expect(next.find((e) => e.type === 'stake')).toMatchObject({ move: tells[0] });
+    expect(tells[1]).toBe('hush');
     expect(next.some((e) => e.type === 'ring')).toBe(true);
     expect(next.some((e) => e.type === 'shot' && e.who === 'foe' && e.kind === 'shell')).toBe(true);
   });

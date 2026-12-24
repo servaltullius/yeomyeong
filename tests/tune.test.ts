@@ -94,12 +94,14 @@ describe('특성', () => {
       g.run(2.6, mash, () => g.count('hit') >= 3);
       return g.battle.foe.poise;
     };
-    expect(guard({})).toBe(380 - 14 - 18 - 40);
-    expect(guard(having('quake'))).toBeCloseTo(380 - 14 - 18 - 40 * 1.7, 6);
+    const full = FOE.mute.guard[0] * 2;
+    expect(guard({})).toBe(full - 14 - 18 - 40);
+    expect(guard(having('quake'))).toBeCloseTo(full - 14 - 18 - 40 * 1.7, 6);
   });
 
   it('버팀쇠는 쓰러질 공격을 한 판에 한 번만 맞고도 잠시 버틴다', () => {
     const g = faceOff(having('stand'), { damage: 50 });
+    g.battle['spared'] = true;
     const slam = (): void => {
       const before = g.count('hurt');
       g.send('slam', 14);
@@ -141,6 +143,8 @@ describe('특성', () => {
     const g = run(having('ram'));
     expect(g.lost()).toBeCloseTo(plain * 1.6, 6);
     const first = g.lost();
+    // 맞는 순간에 누르면 다음 칼이 맞물려 세진다. 여기서는 그때를 넘긴다
+    g.run(0.25);
     g.run(2, mash, () => g.count('hit') > 1);
     expect(g.lost() - first).toBe(72);
     const near = faceOff(having('ram'));
@@ -222,9 +226,13 @@ describe('뜯어낸 부품', () => {
     expect(torn(g).some(([, clean]) => clean)).toBe(false);
   });
 
-  it('단번에 쓰러뜨리면 나오는 것은 무기 하나뿐이고, 모아 베기였으면 온전하다', () => {
+  it('한 칼에 내구를 바닥내고 마지막 숨까지 모아 베어 끊으면, 나오는 것은 온전한 무기 하나뿐이다', () => {
     const g = faceOff({ output: 100 });
-    g.run(6, (t) => ({ charge: t < 0.9 }), () => g.battle.foe.mode === 'gone');
+    g.run(6, (t) => ({ charge: t < 0.9 }), () => g.battle.foe.last);
+    g.run(6, () => ({}), () => g.battle.foe.mode === 'stalk');
+    g.battle['topple']();
+    // 무너뜨린 순간 세상이 붙들리므로 다 모일 때까지 누른다
+    g.run(6, () => ({ charge: g.battle.foeAlive && !g.battle.hero.ready }), () => g.battle.foe.mode === 'gone');
     expect(torn(g)).toEqual([['blade', true]]);
   });
 });

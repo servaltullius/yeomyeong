@@ -1,5 +1,7 @@
-import { InstancedMesh, Matrix4, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { Color, type InstancedMesh, Matrix4, Object3D, Quaternion, Vector3, type Material } from 'three';
+import { weld } from '../geo/carve';
 import { Sink, type Paint, type Vec3 } from '../geo/solid';
+import { herd } from '../gfx/herd';
 import type { Rig } from './pose';
 import type { BoneName } from './skeleton';
 
@@ -45,10 +47,11 @@ export class Struts {
     const inner = new Sink();
     inner.lathe({ at: [0, 0, 0], seg: 16, paint: rod, paints: { 0: body, 1: body, 2: body }, profile: [[0, -0.04], [0.95, -0.04], [0.95, 0.1], [0.56, 0.13], [0.56, 1], [0, 1]] });
     [this.sleeves, this.rods] = [outer, inner].map((s) => {
-      const mesh = new InstancedMesh(s.toGeometry(), material, specs.length);
+      const mesh = herd(weld(s.toGeometry()), material, specs.length);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
+      // 색을 쓰는 것과 같은 셰이더로 그리게 흰 빛깔을 입힌다. 곱해도 색은 그대로다
+      mesh.setColorAt(0, new Color(1, 1, 1));
       this.group.add(mesh);
       return mesh;
     }) as [InstancedMesh, InstancedMesh];
@@ -58,8 +61,8 @@ export class Struts {
   update(): void {
     const { m, q, a, b, d, s } = this.tmp;
     this.specs.forEach((spec, i) => {
-      const from = this.rig.joint(spec.from);
-      const to = this.rig.joint(spec.to);
+      const from = this.rig.seen(spec.from);
+      const to = this.rig.seen(spec.to);
       a.set(...spec.a).applyQuaternion(from.q).add(from.p);
       b.set(...spec.b).applyQuaternion(to.q).add(to.p);
       d.subVectors(b, a);

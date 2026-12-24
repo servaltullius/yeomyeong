@@ -1,5 +1,6 @@
 // 세계에 붙는 표시. 벌어진 이음매, 떨어진 부품, 가야 할 곳, 이쪽을 노리는 기계를 그것이 있는 자리에 적는다. 맨 위의 방위 띠에도 함께 새긴다.
 import { Vector3, type PerspectiveCamera } from 'three';
+import { follow } from '../core/math';
 import { object } from '../core/words';
 import { LORE } from '../lore';
 import type { Slot, TearSlot } from '../parts/catalog';
@@ -10,7 +11,7 @@ import { DIM, LINE, LIVE, RED, type Scope, type Spot } from '../ui/scope';
 import type { Battle } from './battle';
 import { BROW, taken, type Box } from './dials';
 import type { Goal } from './mission';
-import { offers, opening } from './readout';
+import { incoming, offers, opening } from './readout';
 import { METERS, RIM, Ring, type Aimer } from './ring';
 
 /** 화면이 세계를 보는 눈. 자리는 그때그때의 몸에서 읽는다. */
@@ -19,6 +20,8 @@ export interface Eyes {
   /** 상대의 이음매와 내 자리가 지금 있는 곳. */
   readonly seam: (slot: TearSlot) => Vector3;
   readonly seat: (slot: Slot) => Vector3;
+  /** 연출 시점이 화면을 맡은 정도(0~1). */
+  readonly staged: number;
 }
 
 /** 화면 밖의 것을 가리키는 표시가 놓이는 타원. 화면의 폭과 높이에 곱한다. */
@@ -39,6 +42,8 @@ export class Sight {
   readonly ring: Ring;
   private lessons = LESSONS;
   private open: TearSlot | null = null;
+  /** 조준 고리를 거둔 정도(0~1). */
+  private rest = 0;
   /** 이음매의 이름을 적은 쪽. 비킬 까닭이 없으면 그대로 둔다. */
   private side: Side = SIDES[0]!;
   private clock = 0;
@@ -50,6 +55,7 @@ export class Sight {
 
   reset(): void {
     this.open = null;
+    this.rest = 0;
     this.ring.reset();
   }
 
@@ -59,13 +65,17 @@ export class Sight {
     const { camera } = eyes;
     const face = camera.getWorldDirection(this.v);
     const yaw = (Math.atan2(face.x, -face.z) * 180) / Math.PI;
-    this.compass(battle, face.x, face.z, yaw, goal);
+    this.compass(battle, camera.position, face.x, face.z, yaw, goal);
     const aimers = this.scatter(battle, camera, goal);
     this.errand(battle, camera, goal);
     this.drops(battle, eyes);
     const { prey } = battle;
     const seen = prey?.exposed ? this.find(prey.core(new Vector3()), camera) : null;
+    // 쓰러뜨린 것을 보여 주는 동안에는 겨눌 것이 없는 조준 고리를 거둔다
+    this.rest += ((seen ? 0 : eyes.staged) - this.rest) * follow(8, dt);
+    this.c.veil = 1 - this.rest;
     this.ring.draw(dt, battle, seen?.inside ? seen.at : null, aimers, yaw, wide);
+    this.c.veil = 1;
     this.seam(battle, eyes);
   }
 
@@ -120,13 +130,20 @@ export class Sight {
       const from = (x - ring.x) * s + 66;
       return from < half && from + wide > -half ? ring.x + s * half : x + s * 66;
     };
-    const room = (side: Side): boolean => {
+    /** 이쪽에 적으면 제자리를 벗어나거나 다른 글에 걸리는 길이. 벗어난 글은 읽을 수 없으니 네 배로 친다. */
+    const cost = (side: Side): number => {
       const nx = start(side);
       const [left, right] = side.x > 0 ? [x + 30, nx + wide] : [nx - wide, x - 30];
       const [top, low] = [y + side.y - 24, y + side.y + tall];
-      return left > -c.wide / 2 + 20 && right < c.wide / 2 - 20 && top > -c.high / 2 + 160 && low < c.high / 2 - 60 && boxes.every(([l, t, r, b]) => right < l || left > r || low < t || top > b);
+      const out = Math.max(20 - c.wide / 2 - left, 0) + Math.max(right + 20 - c.wide / 2, 0) + Math.max(160 - c.high / 2 - top, 0) + Math.max(low + 115 - c.high / 2, 0);
+      return boxes.reduce((sum, [l, t, r, b]) => sum + Math.max(Math.min(right - l, r - left, low - t, b - top), 0), out * 4);
     };
-    if (!room(this.side)) this.side = SIDES.find(room) ?? this.side;
+    // 넉넉한 쪽이 하나도 없으면 가장 덜 걸리는 쪽에 적는다. 비슷한 두 쪽을 오가지 않게 뚜렷이 나을 때만 옮긴다
+    const kept = cost(this.side);
+    if (kept > 0) {
+      const best = SIDES.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+      if (cost(best) === 0 || cost(best) < kept - 12) this.side = best;
+    }
     const { x: s, y: up } = this.side;
     const [nx, ny] = [start(this.side), y + up];
     const base = ny + 20;
@@ -213,13 +230,13 @@ export class Sight {
     this.c.line([at(2.3, 20), at(0, 13), at(-2.3, 20)], { width: 4, color });
   }
 
-  /** 기계의 머리 위에 짧은 표시를 단다. 화면 밖에서 겨누는 것들을 돌려준다. */
+  /** 기계의 머리 위에 짧은 표시를 단다. 화면 밖에서 겨누는 것들과 날아오는 것을 돌려준다. */
   private scatter(battle: Battle, camera: PerspectiveCamera, goal: Goal | null): Aimer[] {
     const { c } = this;
     const out: Aimer[] = [];
     for (const t of battle.troops.list) {
       if (!t.exposed || t === battle.prey) continue;
-      const aims = t.mode === 'aim' || t.mode === 'burst';
+      const aims = t.mode === 'aim' || t.mode === 'burst' || t.mode === 'swoop';
       const { at: [x, y], inside, toward } = this.find(new Vector3(t.at.x, t.at.y + t.hi + 2.4, t.at.z), camera);
       if (!inside) {
         if (aims) out.push({ name: t.spec.name, toward, full: t.laser?.full ?? 1 });
@@ -229,11 +246,14 @@ export class Sight {
       const [w, h] = want ? [9, 9] : [6, 6];
       c.line([[x - w, y - h], [x, y], [x + w, y - h]], { width: want ? 3 : 2, color: aims ? RED : LINE, alpha: aims || want ? 1 : 0.7 });
     }
+    const come = incoming(battle);
+    const from = come && this.find(come.at, camera);
+    if (from && !from.inside) out.push({ name: come.name, toward: from.toward, full: come.near });
     return out;
   }
 
-  /** 맨 위의 방위 창. 등 뒤의 것도 어느 쪽인지 여기서 읽는다. */
-  private compass(battle: Battle, fx: number, fz: number, yaw: number, goal: Goal | null): void {
+  /** 맨 위의 방위 창. 등 뒤의 것도 어느 쪽인지 여기서 읽는다. 여명이 아니라 카메라에서 재야 가까이 붙은 상대도 화면에서 보이는 쪽에 찍힌다. */
+  private compass(battle: Battle, eye: Vector3, fx: number, fz: number, yaw: number, goal: Goal | null): void {
     const { c } = this;
     const { span, keep } = COMPASS;
     const half = LINTEL.half - keep;
@@ -248,9 +268,8 @@ export class Sight {
       if (name) c.text(name, x, y + 1, 22, { align: 'center' });
       else c.line([[x, low], [x, low - (turn % 15 === 0 ? 10 : 5)]], { width: 1.4, color: DIM, alpha: 0.8 });
     }
-    const { position } = battle.heroActor;
     const at = (p: Vector3): number => {
-      const [dx, dz] = [p.x - position.x, p.z - position.z];
+      const [dx, dz] = [p.x - eye.x, p.z - eye.z];
       const deg = (Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz) * 180) / Math.PI;
       return Math.min(Math.max(deg / span, -1), 1) * half;
     };

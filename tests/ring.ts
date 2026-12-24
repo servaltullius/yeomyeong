@@ -49,6 +49,13 @@ export function make(seed = 1, random: () => number = rng(seed), kind: FoeKind =
     stand(gap);
     battle['assail'](move);
   };
+  /** 상대가 보는 방향의 옆. 상대가 둘레를 돌아도 언제나 비켜나는 쪽이다. */
+  const aside = (): { mx: number; mz: number } => {
+    const x = foe.position.x - hero.position.x;
+    const z = foe.position.z - hero.position.z;
+    const d = Math.hypot(x, z) || 1;
+    return { mx: z / d, mz: -x / d };
+  };
   /** 제자리에 서 있다가 타격마다 닿기 직전에 옆으로 한 번 튀는 손. */
   const sidestep = (): (() => Partial<Intent>) => {
     let nth = -1;
@@ -57,12 +64,9 @@ export function make(seed = 1, random: () => number = rng(seed), kind: FoeKind =
       if (!blow) nth = -1;
       if (!blow || blow.nth === nth || blow.left > 0.11) return {};
       nth = blow.nth;
-      const x = foe.position.x - hero.position.x;
-      const z = foe.position.z - hero.position.z;
-      const d = Math.hypot(x, z) || 1;
-      return { dash: true, mx: z / d, mz: -x / d };
+      return { dash: true, ...aside() };
     };
   };
-  return { battle, events, run, count, hero, foe, hush, stand, send, sidestep };
+  return { battle, events, run, count, hero, foe, hush, stand, send, aside, sidestep };
 }
 export type Ring = ReturnType<typeof make>;

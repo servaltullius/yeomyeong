@@ -76,8 +76,17 @@ describe('끝까지 사냥한 판', () => {
   });
 
   it('온전히 뜯으려는 손은 대개 온전히 얻고, 깨뜨리는 손은 무기 말고는 깨뜨려 얻는다', () => {
+    /** 승부수를 간파해 무너뜨렸으면 되받아치는 첫 칼이 모아치기여서 어느 손이든 온전히 뜯는다. 그것은 뺀다. */
+    const earned = ({ events }: ReturnType<typeof hunt>) => {
+      let [spent, gift] = [false, false];
+      return events.flatMap((e) => {
+        if (e.type === 'evade') spent = e.stake;
+        if (e.type === 'stagger') [gift, spent] = [spent, false];
+        return e.type === 'tear' && e.site !== 'blade' && !gift ? [e] : [];
+      });
+    };
     const share = (how: string): number => {
-      const got = all.filter((h) => h.how === how).flatMap((h) => h.tears.filter((e) => e.site !== 'blade'));
+      const got = all.filter((h) => h.how === how).flatMap(earned);
       expect(got.length).toBeGreaterThan(10);
       return got.filter((e) => e.clean).length / got.length;
     };
