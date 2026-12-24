@@ -46,11 +46,10 @@ function stump(f: Frame, at: Vec3, rot: Vec3, [from, to]: readonly [number, numb
   });
 }
 
-/** 팔꿈치에서 뽑힌 왼팔. 위팔이 문 축과 깨진 톱니만 남고, 피가 돌던 관이 늘어졌다. */
+/** 팔꿈치에서 뽑힌 왼팔. 위팔이 문 축만 남고, 피가 돌던 관이 늘어졌다. */
 export const bareArm = (): { foreL: Sink } => ({
   foreL: carve((f) => {
     pivot(f, [0, 0, 0], 0.56, 1.7, MUTE_KIT, { studs: 0, barrel: 0.36 });
-    gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.18, r: 0.6, thick: 0.4, count: 11, from: -142, to: -48, lost: [1], tall: 0.26 });
     bone(f, [[0, -0.3, 0], [0.02, -0.66, 0.02], [0.06, -0.98, 0.06]], [[0.8, 1.0], [0.72, 0.82], [0.62, 0.66]], MU.frame, [0, 0, 1], { pow: 3 });
     snag(f.sub([0.06, -0.94, 0.06], [174, 20, 5]), 0.36, 0.52, true);
     f.lathe([-0.44, -0.62, 0.12], [[0, -0.5], [0.2, -0.5], [0.27, -0.42], [0.27, 0.1], [0.2, 0.2]], MU.iron, { rot: [0, 0, -4], seg: 16, paints: { 1: MU.rim } });
@@ -65,7 +64,7 @@ export const bareArm = (): { foreL: Sink } => ({
 export const bareFore = (): { foreL: Sink } => ({
   foreL: carve((f) => {
     ulna(f);
-    gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.18, r: 0.6, thick: 0.4, count: 11, from: -142, to: -78, tall: 0.26 });
+    gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.2, r: 0.6, thick: 0.46, count: 9, from: -142, to: -78, tall: 0.3, paint: MU.under, edge: MU.under });
     stump(f, [0, -2.62, 0], [0, 0, 0], [30, 150], 0.96, 0.66);
     stump(f, [0, -0.92, 0], [180, 0, 0], [40, 104], 0.78, 0.5, 1);
     severed(f, [[-0.1, -0.7, 0.62], [-0.16, -1.1, 0.92], [0, -1.6, 1.0]], 0.13, true);
@@ -95,8 +94,9 @@ export const bareBack = (): { wingL: Sink } => ({
   wingL: carve((f) => {
     const g = f.sub([0.24, 0, -0.66]);
     seat(g);
-    flue(g, [[0.26, 0.92], [1.0, 0.88], [1.8, 0.96]], MU.hull, {
-      n: 10, hi: torn(1, [0, 0.74], [0.045, 0.7], [0.05, 0.84], [0.145, 0.8], [0.15, 0.6], [0.245, 0.54], [0.25, 0.3], [0.345, 0.36], [0.35, 0.06], [0.445, 0.1], [0.45, 0], [0.545, 0.05], [0.55, 0.26], [0.645, 0.2], [0.65, 0.42], [0.745, 0.5], [0.75, 0.66], [0.845, 0.6], [0.85, 0.78], [0.945, 0.82], [0.95, 0.72], [1, 0.74]), hem: { width: [0, 0, 0, 0.09], height: 0.012, paint: MU.hot },
+    // 널의 모서리(여섯 가운데 하나마다)를 비켜 끊는다
+    flue(g, [[0.26, 0.94], [1.0, 0.9], [1.8, 0.98]], MU.hull, {
+      n: 6, hi: torn(1, [0, 0.74], [0.075, 0.7], [0.085, 0.84], [0.24, 0.8], [0.25, 0.54], [0.41, 0.48], [0.42, 0.04], [0.5, 0], [0.575, 0.06], [0.585, 0.26], [0.74, 0.2], [0.75, 0.5], [0.91, 0.58], [0.92, 0.72], [1, 0.74]), hem: { width: [0, 0, 0, 0.09], height: 0.012, paint: MU.hot },
     });
     g.lathe([0, 0, 0], [[0.62, 0.36], [0.36, 0.42], [0, 0.44]], MU.fire, { seg: 18, paints: { 0: MU.pit } });
     // 포를 문 멍에는 뿌리만 남았다
@@ -112,12 +112,12 @@ export function bareJets(): { pack: Sink } {
   for (const side of ['L', 'R'] as const) onSide(s, side, (f) => {
     straps(f);
     // 화로를 안던 톱니 테. 반만 남아 아래로 처졌다
-    gearShard(f, [1.86, 0.62, -0.96], [-90, 0, 0], { R: 1.16, r: 0.8, thick: 0.26, count: 15, from: side === 'L' ? 84 : 120, to: 306, tall: 0.18, lost: [2, 5], paint: MU.under });
-    gearShard(f, [1.84, -0.36, -0.86], [-84, 0, 8], { R: 1.02, r: 0.78, thick: 0.22, count: 15, from: 150, to: 330, tall: 0.14, lost: [3], paint: MU.hull });
+    gearShard(f, [1.86, 0.62, -0.96], [-90, 0, 0], { R: 1.16, r: 0.76, thick: 0.34, count: 9, from: side === 'L' ? 84 : 120, to: 306, tall: 0.22, lost: [2], paint: MU.under, edge: MU.under });
+    gearShard(f, [1.84, -0.36, -0.86], [-84, 0, 8], { R: 1.02, r: 0.74, thick: 0.28, count: 9, from: 150, to: 330, tall: 0.16, lost: [1], paint: MU.hull });
     for (const [x, z] of [[1.06, -0.62], [2.5, -0.5], [2.68, -1.2]] as const) f.toward([x * 0.98 + 0.02, -0.38, z + 0.06], [x, 0.66, z]).lathe([0, 0, 0], [[0, 0], [0.1, 0], [0.1, 1.04]], MU.rod, { seg: 9 });
     // 굴뚝이 앉는 테. 굴뚝의 기운 각도를 따른다
     const w = f.sub(FOE_BODY.wing, [-18, 0, -9]);
-    gearShard(w, [0.24, -0.28, -0.66], [-90, 0, 0], { R: 1.14, r: 0.66, thick: 0.26, count: 16, from: 40, to: 330, tall: 0.16, lost: [2, 3, 9], paint: MU.under });
+    gearShard(w, [0.24, -0.28, -0.66], [-90, 0, 0], { R: 1.14, r: 0.66, thick: 0.3, count: 9, from: 40, to: 330, tall: 0.2, lost: [1, 5], paint: MU.under, edge: MU.under });
     bone(f, [[0.5, 0.98, -0.3], [0.86, 1.1, -0.7], [1.1, 1.12, -1.1]], [[0.4, 0.36], [0.36, 0.32], [0.44, 0.34]], MU.iron, [0, 1, 0], { pow: 4 });
     // 증기를 모으던 통이 갈비에 매달려 있다
     f.lathe([1.84, 0.3, -0.4], [[0, -0.74], [0.24, -0.74], [0.32, -0.62], [0.32, 0.62], [0.24, 0.74], [0, 0.74]], MU.iron, { rot: [0, 0, 90], seg: 18, paints: { 1: MU.rim, 3: MU.rim } });
@@ -139,8 +139,8 @@ export const bareLeg = (): { shinL: Sink } => ({
     shank(f);
     // 기댈 성벽이 없으니 안쪽이 굴대의 통까지 내려와 문다
     gearShard(f, [0, -0.02, 0.02], [0, -90, 0], { R: 1.42, r: 0.5, thick: 0.62, count: 13, from: 6, to: 66, tall: 0.32, lost: [0], paint: MU.hull });
-    // 성벽을 물던 톱니 테와 까치발
-    gearShard(f, [0, -2.96, -0.1], [-90, 0, 0], { R: 1.44, r: 0.98, thick: 0.34, count: 16, from: -122, to: 250, tall: 0.24, lost: [3, 4, 11, 12], paint: MU.under });
+    // 성벽과 종아리 판을 물던 톱니 테와 까치발
+    gearShard(f, [0, -2.96, -0.1], [-90, 0, 0], { R: 1.4, r: 0.94, thick: 0.34, count: 13, from: -122, to: 250, tall: 0.26, lost: [3, 9], paint: MU.under, edge: MU.under });
     for (const a of [40, 140, 218, 320]) bone(f, [[0.3 * Math.sin(a * DEG), -2.98, 0.3 * Math.cos(a * DEG) - 0.1], [1.14 * Math.sin(a * DEG), -2.98, 1.14 * Math.cos(a * DEG) - 0.1]], [[0.4, 0.28], [0.34, 0.24]], MU.frame, [0, 1, 0], { pow: 4, n: 8 });
     for (const x of [-1, 1]) {
       bone(f, [[x * 0.2, -1.5, -0.1], [x * 0.66, -1.48, 0.1], [x * 0.9, -1.46, 0.34]], [[0.34, 0.3], [0.3, 0.26], [0.34, 0.28]], MU.frame, [0, 1, 0], { pow: 4, n: 8 });

@@ -1,12 +1,13 @@
 // 유물을 달면 주조품과 한눈에 갈리는지, 갈아 칠한 넓이와 빛깔 차이로 본다. 뜯긴 자리와 든 무기가 제 몸과 같은 빛깔인지도 여기서 본다.
-import { MeshBasicMaterial, type BufferAttribute, type BufferGeometry, type Mesh } from 'three';
+import { Color, MeshBasicMaterial, type BufferAttribute, type BufferGeometry, type Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { repaint } from '../src/geo/repaint';
 import { heroBlade, heroParts } from '../src/mech/hero';
 import { AFTER_BODY, afterParts } from '../src/mech/after';
 import { afterCore, afterJets } from '../src/mech/afterDrive';
-import { Armory } from '../src/mech/armory';
+import { Armory, armShapes } from '../src/mech/armory';
 import { FOE_BODY, foeParts } from '../src/mech/foe';
+import { MU } from '../src/mech/foePaint';
 import { afterBlade, afterForeArm, afterPauldron, afterShin, afterWing } from '../src/mech/lineAfter';
 import { muteBlade, muteForeArm, mutePauldron, muteShin, muteWing } from '../src/mech/lineMute';
 import { muteCore, muteJets } from '../src/mech/muteDrive';
@@ -92,6 +93,13 @@ describe('유물의 도장', () => {
 });
 
 describe('한 몸의 빛깔', () => {
+  it('여명이 뜯어 와 단 묵언 부품에는 묵언의 제 물감이 섞이지 않는다', () => {
+    const { hull, worn, under, rim, frame, iron, shaft, skull, bone, soot, ash } = MU;
+    const own = new Map(Object.entries({ hull, worn, under, rim, frame, iron, shaft, skull, bone, soot, ash }).map(([name, { color }]) => [new Color(color).toArray().map((v) => v.toFixed(3)).join(), name]));
+    const fitted = [...SLOTS.map((slot) => [slot, SHAPES.mute[slot]()] as const), ...(['gun', 'pod', 'cannon'] as const).map((mount) => [mount, armShapes(mount, 'mute', false)] as const)];
+    expect(fitted.flatMap(([part, shapes]) => [...palette(shapes).keys()].filter((key) => own.has(key)).map((key) => `${part}: ${own.get(key)}`))).toEqual([]);
+  });
+
   it.each((['mute', 'after'] as const).flatMap((kind) => TORN.map((slot) => [kind, slot] as const)))('%s의 %s을 뜯고 남은 것은 뜯기 전의 몸과 같은 빛깔이다', (kind, slot) => {
     const own = palette(Object.values(FOES[kind]));
     for (const [bone, left] of Object.entries(wounds(kind)[slot]) as [BoneName, BufferGeometry | null][]) if (left) expect([bone, strange([left], own) < 0.05]).toEqual([bone, true]);

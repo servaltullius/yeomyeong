@@ -5,7 +5,7 @@ import { Sink, type Paint, type Vec3 } from '../geo/solid';
 import { BR, DEG, Frame } from './brass';
 import { anvil, bastion, bone, boss, bulge, carve, collar, crenel, flange, flue, forge, gearShard, girdle, hoop, rampart, rivet, torn, wheel } from './foeKit';
 import { sweep } from './plates';
-import { MU, SPOIL, SPOIL_KIT } from './foePaint';
+import { MU, SPOIL, SPOIL_KIT, SPOIL_STUD } from './foePaint';
 import { bolts, hose, pivot, ram, slew } from './works';
 
 /** 증기 구멍. 굵은 창살 사이로만 속불이 비친다. 입이 -y를 보고, w와 d는 반너비, pow가 클수록 네모지다. */
@@ -36,13 +36,13 @@ export const mutePauldron = (): Sink => carve((f) => {
   const roof = (path: readonly Vec3[], w: number, paint: Paint, hi: Knot[]): Shell => sweep(f, path, () => [[-w, -0.62], [-w * 0.96, -0.2, 0.06], [-w * 0.5, 0.1, 0.07], [w * 0.5, 0.1, 0.07], [w * 0.96, -0.2, 0.06], [w, -0.62]], paint, (i) => [[-0.6, 1, 0], [0, 1, 0], [0.5, 1, 0], [0.8, 1, 0]][i] as unknown as Vec3, { thick: 0.2, back: MU.pit, bend: 9, bevel: 0.055, plain: true, hi });
   roof([[0.1, 1.22, 0], [0.7, 1.28, 0], [1.3, 1.1, 0], [1.72, 0.78, 0]], 1.2, SPOIL.under, crenel(1, 4, 0.1, [2]));
   const cap = roof([[-0.42, 0.94, 0], [0.06, 1.38, 0], [0.72, 1.44, 0], [1.16, 1.3, 0]], 1.34, SPOIL.hull, torn(1, [0, 0.1], [0.16, 0], [0.28, 0.12], [0.5, 0.02], [0.64, 0.14], [0.82, 0], [1, 0.12]));
-  for (const s of [0.36, 0.64]) boss(f.onto(cap.stand(s, 0.62)), 0.14, SPOIL.rim);
+  for (const s of [0.36, 0.64]) boss(f.onto(cap.stand(s, 0.62)), 0.14, SPOIL_STUD);
   const g = f.sub([1.62, 0.62, 0], [-6, 90, 0]);
   const shield = wheel(g, {
     R: 1.84, r: 0.56, from: -118, to: 104, count: 15, dish: 0.3, thick: 0.22, tall: 0.34, lost: [3, 8], paint: SPOIL.hull, edge: SPOIL.rim,
     rip: [[[0, 0.02], [0.26, 0], [0.36, 0.08], [0.56, 0.03], [0.7, 0.12], [1, 0.06]], [[0, 0], [0.22, 0.06], [0.34, 0], [0.5, 0.12], [0.66, 0.06], [0.82, 0.16], [1, 0.1]]],
   });
-  for (const [s, t] of [[0.42, 0.24], [0.42, 0.34], [0.42, 0.44], [0.62, 0.3], [0.62, 0.4]] as const) boss(f.onto(shield.stand(s, t)), 0.13, SPOIL.rim);
+  for (const [s, t] of [[0.42, 0.24], [0.42, 0.34], [0.42, 0.44], [0.62, 0.3], [0.62, 0.4]] as const) boss(f.onto(shield.stand(s, t)), 0.13, SPOIL_STUD);
   for (const [s, t, w] of [[0.5, 0.72, 0.62], [0.42, 0.77, 0.4]] as const) f.onto(shield.hang(s, t, 0)).box([w, 0.05, 0.04], [0, 0, 0], MU.pit, { rot: [0, 0, 38], bevel: 0.01 });
   // 바퀴통이 뽑힌 자리의 테와 증기 구멍. 구멍이 테보다 작아 둘레가 비므로 테의 바닥을 어둡게 막는다
   g.lathe([0, 0, 0.12], [[0.5, -0.2], [0.72, -0.2], [0.76, 0.08], [0.66, 0.16], [0.5, 0.16], [0.5, -0.2], [0, -0.2]], SPOIL.under, { rot: [90, 0, 0], seg: 24, paints: { 2: SPOIL.rim, 4: MU.pit, 5: MU.pit } });
@@ -76,7 +76,7 @@ export const muteForeArm = (): Sink => carve((f) => {
   for (const [a, tilt] of [[42, 4], [59, -5], [76, 3]] as const) f.sub([0, -1.94, 0], [0, a, 0]).box([0.12, 1.0, 0.16], [0, -0.02, 0.92], SPOIL.iron, { rot: [-6, 0, tilt], bevel: 0.025 });
   const ringAt = (r: number): Knot[] => arc(-50, 20, r, r * 0.98, { n: 5 });
   const patch = f.shell({ thick: 0.12, paint: SPOIL.under, back: MU.pit, bevel: 0.04, bend: 10, plain: true, stations: [{ y: -2.44, ring: ringAt(1.1) }, { y: -1.7, ring: ringAt(1.02) }, { y: -1.2, ring: ringAt(0.96) }], hi: crenel(1, 3, 0.14, [1]) });
-  for (const [q, t] of [[0.16, 0.16], [0.84, 0.16], [0.16, 0.7], [0.84, 0.7]] as const) boss(f.onto(patch.stand(q, t)), 0.085, SPOIL.rim);
+  for (const [q, t] of [[0.16, 0.16], [0.84, 0.16], [0.16, 0.7], [0.84, 0.7]] as const) boss(f.onto(patch.stand(q, t)), 0.085, SPOIL_STUD);
   rivet(f, cuff, [[0.72, 0.8], [0.72, 0.68], [0.72, 0.56]], 0.075, SPOIL.rim);
   // 팔꿈치 뒤의 톱니 조각
   gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.12, r: 0.6, thick: 0.38, count: 11, from: -142, to: -24, lost: [2], tall: 0.24, paint: SPOIL.under, edge: SPOIL.rim });
@@ -91,7 +91,7 @@ export const muteShin = (): Sink => carve((f) => {
   // 덮개가 먼저 놓이고 성벽이 그 위를 비늘처럼 덮는다
   const guard = f.shell({ thick: 0.18, paint: SPOIL.under, back: MU.pit, bevel: 0.05, bend: 9, plain: true, stations: [{ y: -4.5, ring: rampart(1.2, 1.5, 0.1) }, { y: -4.0, ring: rampart(1.12, 1.24, 0.04) }, { y: -3.5, ring: rampart(1.06, 1.06, 0) }], lo: torn(0, [0, 0.3], [0.14, 0.12], [0.3, 0.2], [0.36, 0], [0.62, 0], [0.7, 0.16], [0.86, 0.08], [1, 0.3]) });
   rivet(f, guard, [[0.34, 0.24], [0.66, 0.24]], 0.075, SPOIL.rim);
-  bastion(f, { top: -0.96, low: -4.02, hull: SPOIL.hull, under: SPOIL.under, rim: SPOIL.rim, lost: [1] });
+  bastion(f, { top: -0.96, low: -4.02, hull: SPOIL.hull, under: SPOIL.under, stud: SPOIL_STUD, lost: [1] });
   // 종아리의 톱니 테가 분사구 둘을 문다
   gearShard(f, [0, -2.72, -0.16], [-90, 0, 0], { R: 1.52, r: 1.04, thick: 0.34, count: 17, from: -122, to: 122, tall: 0.24, lost: [2, 3, 9], paint: SPOIL.under, edge: SPOIL.rim });
   for (const x of [-1, 1]) bone(f, [[x * 0.3, -2.74, -0.2], [x * 1.18, -2.74, -0.4]], [[0.4, 0.3], [0.34, 0.26]], SPOIL.frame, [0, 1, 0], { pow: 4, n: 8 });
@@ -119,7 +119,7 @@ export const muteWing = (): Sink => carve((f) => {
   flue(b, [[3.5, 0.92], [4.4, 0.76], [5.02, 0.82]], SPOIL.under, { n: 11, thick: 0.15, hi: torn(1, [0, 0.06], [0.18, 0], [0.2, 0.16], [0.36, 0.2], [0.38, 0.04], [0.54, 0.08], [0.56, 0.3], [0.72, 0.26], [0.74, 0.1], [0.9, 0.14], [0.92, 0.02], [1, 0.06]) });
   for (const a of [74, 96, 118]) b.box([0.09, 1.4, 0.13], [Math.sin(a * DEG) * 0.96, 2.42, Math.cos(a * DEG) * 0.96], SPOIL.iron, { rot: [0, a, 0], bevel: 0.02 });
   hoop(b, 1.24, 1.02, 0.24, SPOIL.rim);
-  flange(b, 3.5, 0.98, 0.16, 11, SPOIL.iron, SPOIL.rim);
+  flange(b, 3.5, 0.98, 0.16, 11, SPOIL.iron, SPOIL_STUD);
   rivet(b, drum, [[0.9, 0.3], [0.9, 0.38], [0.9, 0.46]], 0.075, SPOIL.rim);
   // 뒤로 미는 분사구 둘
   for (const [y, r] of [[2.2, 0.44], [4.1, 0.35]] as const) {
@@ -140,8 +140,8 @@ export const muteWing = (): Sink => carve((f) => {
   // 터진 널 하나가 바깥으로 젖혀졌다
   const peel = g.sub([0, 1.5, 0], [0, 200, 0]);
   forge(peel, [[0, 0.24, 0.68], [0, 0.6, 0.82], [0.02, 1.0, 1.1], [0.05, 1.28, 1.46]], [[0.4, 0.12], [0.42, 0.12], [0.38, 0.12], [0.18, 0.08]], SPOIL.under, [0, 0.3, 1], { side: 0.6 });
-  flange(g, 1.5, 0.76, 0.15, 9, SPOIL.iron, SPOIL.rim);
-  flange(g, 3.4, 0.63, 0.14, 9, SPOIL.iron, SPOIL.rim);
+  flange(g, 1.5, 0.76, 0.15, 9, SPOIL.iron, SPOIL_STUD);
+  flange(g, 3.4, 0.63, 0.14, 9, SPOIL.iron, SPOIL_STUD);
   gearShard(g, [0, 4.42, 0], [-90, 0, 0], { R: 0.96, r: 0.54, thick: 0.28, count: 13, from: -80, to: 214, tall: 0.2, lost: [1, 6, 7], paint: SPOIL.under, edge: SPOIL.rim });
   collar(g, [0, 0.24, 0], 0.86);
 

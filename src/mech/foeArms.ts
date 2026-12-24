@@ -1,57 +1,70 @@
-// 묵언의 팔. 위팔은 뼈만 있고, 아래팔은 굵은 통에 쇠 토시를 반만 씌웠다. 어깨는 깨진 톱니바퀴다.
+// 묵언의 팔. 위팔은 뼈에 판을 감았다. 오른 아래팔은 구리 토시를 거의 다 둘렀고, 왼 아래팔은 총의 불에 그을린 토시가 앞이 열렸다. 어깨는 깨진 톱니바퀴다.
+import type { Knot } from '../geo/shell';
 import type { Sink, Vec3 } from '../geo/solid';
 import { DEG, type Frame } from './brass';
-import { bone, boss, bulge, carve, crenel, forge, gearShard, girdle, lug, rivet, torn, wheel } from './foeKit';
+import { bone, boss, bulge, carve, crenel, forge, gearShard, girdle, lug, torn, wheel } from './foeKit';
 import { sweep } from './plates';
-import { MU, MUTE_KIT } from './foePaint';
-import { cheek, hose, pivot, ram, slew } from './works';
+import { DEEP_KIT, MU, MUTE_KIT } from './foePaint';
+import { cheek, pivot, ram, slew } from './works';
 
-/** 위팔. 굴대 하나와 통 하나로만 버틴다. bare가 아니면 바깥에 좁은 판을 댔다. */
+/** 위팔. 굴대 하나와 통 하나로 버티고, 바깥에 판 한 장을 감았다. bare면 판이 짧고 앞 끝이 더 깊이 찢겼다. */
 export const foeUpperArm = (bare: boolean): Sink => carve((f) => {
   f.lathe([0, 0, 0], [[0, -0.62], [0.5, -0.58], [0.78, -0.3], [0.84, 0], [0.78, 0.3], [0.62, 0.5], [0.62, 0.62], [0, 0.66]], MU.iron, { rot: [0, 0, 90], seg: 26, paints: { 5: MU.rim, 6: MU.frame } });
   // 어깨 구에서 팔꿈치까지 한 덩이로 벼린 뼈
-  bone(f, [[0, -0.4, 0], [0, -0.96, 0.02], [0, -1.6, 0.02], [0, -2.24, 0]], [[1.0, 0.94], [0.6, 0.62], [0.5, 0.54], [0.72, 0.7]], MU.frame, [0, 0, 1], { pow: 3, n: 12 });
+  bone(f, [[0, -0.4, 0], [0, -0.96, 0.02], [0, -1.6, 0.02], [0, -2.24, 0]], [[1.0, 0.94], [0.72, 0.72], [0.66, 0.66], [0.74, 0.76]], MU.frame, [0, 0, 1], { pow: 3, n: 12 });
   f.lathe([0, -0.84, 0.01], [[0.3, -0.12], [0.44, -0.1], [0.44, 0.1], [0.3, 0.12]], MU.under, { seg: 20 });
-  for (const x of [-0.46, 0.46]) cheek(f, [x, -2.9, 0], 0.5, 1.0, 0.2, MUTE_KIT, { rot: [180, 0, 0], holes: false });
+  for (const x of [-0.46, 0.46]) cheek(f, [x, -2.9, 0], 0.5, 1.0, 0.2, DEEP_KIT, { rot: [180, 0, 0], holes: false });
   ram(f, [-0.3, -0.62, 0.5], [-0.26, -2.5, 0.52], 0.17, MUTE_KIT, 0.6);
-  hose(f, [[0.26, -0.3, 0.72], [0.46, -1.1, 0.7], [0.4, -1.9, 0.62], [0.2, -2.5, 0.6]], 0.11, MUTE_KIT, { steps: 14 });
   // 어깨 피스톤이 물리는 귀
   lug(f, [0.1, -1.42, -0.86], [0.1, -1.42, -0.14], 0.2, 0.19);
-  if (bare) return;
-  const plate = girdle(f, [0, -1.44, 0], [142, 20], 0.62, 0.62, () => [[-0.74, -0.1], [-0.4, 0.04], [0.1, 0.1, 0.05], [0.7, 0.06]], MU.hull, { n: 5, thick: 0.15, back: MU.pit, plain: true, hi: torn(1, [0, 0.1], [0.3, 0], [0.5, 0.14], [0.8, 0.04], [1, 0.16]) });
-  rivet(f, plate, [[0.82, 0.24], [0.82, 0.5], [0.82, 0.76]], 0.06);
+  // 어깨 피스톤이 지나는 등 쪽은 비운다
+  const plate = girdle(f, [0, -1.5, 0], [148, bare ? 40 : 14], 0.76, 0.76, (t) => [[-0.82 + 0.1 * t, -0.08], [-0.44, 0.07, 0.05], [0.16, 0.13, 0.06], [0.74 - 0.1 * t, 0.06]], MU.hull, { n: 6, thick: 0.18, back: MU.pit, bevel: 0.05, plain: true, lo: torn(0, [0, 0.03], [0.4, 0], [0.7, 0.05], [1, 0]), hi: torn(1, ...(bare ? [[0, 0.3], [0.2, 0.1], [0.36, 0.2], [0.6, 0], [0.8, 0.12], [1, 0.02]] as const : [[0, 0.1], [0.3, 0], [0.5, 0.14], [0.8, 0.04], [1, 0.16]] as const)) });
+  boss(f.onto(plate.stand(0.78, 0.3)), 0.12);
 });
 
-/** 아래팔의 뼈와 통, 손목 고리. 토시가 뜯겨도 손은 여기에 물려 있다. */
-export function ulna(f: Frame): void {
-  pivot(f, [0, 0, 0], 0.56, 1.7, MUTE_KIT, { studs: 0, barrel: 0.36 });
+/** 아래팔의 뼈와 통, 손목 고리. 토시가 뜯겨도 손은 여기에 물려 있다. sleeved면 토시에 가리는 것을 빼고 나머지는 그늘로 물린다. */
+export function ulna(f: Frame, sleeved = false): void {
+  pivot(f, [0, 0, 0], 0.56, 1.7, sleeved ? { ...DEEP_KIT, cast: MU.under } : MUTE_KIT, { studs: 0, barrel: 0.36 });
   bone(f, [[0, -0.3, 0], [0, -0.86, 0], [0, -1.7, 0], [0, -2.62, 0]], [[0.8, 1.0], [0.84, 0.94], [0.62, 0.72], [0.7, 0.74]], MU.frame, [0, 0, 1], { pow: 3.2, n: 12 });
   ram(f, [-0.42, -0.62, 0.12], [-0.6, -2.72, 0.08], 0.27, MUTE_KIT, 0.6);
-  for (const [x, z] of [[-0.22, 0.6], [0.3, 0.64], [0.1, -0.62]] as const) f.tube([[x, -0.8, z], [x * 1.3, -2.66, z * 1.22]], 0.09, MU.rod, { steps: 1, seg: 9 });
+  for (const [x, z] of ([[-0.22, 0.6], [0.3, 0.64], [0.1, -0.62]] as const).slice(0, sleeved ? 1 : 3)) f.tube([[x, -0.8, z], [x * 1.3, -2.66, z * 1.22]], 0.09, MU.rod, { steps: 1, seg: 9 });
   f.lathe([0, -0.86, 0], [[0.38, -0.16], [0.56, -0.16], [0.74, -0.12], [0.76, 0.1], [0.56, 0.16], [0.38, 0.16]], MU.under, { seg: 26, paints: { 1: MU.rim } });
-  slew(f, [0, -2.76, 0], 0.92, 0.34, MUTE_KIT, { rollers: 12, studs: 10 });
+  slew(f, [0, -2.76, 0], 0.92, 0.34, sleeved ? DEEP_KIT : MUTE_KIT, sleeved ? { rollers: 0, studs: 0 } : { rollers: 12, studs: 10 });
   // 손목의 구. 손이 이것을 물고 돈다
   f.lathe([0, -3.35, 0], [[0, -0.42], [0.3, -0.32], [0.44, 0], [0.36, 0.28], [0.44, 0.38], [0.74, 0.46], [0.8, 0.56], [0.8, 0.74], [0.4, 0.84]], MU.iron, { seg: 22, paints: { 4: MU.under, 5: MU.under, 6: MU.frame, 7: MU.frame } });
 }
 
-/** 아래팔. 굵은 통과 가는 봉 셋이 뼈대고, 바깥에만 쇠 토시를 씌웠다. */
+/** 아래팔. 두꺼운 쇠 토시 한 장이 바깥에서 등 뒤까지 감싸고, 통과 뼈는 앞의 안쪽 틈으로만 보인다. 왼쪽 토시는 총의 불에 검게 그을렸다. */
 export const foeForeArm = (bare: boolean): Sink => carve((f) => {
-  ulna(f);
+  ulna(f, true);
   // 팔꿈치 뒤로 솟은 톱니 조각
-  gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.18, r: 0.6, thick: 0.4, count: 11, from: -142, to: -24, lost: [2], tall: 0.26 });
-  const side = girdle(f, [0, -1.76, 0], bare ? [168, 60] : [176, 2], 0.98, 0.98, (t) => {
-    const top = bare ? 0.5 : 0.98 - 0.26 * t;
-    return [[-1.22, 0.36], [-0.8, 0.12], [-0.2, 0.08, 0.06], [top * 0.6, 0.0], [top, -0.16]];
-  }, MU.hull, { n: 7, thick: 0.17, back: MU.pit, bend: 9, plain: true, hi: torn(1, [0, 0], [0.18, 0.03], [0.3, 0.16], [0.44, 0.08], [0.62, 0.2], [0.8, 0.05], [1, 0.14]), lo: crenel(0, 4, 0.09, [2]), hem: { width: [0.15, 0, 0, 0], height: 0.06, paint: MU.rim } });
-  rivet(f, side, [[0.16, 0.3], [0.16, 0.42], [0.16, 0.54]], 0.075);
+  if (!bare) gearShard(f, [0, 0, 0], [0, -90, 0], { R: 1.2, r: 0.6, thick: 0.46, count: 9, from: -142, to: -24, lost: [2], tall: 0.3, paint: MU.under, edge: MU.under });
+  // 모난 판을 앞에서 등 뒤로 돌려 감았다. 앞이 0도, 바깥이 90도, 뒤가 180도다
+  const turn = bare ? [262, 216, 172, 128, 86, 46] : [266, 224, 180, 136, 92, 48, 4, -36];
+  const rows = bare ? [[-3.0, 1.2], [-2.58, 1.03], [-1.9, 1.04], [-1.22, 0.96]] : [[-3.0, 1.32], [-2.56, 1.1], [-1.8, 1.08], [-0.84, 0.94]];
+  const sleeve = f.shell({
+    thick: 0.22, paint: bare ? MU.soot : MU.worn, back: MU.pit, bend: 10, bevel: 0.06, plain: true,
+    stations: rows.map(([y, r]) => ({ y: y!, ring: turn.map((a, i): Knot => [Math.sin(a * DEG) * r!, Math.cos(a * DEG) * r!, ...(i % (turn.length - 1) ? [0.07] as const : [] as const)]) })),
+    lo: crenel(0, bare ? 5 : 6, 0.1, [1]), hi: torn(1, [0, 0.24], [0.14, 0.06], [0.21, 0.12], [0.37, 0], [0.53, 0.03], [0.6, 0.16], [0.76, 0.2], [1, 0.4]),
+    hem: { width: [0, 0, 0.2, 0], height: 0.06, paint: bare ? MU.iron : MU.rim },
+  });
+  if (bare) return;
+  for (const t of [0.42, 0.6]) boss(f.onto(sleeve.stand(0.2, t)), 0.12);
+  // 갈라진 데를 덮어 못질한 덧판
+  const arc = (a: number, r: number): [number, number] => [Math.sin(a * DEG) * r, Math.cos(a * DEG) * r];
+  const patch = f.shell({
+    thick: 0.16, paint: MU.iron, back: MU.pit, bend: 10, bevel: 0.05, plain: true,
+    stations: [[-2.42, 1.17], [-1.8, 1.16], [-1.36, 1.1]].map(([y, r]) => ({ y: y!, ring: [158, 136, 92, 66].map((a, i): Knot => (i % 3 ? [...arc(a, r!), 0.06] : arc(a, a > 100 ? r! * 0.95 : r! * 0.94))) })),
+    lo: [[0, 0.06], [0.4, 0, 1], [0.46, 0.14, 1], [1, 0.1]], hi: [[0, 0.8], [0.3, 1, 1], [0.74, 0.94, 1], [1, 0.72]],
+  });
+  for (const [s, t] of [[0.12, 0.2], [0.12, 0.74], [0.6, 0.2], [0.6, 0.8]] as const) boss(f.onto(patch.stand(s, t)), 0.1);
 });
 
 /** 손. 갈고리 셋과 굵은 엄지가 자루를 감는다. 자루는 [0, -0.9, 0]을 z로 지나간다. */
 export const foeHand = (): Sink => carve((f) => {
   f.lathe([0, -0.12, 0], [[0.3, -0.24], [0.52, -0.18], [0.56, 0.06], [0.42, 0.2]], MU.iron, { seg: 20, paints: { 1: MU.under } });
   // 손등
-  const back = sweep(f, [[0.1, -0.1, 0], [0.52, -0.3, 0], [0.74, -0.74, 0]], (t) => [[-0.6 - 0.12 * t, -0.12], [-0.34, 0.06], [0, 0.12, 0.06], [0.34, 0.06], [0.6 + 0.12 * t, -0.12]], MU.hull, [1, 1, 0], { thick: 0.18, back: MU.pit, plain: true, hi: crenel(1, 3, 0.16, [], [0, 1], 0.24) });
-  rivet(f, back, [[0.3, 0.3], [0.7, 0.3]], 0.065);
+  sweep(f, [[0.1, -0.1, 0], [0.52, -0.3, 0], [0.74, -0.74, 0]], (t) => [[-0.6 - 0.12 * t, -0.12], [-0.34, 0.06], [0, 0.12, 0.06], [0.34, 0.06], [0.6 + 0.12 * t, -0.12]], MU.hull, [1, 1, 0], { thick: 0.18, back: MU.pit, plain: true, hi: crenel(1, 3, 0.16, [], [0, 1], 0.24) });
   bone(f, [[0.02, -0.2, 0], [0.36, -0.5, 0], [0.46, -0.84, 0]], [[1.0, 0.44], [1.16, 0.36], [1.1, 0.3]], MU.frame, [1, 1, 0], { pow: 4 });
   for (const [i, z] of [0.44, 0, -0.44].entries()) {
     const k = i === 1 ? 1.06 : 1;
@@ -67,9 +80,9 @@ export const foeHand = (): Sink => carve((f) => {
   f.lathe([-0.36, -0.52, 0.8], [[0, -0.2], [0.13, -0.2], [0.19, -0.16], [0.19, 0.16], [0.13, 0.2], [0, 0.2]], MU.iron, { rot: [90, 0, 0], seg: 12 });
 });
 
-/** 어깨 밑으로 내려와 팔을 들어도 틈을 가리는 검은 판 둘. */
+/** 어깨 밑으로 내려와 팔을 들어도 틈을 가리는 어두운 판 둘. */
 function underLames(f: Frame, k: number, reach: readonly [number, number] = [168, 12]): void {
-  for (const [i, y] of [-0.7, -1.16].entries()) girdle(f, [0.5, y * k, 0], [reach[0] - i * 8, reach[1] + i * 8], (1.46 - i * 0.16) * k, (1.5 - i * 0.2) * k, () => bulge(0.42 * k, 0.16, 0.2), i ? MU.frame : MU.under, { n: 6, thick: 0.13, back: MU.pit, plain: true, bend: 12 });
+  for (const [i, y] of [-0.7, -1.16].entries()) girdle(f, [0.5, y * k, 0], [reach[0] - i * 8, reach[1] + i * 8], (1.46 - i * 0.16) * k, (1.5 - i * 0.2) * k, () => bulge(0.42 * k, 0.16, 0.2), MU.under, { n: 6, thick: 0.13, back: MU.pit, plain: true, bend: 12 });
 }
 
 /** 오른어깨. 신전만 한 톱니바퀴를 깨뜨린 토막을 방패로 걸었다. 바깥과 앞을 함께 본다. */
@@ -84,15 +97,15 @@ export const foePauldronBig = (): Sink => carve((f) => {
   underLames(f, 1);
   const g = f.sub([1.2, -0.2, 0.4], [-6, 60, 0]);
   const shield = wheel(g, {
-    R: 2.36, r: 0.62, from: -56, to: 146, count: 16, dish: 0.58, thick: 0.26, tall: 0.42, lost: [1, 6],
+    R: 2.36, r: 0.62, from: -56, to: 146, count: 13, dish: 0.58, thick: 0.26, tall: 0.46, lost: [1, 5], back: MU.under, edge: MU.hull,
     rip: [[[0, 0.02], [0.24, 0], [0.34, 0.07], [0.52, 0.03], [0.62, 0.12], [0.84, 0.06], [1, 0.14]], [[0, 0], [0.2, 0.05], [0.3, 0.01], [0.48, 0.12], [0.6, 0.07], [0.78, 0.17], [1, 0.1]]],
   });
   // 바퀴통. 굴대가 뽑힌 자리에 굵은 마개를 박았다
   g.lathe([0, 0, 0.5], [[0, -0.3], [0.82, -0.3], [0.86, -0.02], [0.8, 0.12], [0.62, 0.2], [0.56, 0.12], [0.34, 0.12], [0.3, 0.3], [0, 0.34]], MU.under, { rot: [90, 0, 0], seg: 26, paints: { 5: MU.pit, 6: MU.iron, 7: MU.iron } });
-  // 징은 위쪽 바깥에 모아 박았다
-  for (const [s, t] of [[0.42, 0.5], [0.42, 0.61], [0.42, 0.72], [0.62, 0.56], [0.62, 0.7]] as const) boss(f.onto(shield.stand(s, t)), 0.17);
+  // 징은 위쪽 바깥의 접시 면에 모아 박았다
+  for (const [s, t] of [[0.62, 0.48], [0.62, 0.61], [0.62, 0.74]] as const) boss(f.onto(shield.stand(s, t)), 0.18);
   // 망치에 찍힌 자국
-  for (const [s, t, w, a] of [[0.52, 0.2, 0.8, 34], [0.44, 0.25, 0.56, 30], [0.62, 0.28, 0.5, 40]] as const) f.onto(shield.hang(s, t, 0.0)).box([w, 0.06, 0.04], [0, 0, 0], MU.pit, { rot: [0, 0, a], bevel: 0.012 });
+  for (const [s, t, w, a] of [[0.62, 0.18, 0.4, 34], [0.62, 0.25, 0.32, 30], [0.62, 0.32, 0.24, 40]] as const) f.onto(shield.hang(s, t, -0.018)).box([w, 0.06, 0.04], [0, 0, 0], MU.pit, { rot: [0, 0, a], bevel: 0.012 });
   // 방패를 어깨에 거는 팔뚝만 한 까치발 둘
   for (const y of [0.5, -0.5]) bone(g, [[-0.1, y, -1.0], [0, y * 0.9, -0.3], [0, y * 0.8, 0.3]], [[0.44, 0.4], [0.38, 0.34], [0.4, 0.34]], MU.frame, [0, 1, 0], { pow: 4, n: 8 });
 });
@@ -104,18 +117,23 @@ export function socket(f: Frame): void {
   bone(f, [[0.98, 0.34, -0.1], [1.0, -0.1, 0], [0.98, -0.56, 0.1]], [[0.3, 0.2], [0.36, 0.24], [0.3, 0.2]], MU.under, [1, 0, 0], { pow: 4, n: 8 });
 }
 
-/** 왼어깨. 판을 씌우다 말아 활처럼 휜 뼈대 셋이 드러났고, 톱니바퀴 조각 하나만 앞에 걸렸다. */
+/** 왼어깨. 뒤쪽 절반만 판을 씌우다 말아 앞의 활대 둘이 드러났고, 톱니바퀴 조각 하나가 그 앞에 걸렸다. */
 export const foePauldronSmall = (): Sink => carve((f) => {
   socket(f);
   underLames(f, 0.94, [150, 30]);
-  // 판을 받치려던 활대 셋. 뒤의 것은 부러졌다
-  for (const [z, k, snapped] of [[0.78, 0.94, false], [0.02, 1.08, false], [-0.76, 0.96, true]] as const) {
+  // 판을 받치려던 활대 둘
+  for (const [z, k] of [[0.78, 0.94], [0.02, 1.08]] as const) {
     const path: Vec3[] = [[-0.46, 0.66 * k, z * 0.86], [0.1, 1.1 * k, z], [0.86, 1.04 * k, z * 1.1], [1.5, 0.34 * k, z * 1.14], [1.72, -0.6 * k, z * 1.1]];
     const outs: Vec3[] = [[-0.6, 1, 0], [-0.1, 1, 0], [0.5, 1, 0], [1, 0.4, 0], [1, 0.05, 0]];
-    const n = snapped ? 4 : 5;
-    forge(f, path.slice(0, n), [[0.42, 0.3], [0.46, 0.34], [0.46, 0.34], [snapped ? 0.2 : 0.42, snapped ? 0.14 : 0.3], [0.24, 0.16]].slice(0, n) as [number, number][], MU.bone, (i) => outs[i]!, { side: 0.3 });
+    forge(f, path, [[0.42, 0.3], [0.46, 0.34], [0.46, 0.34], [0.42, 0.3], [0.24, 0.16]], MU.bone, (i) => outs[i]!, { side: 0.3 });
     boss(f.sub([0.06, 1.12 * k + 0.17, z], [0, 0, 4]), 0.12);
   }
+  // 뒤를 덮은 두꺼운 판. 등으로 접혀 내려오고 바깥 끝은 찢겼다
+  const outs: Vec3[] = [[-0.5, 1, 0], [0, 1, 0], [0.6, 1, 0], [1, 0.4, 0], [1, 0.05, 0]];
+  sweep(f, [[-0.62, 0.62, -0.5], [0.06, 1.14, -0.5], [0.94, 1.06, -0.52], [1.6, 0.34, -0.54], [1.8, -0.86, -0.52]], (t) => {
+    const w = 0.62 + 0.24 * Math.sin(t * 150 * DEG);
+    return [[-w, -1.0], [-w * 0.86, -0.3, 0.07], [-w * 0.36, 0.08, 0.07], [0.52, 0.1], [0.64, -0.08]];
+  }, MU.hull, (i) => outs[i]!, { thick: 0.22, back: MU.pit, bend: 11, bevel: 0.06, plain: true, hi: torn(1, [0, 0.24], [0.2, 0.05], [0.34, 0.1], [0.5, 0], [0.66, 0.13], [0.82, 0.08], [1, 0.2]) });
   // 활대를 가로로 엮은 살
   forge(f, [[1.46, 0.42, 1.0], [1.62, 0.5, 0.1], [1.4, 0.46, -0.9]], [[0.3, 0.16], [0.34, 0.18], [0.28, 0.16]], MU.iron, [1, 0.4, 0], { side: 0.4 });
   const g = f.sub([0.98, -0.14, 0.62], [-8, 54, 0]);
@@ -123,6 +141,5 @@ export const foePauldronSmall = (): Sink => carve((f) => {
     R: 1.98, r: 0.8, from: -50, to: 106, count: 15, dish: 0.36, thick: 0.2, tall: 0.34, lost: [1],
     rip: [[[0, 0], [0.3, 0.05], [0.42, 0], [0.62, 0.14], [0.8, 0.08], [1, 0.22]], [[0, 0.02], [0.2, 0.14], [0.34, 0.06], [0.55, 0.24], [0.7, 0.14], [1, 0.34]]],
   });
-  for (const [s, t] of [[0.42, 0.3], [0.42, 0.44], [0.6, 0.36]] as const) boss(f.onto(shard.stand(s, t)), 0.14);
-  hose(f, [[-0.3, 0.2, -0.7], [0.3, 0.3, -1.1], [0.8, -0.3, -1.12], [0.5, -0.9, -0.8]], 0.12, MUTE_KIT, { steps: 12 });
+  for (const [s, t] of [[0.42, 0.3], [0.42, 0.44]] as const) boss(f.onto(shard.stand(s, t)), 0.16);
 });

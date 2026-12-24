@@ -1,6 +1,6 @@
 import type { Paint } from '../geo/solid';
 import { AK, BR } from './brass';
-import { MU } from './foePaint';
+import { MU, SPOIL } from './foePaint';
 
 /** 도시를 지키는 자동인형. 밝은 금빛은 주인공만 쓰고, 이쪽은 그을린 청동에 붉은 불을 켠다. */
 export const GUARD = {
@@ -64,8 +64,10 @@ export const SHROUD: readonly (readonly [Paint, Paint])[] = [
 ];
 
 const EBONY: Paint = { color: 0x2b2327, metal: 0.8, rough: 0.26 };
+/** 본디 어둡거나 누런 큰 판에 입힌다. 더 윤나고 조금 밝아 바뀐 것이 보인다. */
+const SHEER_EBONY: Paint = { color: 0x3a3036, metal: 0.86, rough: 0.2 };
 const OLD_GOLD: Paint = { color: 0xb5842f, metal: 0.92, rough: 0.24 };
-/** 뼈대와 우리처럼 깊은 데 있는 쇠에 입힌다. */
+/** 뼈대와 우리처럼 깊은 데 있는 쇠와, 묵언의 그을린 갈색 판에 입힌다. */
 const DULL_GOLD: Paint = { color: 0x8a6a34, metal: 0.9, rough: 0.34 };
 const BRIGHT_GOLD: Paint = { color: 0xd0a04a, metal: 0.95, rough: 0.2 };
 const DUSK_EBONY: Paint = { color: 0x2c2230, metal: 0.75, rough: 0.24 };
@@ -73,18 +75,22 @@ const DUSK_EBONY: Paint = { color: 0x2c2230, metal: 0.75, rough: 0.24 };
 /** 유물의 도장. 어느 계열이든 흑단 판에 묵은 금 테를 두른다. */
 export const PROTO: readonly (readonly [Paint, Paint])[] = [
   // 큰 판이 윤나는 흑단이 되고, 그 밑으로 비어져 나온 판이 금이 된다
-  [BR.brass, { color: 0x3a3036, metal: 0.86, rough: 0.2 }],
+  [BR.brass, SHEER_EBONY],
   [BR.bronze, OLD_GOLD],
   [BR.trim, BRIGHT_GOLD],
   [AK.shell, EBONY],
   [AK.bone, OLD_GOLD],
   [AK.edge, BRIGHT_GOLD],
+  [SPOIL.seat, OLD_GOLD],
   [MU.hull, EBONY],
+  [MU.worn, EBONY],
   [MU.under, OLD_GOLD],
   [MU.rim, BRIGHT_GOLD],
   [MU.skull, OLD_GOLD],
   [MU.bone, DULL_GOLD],
+  [MU.ash, DULL_GOLD],
   [MU.iron, DULL_GOLD],
+  [MU.soot, SHEER_EBONY],
   [AFTER.indigo, DUSK_EBONY],
   [AFTER.silver, OLD_GOLD],
   [AFTER.steel, OLD_GOLD],

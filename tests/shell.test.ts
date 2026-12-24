@@ -2,7 +2,7 @@
 import { Line3, Vector3, type BufferAttribute } from 'three';
 import { describe, expect, it } from 'vitest';
 import { arc, facets, oval, shell, type Knot, type ShellSpec } from '../src/geo/shell';
-import { Sink, type Paint } from '../src/geo/solid';
+import { BARE, BORDER, Sink, type Paint } from '../src/geo/solid';
 
 const paint: Paint = { color: 0xffffff, metal: 0, rough: 0.5 };
 const RED: Paint = { color: 0xff0000, metal: 0, rough: 0.5 };
@@ -214,5 +214,69 @@ describe('굽은 장갑판', () => {
 
   it('마디 수가 다른 단면은 알려 준다', () => {
     expect(() => shell(new Sink(), { paint, stations: [{ y: 0, ring: box(1) }, { y: 1, ring: oval(1, 1) }] })).toThrow('마디 수');
+  });
+});
+
+describe('판 끝까지의 거리', () => {
+  /** 폭 3, 높이 4미터로 완만하게 부푼 판. 겉면의 점마다 단면을 따라 잰 자리와 실어 보낸 거리를 돌려준다. */
+  const swell = (spec: Partial<ShellSpec>, tall = 4): { u: number; v: number; sent: number }[] => {
+    const sink = new Sink();
+    const row = (z: number): Knot[] => [-1.5, -0.75, 0, 0.75, 1.5].map((x): Knot => [x, z + 0.5 * (1 - (x / 1.5) ** 2)]);
+    shell(sink, { paint, thick: 0.1, bevel: 0.02, bend: 4, stations: [-0.5, -0.25, 0, 0.25, 0.5].map((k) => ({ y: k * tall, ring: row(1 + 0.6 * (1 - (k * 2) ** 2)) })), ...spec });
+    const g = sink.toGeometry();
+    const [p, n, face, surf] = ['position', 'normal', 'aFace', 'aSurf'].map((k) => g.getAttribute(k) as BufferAttribute) as [BufferAttribute, BufferAttribute, BufferAttribute, BufferAttribute];
+    // 옆면과 뒷면과 깎인 모서리는 뺀다
+    return Array.from({ length: p.count }, (_, i) => i).filter((i) => n.getZ(i) > 0.5 && surf.getW(i) < 0.01).map((i) => ({ u: Math.abs(p.getX(i)) / 1.5, v: Math.abs(p.getY(i)) / (tall / 2), sent: face.getZ(i) }));
+  };
+
+  it('새기지 않는 판은 끝까지의 거리를 BARE 위에 얹어 싣는다', () => {
+    const on = swell({ plain: true });
+    const rim = on.filter((k) => Math.max(k.u, k.v) > 0.97), heart = on.filter((k) => Math.max(k.u, k.v) < 0.3);
+    expect(rim.length).toBeGreaterThan(8);
+    expect(heart.length).toBeGreaterThan(0);
+    for (const k of on) expect(k.sent).toBeGreaterThanOrEqual(BARE);
+    expect(Math.max(...rim.map((k) => k.sent))).toBeLessThan(BARE + 0.1);
+    expect(Math.min(...heart.map((k) => k.sent))).toBeGreaterThan(BARE + 1);
+  });
+
+  it('도시의 큰 면에 실은 거리는 새기지 않는 판의 거리와 겹치지 않는다', () => {
+    const sink = new Sink();
+    sink.box({ size: [400, 300, 40], paint });
+    const face = sink.toGeometry().getAttribute('aFace') as BufferAttribute;
+    const far = Math.max(...Array.from({ length: face.count }, (_, i) => face.getZ(i)));
+    expect(far).toBeGreaterThan(100);
+    expect(far).toBeLessThan(BARE / 2);
+  });
+
+  it('새기지 않는 판은 네모를 짧은 대각선으로 나눈다', () => {
+    const sink = new Sink();
+    // 높이 1마다 옆으로 1.6씩 밀린 휜 판. 네모의 긴 대각선은 그보다 더 눕고 짧은 것은 선다
+    const lean = 1.6;
+    shell(sink, { paint, thick: 0, bevel: 0, bend: 4, plain: true, stations: [-1, 0, 1].map((y) => ({ y, ring: [-1.5, 0, 1.5].map((x): Knot => [x + y * lean, 1 + 0.5 * (1 - (x / 1.5) ** 2) + 0.5 * (1 - y * y)]) })) });
+    const g = sink.toGeometry(), p = g.getAttribute('position') as BufferAttribute, index = g.getIndex();
+    const at = (i: number): Vector3 => new Vector3().fromBufferAttribute(p, index ? index.getX(i) : i);
+    const sides = Array.from({ length: index?.count ?? p.count }, (_, i) => at(i).sub(at(i % 3 === 2 ? i - 2 : i + 1)));
+    expect(sides.length).toBeGreaterThanOrEqual(24);
+    expect(sides.filter((d) => Math.abs(d.y) > 0.01 && d.x / d.y > lean + 0.1)).toEqual([]);
+  });
+
+  it('새기는 판의 거리는 홈과 못이 놓이는 테두리 안에서 멎는다', () => {
+    const on = swell({});
+    expect(on.length).toBeGreaterThan(20);
+    expect(Math.max(...on.map((k) => k.sent))).toBeCloseTo(BORDER, 5);
+  });
+
+  it('뚫린 창의 둘레도 끝으로 친다', () => {
+    const on = swell({ plain: true, marks: [{ s: [0.4, 0.6], t: [0.4, 0.6], depth: 'open' }] });
+    const lip = on.filter((k) => Math.max(k.u, k.v) < 0.3), middle = on.filter((k) => Math.max(k.u, k.v) > 0.45 && Math.max(k.u, k.v) < 0.55);
+    expect(lip.length).toBeGreaterThan(0);
+    expect(middle.length).toBeGreaterThan(0);
+    expect(Math.max(...lip.map((k) => k.sent))).toBeLessThan(BARE + 0.2);
+    expect(Math.min(...middle.map((k) => k.sent))).toBeGreaterThan(BARE + 0.4);
+  });
+
+  it('위아래로 가운데를 지나는 줄이 없는 띠는 통째로 끝으로 치지 않는다', () => {
+    const on = swell({ plain: true, stations: [-0.2, 0.2].map((y) => ({ y, ring: [-1.5, -0.75, 0, 0.75, 1.5].map((x): Knot => [x, 1 + 0.5 * (1 - (x / 1.5) ** 2)]) })) }, 0.4);
+    expect(Math.max(...on.map((k) => k.sent))).toBeGreaterThan(BARE + 1);
   });
 });

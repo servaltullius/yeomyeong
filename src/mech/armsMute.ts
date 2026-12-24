@@ -1,13 +1,13 @@
 // 묵언의 무기. 두꺼운 통널을 이 빠진 톱니 고리로 조였다. 끝은 성벽처럼 끊기고, 벌어진 틈으로 속불이 샌다.
-import type { Knot, ShellSpec } from '../geo/shell';
+import { arc, type Knot, type ShellSpec } from '../geo/shell';
 import { Sink, type Paint, type Vec3 } from '../geo/solid';
 import { bracket, crown, cuff, DOWN, FORE, grip, husk, limb, perch, saddle, TUCK, turned, yoke, type GunSet, type Profile, type Shape } from './armsKit';
-import { chain } from './foeKit';
 import { DEG, Frame } from './brass';
-import { MU, SPOIL } from './foePaint';
+import { bone, boss } from './foeKit';
+import { DEEP_KIT, MU, SPOIL } from './foePaint';
 import { CANNON, GUN_MUZZLE, MUTE_CANNON, MUTE_GUN_MUZZLE, POD_TOP } from './mounts';
 import { flank } from './plates';
-import { bolt, bolts, BRASS_KIT, ram, type Kit } from './works';
+import { bolt, bolts, BRASS_KIT, hose, ram, type Kit } from './works';
 
 /** 물감 한 벌. 큰 겉판, 한 겹 들어간 판, 닳은 모서리, 그을린 속, 굴대, 속불이다. */
 interface Coat {
@@ -21,6 +21,10 @@ interface Coat {
 
 /** 여명이 뜯어 와 단 것. 유물의 도장이 갈아 칠하는 색만 쓴다. */
 const WORN: Coat = { ...SPOIL, fire: MU.fire };
+/** 묵언이 처음부터 단 것의 속 기계. 테까지 어두워, 밝은 끝은 겉판과 총구에만 남는다. */
+const SHADE: Coat = { ...MU, rim: MU.iron };
+/** 박격포. 뒤에서는 밤하늘에 겹치므로 하늘보다 밝은 갈색 쇠로 칠하고, 나란히 선 굴뚝과 갈리게 황동 테를 둘렀다. */
+const ASHEN: Coat = { ...MU, hull: MU.ash, under: MU.iron };
 const kit = (c: Coat): Kit => ({ iron: c.iron, rod: c.rim, trim: c.rim, cast: c.under, dark: c.frame });
 
 /** 성벽처럼 끊긴 판 끝. end가 1이면 위 끝, 0이면 아래 끝이다. lost의 이는 비스듬히 부러졌다. */
@@ -104,27 +108,50 @@ export function scatter(): Shape {
 
 /** 묵언이 처음부터 단 연발포. 굵기와 길이가 다른 긴 관 셋을 두꺼운 톱니 둘이 물었다. */
 export function burster(): Shape {
-  const s = new Sink(), c = MU;
+  const s = new Sink(), c = MU, dim = SHADE;
   const [x, y, z] = MUTE_GUN_MUZZLE;
   const f = new Frame(s, [x, BURSTER_AXIS, z]);
   const g = f.sub([0, 0, 0], DOWN);
-  hearth(g, 1.04, -3.5, -1.3, [-118, 52], c);
-  const ring = (k: number): Knot[] => flank(-60, 124, k, k, 0.13, { n: 4, near: 16 });
+  // 창살은 몸 쪽에만 둘렀다. 바깥은 두꺼운 덮개가 덮고 창 둘만 뚫렸다
+  hearth(g, 1.04, -3.5, -1.3, [-122, -50], dim);
+  const ring = (k: number): Knot[] => flank(-60, 244, k, k, 0.13, { n: 5, near: 16 });
   const hood = f.shell({
-    thick: 0.24, paint: c.hull, back: c.frame, bevel: 0.07, bend: 14,
+    thick: 0.24, paint: c.hull, back: c.frame, bevel: 0.07, bend: 14, plain: true,
     stations: [{ y: 0.5, ring: ring(1.12) }, { y: 1.9, ring: ring(1.24) }, { y: 3.4, ring: ring(0.94) }],
-    lo: merlons(0, 4, 0.13, [1]), hi: [[0, 0.76], [0.3, 0.96, 1], [0.44, 0.84, 1], [0.6, 1, 1], [1, 0.68]], hem: { width: [0.14, 0.14, 0, 0.14], height: 0.07, paint: c.rim },
+    lo: merlons(0, 4, 0.13, [1]), hi: [[0, 0.76], [0.2, 0.96, 1], [0.3, 0.84, 1], [0.42, 1, 1], [0.7, 0.9, 1], [1, 0.8]], hem: { width: [0.14, 0, 0, 0.16], height: 0.07, paint: c.rim },
+    // 화덕의 불이 비치는 창 둘. 하나는 앞에서, 하나는 바깥에서 보인다
+    marks: [{ s: [0.13, 0.31], t: [0.49, 0.69], depth: 'open', corner: 0.07, paint: c.iron }, { s: [0.62, 0.8], t: [0.52, 0.76], depth: 'open', corner: 0.07, paint: c.iron }],
   });
-  for (const [u, t] of [[0.13, 0.28], [0.13, 0.62], [0.87, 0.28], [0.87, 0.56]] as const) bolt(f.onto(hood.stand(u, t)), [0, 0, 0], 0.11, c.rim);
+  for (const t of [0.28, 0.6]) bolt(f.onto(hood.stand(0.09, t)), [0, 0, 0], 0.13, c.rim);
+  // 창을 가로막은 살
+  for (const a of [-7, 9, 25]) f.sub([0, 0, 0], [0, a, 0]).box([0.13, 0.8, 0.14], [0, 2.24, 1.03], c.iron, { bevel: 0.02 });
+  // 덮개의 앞쪽 반을 조인 쇠띠. 바깥에 덧댄 판 밑으로 들어간다
+  const wrap = (from: number, to: number, k: number): Knot[] => arc(from, to, k, k, { n: 6, pow: 2.3 });
+  const hoop = f.shell({ thick: 0.16, paint: c.iron, back: c.frame, bevel: 0.05, bend: 14, plain: true, stations: [{ y: 0.78, ring: flank(-60, 128, 1.23, 1.23, 0.13, { n: 5, near: 16 }) }, { y: 1.3, ring: flank(-60, 128, 1.26, 1.26, 0.13, { n: 5, near: 16 }) }] });
+  for (const s of [0.24, 0.5]) boss(f.onto(hoop.stand(s, 0.5)), 0.11);
+  // 터진 뒤쪽을 덮은 덧판. 구리판보다 두껍고, 위 끝은 뜯겼고, 굵은 볼트로 박았다
+  const patch = f.shell({
+    thick: 0.2, paint: c.ash, back: c.frame, bevel: 0.06, bend: 14, plain: true,
+    stations: [{ y: 0.16, ring: wrap(112, 172, 1.2) }, { y: 1.0, ring: wrap(110, 176, 1.34) }, { y: 1.86, ring: wrap(114, 170, 1.34) }],
+    lo: [[0, 0.16], [0.24, 0, 1], [0.74, 0, 1], [1, 0.12]], hi: [[0, 1], [0.3, 0.94, 1], [0.44, 0.82, 1], [0.62, 0.9, 1], [1, 0.72]], hem: { width: [0, 0, 0.14, 0.14], height: 0.06, paint: c.rim },
+  });
+  for (const [u, t] of [[0.2, 0.24], [0.8, 0.24], [0.18, 0.62], [0.82, 0.56]] as const) bolt(f.onto(patch.stand(u, t)), [0, 0, 0], 0.13, c.iron, u * 40);
+  // 덧판 위로 벌어진 틈을 가로지른 쇠 살
+  for (const a of [126, 141, 156]) f.sub([0, 0, 0], [0, a, 0]).box([0.12, 0.96, 0.14], [0, 2.4, 1.08], c.iron, { rot: [-9, 0, 0], bevel: 0.02 });
+  // 팔꿈치의 굴대에서 뻗어 나와 총몸을 무는 굵은 축과, 그 앞을 버티는 팔
+  f.lathe([-x, -BURSTER_AXIS, -z], [[0.4, 0.78], [0.66, 0.78], [0.7, 0.84], [0.7, 1.0], [0.62, 1.06], [0.46, 1.08], [0.46, 1.34], [0.4, 1.34], [0.4, 0.78]], c.iron, { rot: [0, 0, -90], seg: 20, paints: { 0: c.under, 1: c.under, 2: c.under, 3: c.under } });
+  bone(f, [[-x + 1.0, -BURSTER_AXIS - 0.1, 0.42], [-x + 1.04, -BURSTER_AXIS - 0.66, 0.86], [-x + 0.96, -BURSTER_AXIS - 1.36, 1.04]], [[0.34, 0.4], [0.3, 0.32], [0.38, 0.3]], c.iron, [0, 0, 1], { pow: 4, n: 8 });
+  // 화덕으로 드는 굵은 관
+  hose(f, [[-x + 0.86, 2.3, 0.86], [-x + 1.02, 2.98, 1.06], [-x + 1.5, 3.3, 1.0], [-x + 1.86, 2.96, 0.86]], 0.14, { ...DEEP_KIT, trim: c.rim }, { steps: 16 });
   // 관의 뿌리를 무는 톱니
-  crown(g, -0.96, 0.3, 0.92, 0.42, 13, c.under, c.rim, [3, 4, 9], 24);
+  crown(g, -0.96, 0.3, 0.92, 0.42, 11, c.under, c.under, [3, 8], 24);
   g.lathe([0, 0, 0], [[0.88, -0.8], [0.8, -0.7], [0, -0.7]], c.iron, { seg: 24 });
-  // 팔뚝을 문 띠 둘. 위의 것에 사슬을 걸어 총몸을 바짝 당겼다
-  for (const [up, rx] of [[0.7, 1.32], [2.3, 1.28]] as const) {
-    yoke(f, [-x + 0.1, up, -0.1], [rx, 1.22], 0.42, c.under, kit(c), { lugs: [24, 156], thick: 0.16 });
+  // 팔뚝을 문 띠 둘. 토시의 앞이 열려 있어, 띠와 뼈 사이는 검은 쇠로 메운다
+  for (const [up, rx, rz] of [[0.7, 1.26, 1.2], [1.86, 1.14, 1.12]] as const) {
+    f.lathe([-x + 0.04, up, 0], [[0, -0.17], [rz - 0.18, -0.17], [rz - 0.12, -0.11], [rz - 0.12, 0.11], [rz - 0.18, 0.17], [0, 0.17]], c.frame, { seg: 24 });
+    yoke(f, [-x + 0.04, up, 0], [rx, rz], 0.46, c.hull, { ...DEEP_KIT, trim: c.hull }, { lugs: [24, 156], thick: 0.16 });
     f.box([0.62, 0.5, 1.0], [-0.74, up, 0], c.iron, { bevel: 0.05 });
   }
-  chain(f, [[-0.62, 2.3, 1.02], [0.0, 1.98, 1.2], [0.5, 1.5, 1.28], [0.7, 1.0, 1.12]], 0.36, 0.06, c.rim);
 
   const m = new Sink();
   const h = new Frame(m, [0, 0, 0], DOWN);
@@ -134,12 +161,12 @@ export function burster(): Shape {
   tubes.forEach(([a, r, k], i) => {
     const end = long * k, d = 0.86 - r;
     const profile: Profile = [[r, -0.9], [r, end - 1.0], [r * 1.22, end - 0.92], [r * 1.22, end - 0.62], [r * 1.04, end - 0.56], [r * 1.04, end - 0.34], [r * 1.3, end - 0.26], [r * 1.36, end - 0.04], [r * 1.24, end], [r * 0.84, end], [r * 0.74, end - 0.5], [r * 0.5, end - 0.56], [0, end - 1.0]];
-    h.lathe([Math.sin(a * DEG) * d, 0, Math.cos(a * DEG) * d], profile, i === 1 ? c.under : c.hull, { seg: 14, paints: { 1: c.rim, 2: c.rim, 3: c.rim, 4: c.frame, 5: c.rim, 7: c.rim, 8: c.rim, 9: c.frame, 10: c.iron, 11: c.fire } });
+    h.lathe([Math.sin(a * DEG) * d, 0, Math.cos(a * DEG) * d], profile, c.iron, { seg: 14, paints: { 4: c.frame, 7: c.rim, 8: c.rim, 9: c.frame, 10: c.iron, 11: c.fire } });
     // 깊이 물린 불 앞을 가로지른 쇠 살. 민무늬 원판이 빛나는 것처럼 보이지 않게 끊는다
     h.box([r * 1.44, 0.1, r * 0.2], [Math.sin(a * DEG) * d, end - 0.5, Math.cos(a * DEG) * d], c.frame, { rot: [0, 34 + i * 52, 0], bevel: 0 });
   });
   h.lathe([0, 0, 0], [[0.3, -0.7], [0.3, 1.2], [0.16, 1.3], [0, 1.3]], c.iron, { seg: 10 });
-  crown(h, 0.72, 0.3, 0.86, 0.34, 11, c.under, c.rim, [2, 6, 7], 22);
+  crown(h, 0.72, 0.3, 0.86, 0.38, 9, c.iron, c.iron, [2, 6], 22);
   return { still: s, moving: m };
 }
 
@@ -250,41 +277,41 @@ export function siege(): GunSet {
 
 /** 묵언의 박격포. 배부른 화덕에서 굵은 포열이 나오고, 입은 성가퀴를 두른 톱니다. 포가는 등 뒤로 숨는다. */
 export function mortar(): GunSet {
-  const c = MU;
+  const c = ASHEN;
   const pedestal = new Sink();
   const p = new Frame(pedestal, MUTE_CANNON.axis);
   // 등에서 올라온 굵은 목과 축을 문 갈래
   limb(p, [[1.2, -3.0, -0.5], [0.6, -2.3, -0.9], [0, -1.5, -0.8], [0, -1.25, -0.2]], [0.56, 0.5, 0.5, 0.56], c.under, { seg: 12, steps: 7, pow: 3.2, caps: [false, true] });
-  p.toward([1.2, -3.0, -0.5], [0.6, -2.3, -0.9]).lathe([0, 0, 0], [[0, 0], [0.5, 0], [0.74, 0.06], [0.74, 0.34], [0.5, 0.44]], c.under, { seg: 18, paints: { 0: c.frame, 2: c.rim } });
+  p.toward([1.2, -3.0, -0.5], [0.6, -2.3, -0.9]).lathe([0, 0, 0], [[0, 0], [0.5, 0], [0.74, 0.06], [0.74, 0.34], [0.5, 0.44]], c.iron, { seg: 18, paints: { 0: c.frame } });
   p.box([2.76, 0.42, 0.9], [-0.06, -1.36, -0.1], c.under, { bevel: 0.08 });
   for (const x of [-1, 1]) {
     p.box([0.3, 1.5, 0.8], [x * 1.3, -0.7, -0.05], c.iron, { bevel: 0.07, top: [1, 0.86] });
-    p.lathe([x * 1.12, 0, 0], [[0, 0], [0.44, 0], [0.44, 0.34], [0.34, 0.42], [0, 0.42]], c.iron, { rot: [0, 0, -x * 90], seg: 16, paints: { 2: c.rim } });
+    p.lathe([x * 1.12, 0, 0], [[0, 0], [0.44, 0], [0.44, 0.34], [0.34, 0.42], [0, 0.42]], c.iron, { rot: [0, 0, -x * 90], seg: 16 });
   }
-  // 바깥의 톱니판 방패
-  p.extrude(sector(1.5, 0.46, -170, 64, 12, [1, 2, 7, 8]), 0.26, [-1.66, -0.1, 0], c.hull, { rot: [0, -90, 0], bevel: 0.06, edgePaint: c.rim });
-  p.lathe([-1.76, -0.1, 0], [[0, -0.02], [0.6, -0.02], [0.6, 0.1], [0.46, 0.2], [0, 0.2]], c.under, { rot: [0, 0, 90], seg: 18, paints: { 0: c.frame, 2: c.rim } });
+  // 바깥의 톱니판 방패. 뒤에서 박격포를 알아보게 하는 가장 넓은 면이고, 이의 끝에만 구리빛이 남았다
+  p.extrude(sector(1.54, 0.46, -170, 64, 10, [1, 6]), 0.3, [-1.66, -0.1, 0], c.hull, { rot: [0, -90, 0], bevel: 0.06, edgePaint: MU.hull });
+  p.lathe([-1.76, -0.1, 0], [[0, -0.02], [0.6, -0.02], [0.6, 0.1], [0.46, 0.2], [0, 0.2]], c.under, { rot: [0, 0, 90], seg: 18, paints: { 0: c.frame } });
 
   const breech = new Sink();
   const f = new Frame(breech, [0, 0, 0], FORE);
-  turned(f, [0, 0, 0], [[0, -1.2], [0.4, -1.2], [0.46, -1.04], [0.76, -0.98], [0.92, -0.7], [0.96, -0.3]], c.under, { seg: 22, folds: [1, 2, 3], paints: { 0: c.rim, 1: c.rim, 2: c.hull } });
-  // 속불이 도는 화덕과 그것을 싸맨 두꺼운 통널
-  f.lathe([0, 0, 0], [[0.9, -0.4], [0.94, 0.4], [0.94, 1.1], [0.9, 1.5]], c.fire, { seg: 20 });
-  staves(f, [[0.98, -0.62], [1.08, -0.1], [1.12, 0.5], [1.12, 1.1], [1.04, 1.62]], 5, c, { gap: 11, turn: 0, thick: 0.2, ends: (i) => merlons(1, 2, 0.12, i === 3 ? [0] : []) });
+  turned(f, [0, 0, 0], [[0, -1.2], [0.4, -1.2], [0.46, -1.04], [0.76, -0.98], [0.92, -0.7], [0.96, -0.3]], c.under, { seg: 22, folds: [1, 2, 3], paints: { 0: c.iron, 1: c.iron } });
+  // 달아오른 화덕과 그것을 싸맨 두꺼운 통널. 틈에는 불이 아니라 달군 쇠만 비친다
+  f.lathe([0, 0, 0], [[0.9, -0.4], [0.94, 0.4], [0.94, 1.1], [0.9, 1.5]], MU.hot, { seg: 20 });
+  staves(f, [[0.98, -0.62], [1.08, -0.1], [1.12, 0.5], [1.12, 1.1], [1.04, 1.62]], 4, c, { gap: 11, turn: 0, thick: 0.22, hem: { width: 0, height: 0.045, paint: c.rim }, ends: (i) => merlons(1, 2, 0.12, i === 3 ? [0] : []) });
   // 포열이 드나드는 두꺼운 목과 이 빠진 톱니 고리
-  f.lathe([0, 0, 0], [[0.98, 1.36], [0.98, 1.9], [0.92, 2.0], [0.78, 2.0], [0.78, 1.3]], c.iron, { seg: 24, paints: { 1: c.rim, 2: c.rim, 3: c.frame } });
-  crown(f, 0.92, 1.06, 1.2, 0.34, 17, c.under, c.rim, [3, 4, 11], 28);
+  f.lathe([0, 0, 0], [[0.98, 1.36], [0.98, 1.9], [0.92, 2.0], [0.78, 2.0], [0.78, 1.3]], c.iron, { seg: 24, paints: { 3: c.frame } });
+  crown(f, 0.92, 1.06, 1.24, 0.4, 12, c.under, c.under, [3, 8], 28);
 
   const slide = new Sink();
   const h = new Frame(slide, [0, 0, 0], FORE);
   const end = MUTE_CANNON.reach;
-  h.lathe([0, 0, 0], [[0.74, TUCK - 0.84], [0.74, 2.7], [0.8, 2.74], [0.8, 3.0], [0.72, 3.04], [0.72, 3.9], [0.84, 4.3], [0.98, 4.5], [0.98, end - 0.36], [0.78, end - 0.36], [0.62, 3.9], [0.3, 3.8], [0, 3.8]], c.under, { seg: 22, paints: { 1: c.rim, 2: c.rim, 3: c.rim, 6: c.hull, 8: c.rim, 9: c.frame, 10: c.iron, 11: c.fire } });
+  h.lathe([0, 0, 0], [[0.74, TUCK - 0.84], [0.74, 2.7], [0.8, 2.74], [0.8, 3.0], [0.72, 3.04], [0.72, 3.9], [0.84, 4.3], [0.98, 4.5], [0.98, end - 0.36], [0.78, end - 0.36], [0.62, 3.9], [0.3, 3.8], [0, 3.8]], c.under, { seg: 22, paints: { 6: c.hull, 8: c.rim, 9: c.frame, 10: c.iron, 11: c.fire } });
   // 입을 두른 성가퀴. 하나는 부러졌다
-  for (let i = 0; i < 8; i++) {
-    const tall = i === 5 ? 0.62 : i === 2 ? 0.86 : 1.1;
-    h.sub([0, 0, 0], [0, i * 45 + 22.5, 0]).box([0.62, tall, 0.34], [0, end - 1.1 + tall / 2, 1.0], i % 3 === 1 ? c.under : c.hull, { bevel: 0.06, top: [0.8, 0.9] });
+  for (let i = 0; i < 6; i++) {
+    const tall = i === 4 ? 0.62 : i === 2 ? 0.86 : 1.1;
+    h.sub([0, 0, 0], [0, i * 60 + 30, 0]).box([0.84, tall, 0.38], [0, end - 1.1 + tall / 2, 0.98], c.hull, { bevel: 0.07, top: [0.8, 0.9] });
   }
-  crown(h, 4.5, 0.9, 1.2, 0.26, 16, c.under, c.rim, [2, 7, 8], 26);
-  crown(h, 3.44, 0.68, 0.84, 0.26, 14, c.under, c.rim, [3, 4, 10], 22);
+  cuff(h, 4.5, 0.9, 1.22, 0.34, c.iron, c.iron, 26);
+  cuff(h, 3.44, 0.68, 0.86, 0.3, c.iron, c.iron, 22);
   return { pedestal, breech, barrel: slide };
 }

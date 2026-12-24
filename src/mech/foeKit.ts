@@ -2,7 +2,7 @@
 import { arc, facets, oval, type Knot, type Shell, type ShellSpec } from '../geo/shell';
 import { Sink, type Paint, type Vec3 } from '../geo/solid';
 import { BR, DEG, Frame } from './brass';
-import { MU } from './foePaint';
+import { MU, MUTE_STUD, type Stud } from './foePaint';
 import { sweep, type Skin } from './plates';
 import { bolt, rounds } from './works';
 
@@ -143,17 +143,19 @@ interface Wheel {
   rip?: readonly [readonly (readonly [number, number])[], readonly (readonly [number, number])[]];
   paint?: Paint;
   edge?: Paint;
+  /** 뒤에서 보이는 면. */
+  back?: Paint;
   bend?: number;
 }
 
 /** 거대한 톱니바퀴의 한 토막으로 만든 방패. +z가 겉이고 가운데로 갈수록 솟는다. 두꺼운 테에 이가 박혀 있다. */
-export function wheel(f: Frame, { R, r, from, to, count, dish, tall = R * 0.17, thick = 0.22, lost = [], rip, paint = MU.hull, edge = MU.rim, bend = 9 }: Wheel): Shell {
+export function wheel(f: Frame, { R, r, from, to, count, dish, tall = R * 0.17, thick = 0.22, lost = [], rip, paint = MU.hull, edge = MU.rim, back = MU.pit, bend = 9 }: Wheel): Shell {
   const root = R - tall, mid = (root + r) / 2, half = root - mid, n = Math.max(5, Math.round((to - from) / 24) + 1);
   const spot = (i: number): number => (from + ((to - from) * i) / (n - 1)) * DEG;
   const path = Array.from({ length: n }, (_, i): Vec3 => [Math.sin(spot(i)) * mid, Math.cos(spot(i)) * mid, 0]);
   // 단면의 +x는 바퀴의 가운데를 본다
   const band = Math.min(0.42, half * 0.5);
-  const web = sweep(f, path, () => [[-half - 0.02, -0.34], [-half - 0.02, 0.1, 0.05], [-half + band, 0.16, 0.05], [-half + band + 0.1, 0.02], [0.1 * half, dish * 0.42], [half * 0.7, dish * 0.86], [half, dish]], paint, () => [0, 0, 1], { thick, back: MU.pit, bend, bevel: 0.05, plain: true, ...(rip ? { lo: torn(0, ...rip[0]), hi: torn(1, ...rip[1]) } : {}) });
+  const web = sweep(f, path, () => [[-half - 0.02, -0.34], [-half - 0.02, 0.1, 0.05], [-half + band, 0.16, 0.05], [-half + band + 0.1, 0.02], [0.1 * half, dish * 0.42], [half * 0.7, dish * 0.86], [half, dish]], paint, () => [0, 0, 1], { thick, back, bend, bevel: 0.05, plain: true, ...(rip ? { lo: torn(0, ...rip[0]), hi: torn(1, ...rip[1]) } : {}) });
   gearShard(f, [0, 0, -0.1], [0, 0, 0], { R, r: root - 0.24, thick: 0.44, count, from: from + 2, to: to - 2, tall, lost, paint, edge });
   return web;
 }
@@ -166,19 +168,19 @@ export const flue = (g: Frame, rows: readonly (readonly [number, number])[], pai
   g.shell({ closed: true, thick: 0.17, back: MU.pit, bend: 14, bevel: 0.05, plain: true, paint, stations: rows.map(([y, r]) => ({ y, ring: staves(r, n) })), ...more });
 
 /** 관과 관을 잇는 굵은 목. 볼트로 조였다. */
-export function flange(g: Frame, y: number, r: number, h: number, count: number, paint: Paint = MU.iron, stud: Paint = MU.rim): void {
+export function flange(g: Frame, y: number, r: number, h: number, count: number, paint: Paint = MU.iron, stud: Stud = MUTE_STUD): void {
   g.lathe([0, y, 0], [[r - 0.12, -h], [r + 0.06, -h], [r + 0.12, -h * 0.72], [r + 0.12, -0.03], [r + 0.03, 0], [r + 0.12, 0.03], [r + 0.12, h * 0.72], [r + 0.06, h], [r - 0.12, h]], paint, { seg: 24, paints: { 3: MU.pit, 4: MU.pit } });
   for (let i = 0; i < count; i++) boss(g.sub([Math.sin((i * 360) / count * DEG) * (r + 0.1), y, Math.cos((i * 360) / count * DEG) * (r + 0.1)], [90, (i * 360) / count, 0]), 0.075, stud);
 }
 
 /** 정강이를 지키는 성벽의 물감과 높이. top에서 low까지 내려온다. */
-interface Rampart { top: number; low: number; hull?: Paint; under?: Paint; rim?: Paint; lost?: readonly number[] }
+interface Rampart { top: number; low: number; hull?: Paint; under?: Paint; stud?: Stud; lost?: readonly number[] }
 
 /** 성벽의 가로 단면. 앞이 편평하고 모서리가 꺾였다. w가 반너비, d가 앞까지의 거리다. */
 export const rampart = (w: number, d: number, dz: number, out = 0): Knot[] => [[-w - out, d - 0.86 + dz], [-w * 0.86 - out, d - 0.26 + dz + out * 0.5, 0.07], [-w * 0.42, d + 0.04 + dz + out, 0.08], [w * 0.42, d + 0.04 + dz + out, 0.08], [w * 0.86 + out, d - 0.26 + dz + out * 0.5, 0.07], [w + out, d - 0.86 + dz]];
 
 /** 정강이 앞의 성벽. 아래로 갈수록 넓고, 금이 간 밑단을 덧대고 두 모서리를 버팀벽으로 받쳤다. */
-export function bastion(f: Frame, { top, low, hull = MU.hull, under = MU.under, rim = MU.rim, lost = [3] }: Rampart): void {
+export function bastion(f: Frame, { top, low, hull = MU.hull, under = MU.under, stud = MUTE_STUD, lost = [3] }: Rampart): void {
   const at = (k: number): number => top + (low - top) * k;
   const front = f.shell({
     thick: 0.3, paint: hull, back: MU.pit, bevel: 0.07, bend: 9, plain: true,
@@ -191,14 +193,14 @@ export function bastion(f: Frame, { top, low, hull = MU.hull, under = MU.under, 
     stations: [{ y: low, ring: rampart(1.36, 1.34, 0.12, 0.1) }, { y: at(0.91), ring: rampart(1.31, 1.32, 0.1, 0.12) }, { y: at(0.67), ring: rampart(1.15, 1.22, 0.02, 0.1) }],
     hi: torn(1, [0, 0], [0.13, 0.02], [0.15, 0.3], [0.24, 0.34], [0.26, 0.04], [0.42, 0], [0.47, 0.42], [0.53, 0.5], [0.58, 0.36], [0.72, 0.3], [0.75, 0.02], [0.88, 0.06], [1, 0.3]),
   });
-  for (const s of [0.3, 0.42, 0.58, 0.7]) boss(f.onto(plinth.stand(s, 0.24)), 0.1, rim);
-  for (const s of [-1, 1]) forge(f, [[s * 0.52, at(0.1), 1.14], [s * 0.56, at(0.41), 1.22], [s * 0.64, at(0.7), 1.36], [s * 0.72, at(0.95), 1.6]], [[0.2, 0.12], [0.26, 0.2], [0.34, 0.26], [0.42, 0.34]], under, [s * 0.4, 0.1, 1], { side: 0.4 });
-  rivet(f, front, [[0.14, 0.5], [0.14, 0.62], [0.86, 0.5], [0.86, 0.62]], 0.085, rim);
+  for (const s of [0.3, 0.42, 0.58, 0.7]) boss(f.onto(plinth.stand(s, 0.24)), 0.1, stud);
+  for (const s of [-1, 1]) forge(f, [[s * 0.52, at(0.1), 1.03], [s * 0.56, at(0.41), 1.11], [s * 0.64, at(0.7), 1.25], [s * 0.72, at(0.95), 1.49]], [[0.2, 0.12], [0.26, 0.2], [0.34, 0.26], [0.42, 0.34]], under, [s * 0.4, 0.1, 1], { side: 0.4 });
+  rivet(f, front, [[0.14, 0.5], [0.14, 0.62], [0.86, 0.5], [0.86, 0.62]], 0.085, stud.head);
 }
 
 /** 큰 징. 둥근 못 머리가 +y로 솟는다. */
-export function boss(f: Frame, r: number, paint: Paint = MU.rim, at: Vec3 = [0, 0, 0]): void {
-  f.lathe(at, [[r * 1.24, -r * 0.4], [r * 1.24, r * 0.1], [r, r * 0.16], [r * 0.9, r * 0.44], [r * 0.56, r * 0.72], [0, r * 0.82]], paint, { seg: r < 0.1 ? 9 : 14, paints: { 0: MU.under, 1: MU.under } });
+export function boss(f: Frame, r: number, { head, seat }: Stud = MUTE_STUD): void {
+  f.lathe([0, 0, 0], [[r * 1.24, -r * 0.4], [r * 1.24, r * 0.1], [r, r * 0.16], [r * 0.9, r * 0.44], [r * 0.56, r * 0.72], [0, r * 0.82]], head, { seg: r < 0.1 ? 9 : 14, paints: { 0: seat, 1: seat } });
 }
 
 /**
@@ -241,14 +243,13 @@ export function chain(f: Frame, path: readonly Vec3[], long: number, wire: numbe
   }
 }
 
-/** 등뼈 마디. 잘록한 통에 뒤로 가시가, 옆으로 짧은 돌기가 난다. +y가 다음 마디 쪽이다. */
-export function vertebra(f: Frame, r: number, h: number, fin: number, wing = 0.9, paint: Paint = MU.under): void {
+/** 등뼈 마디. 잘록한 통에 뒤로 굵은 가시 하나가 난다. +y가 다음 마디 쪽이다. lean은 가시만 따로 눕히는 각도다. */
+export function vertebra(f: Frame, r: number, h: number, fin: number, paint: Paint = MU.bone, lean = 0): void {
   // 마디 사이가 떠 있어 위아래 면이 다 보인다
-  f.lathe([0, 0, 0], [[0, -h * 0.5], [r * 0.6, -h * 0.5], [r, -h * 0.44], [r * 1.04, -h * 0.26], [r * 0.74, -h * 0.12], [r * 0.7, h * 0.1], [r * 0.98, h * 0.26], [r * 0.96, h * 0.42], [r * 0.6, h * 0.5], [0, h * 0.5]], MU.iron, { seg: Math.round(10 + r * 12), paints: { 2: paint, 6: paint, 4: MU.frame } });
-  if (wing > 0) for (const s of [-1, 1]) forge(f, [[s * r * 0.5, 0, -r * 0.3], [s * r * 1.2, h * 0.05, -r * 0.6], [s * (r + wing * 0.5), h * 0.22, -r * 0.95]], [[h * 0.44, r * 0.52], [h * 0.36, r * 0.38], [h * 0.2, r * 0.18]], MU.frame, [0, 0, -1], { side: 0.3, bend: 24, bevel: 0 });
+  f.lathe([0, 0, 0], [[0, -h * 0.5], [r * 0.6, -h * 0.5], [r, -h * 0.44], [r * 1.04, -h * 0.26], [r * 0.74, -h * 0.12], [r * 0.7, h * 0.1], [r * 0.98, h * 0.26], [r * 0.96, h * 0.42], [r * 0.6, h * 0.5], [0, h * 0.5]], paint, { seg: Math.round(10 + r * 12), paints: { 4: MU.frame } });
   if (fin > 0) {
-    const L = r + fin;
-    f.s.extrude({ outline: [[-r * 0.5, h * 0.34], [-r * 0.6, -h * 0.4], [-L * 0.7, -h * 0.62], [-L, -h * 0.5], [-L * 1.02, -h * 0.12], [-L * 0.62, h * 0.16]], thick: (x) => r * (0.62 + (0.36 * x) / L), at: f.at([0, 0, 0]), rot: f.rot([0, -90, 0]), paint, edgePaint: MU.rim, bevel: Math.min(0.06, r * 0.14) });
+    const L = r + fin, g = f.sub([0, 0, 0], [lean, 0, 0]);
+    g.s.extrude({ outline: [[-r * 0.5, h * 0.34], [-r * 0.6, -h * 0.4], [-L * 0.7, -h * 0.62], [-L, -h * 0.5], [-L * 1.02, -h * 0.12], [-L * 0.62, h * 0.16]], thick: (x) => r * (0.62 + (0.36 * x) / L), at: g.at([0, 0, 0]), rot: g.rot([0, -90, 0]), paint, bevel: Math.min(0.06, r * 0.14) });
   }
 }
 
@@ -257,7 +258,7 @@ export function lug(f: Frame, at: Vec3, root: Vec3, r: number, gap: number, pain
   for (const s of [-1, 1]) {
     const x = s * gap;
     bone(f, [[root[0] + x, root[1], root[2]], [at[0] + x, at[1], at[2]]], [[r * 2.3, r * 0.5], [r * 1.7, r * 0.42]], paint, [1, 0, 0], { pow: 4, n: 8, bevel: 0 });
-    f.lathe([at[0] + x, at[1], at[2]], [[r * 0.95, -r * 0.3], [r * 0.95, r * 0.3], [r * 0.5, r * 0.4], [0, r * 0.4]], MU.rim, { rot: [0, 0, -s * 90], seg: 12 });
+    f.lathe([at[0] + x, at[1], at[2]], [[r * 0.95, -r * 0.3], [r * 0.95, r * 0.3], [r * 0.5, r * 0.4], [0, r * 0.4]], MU.iron, { rot: [0, 0, -s * 90], seg: 12 });
   }
 }
 

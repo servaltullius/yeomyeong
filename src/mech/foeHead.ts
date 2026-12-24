@@ -2,7 +2,7 @@
 import { arc, oval, type Knot } from '../geo/shell';
 import type { Sink, Vec3 } from '../geo/solid';
 import { DEG, type Frame } from './brass';
-import { bone, boss, carve, chain, forge, gearShard, torn } from './foeKit';
+import { bone, boss, carve, chain, forge, gearShard, torn, trace } from './foeKit';
 import { MU, MUTE_KIT } from './foePaint';
 import { keeled } from './plates';
 import { boot, cog, hose, ram } from './works';
@@ -36,6 +36,16 @@ function bell(f: Frame): void {
   for (const [x, y] of [[-0.28, -0.3], [0.26, -0.3], [-0.28, 0.28], [0.28, 0.26]] as const) boss(patch.sub([x, y, -0.03], [90, 0, 0]), 0.055);
 }
 
+/** 벼려 낸 이 하나. path는 뿌리, 가운데, 끝이다. 앞에 능선이 서고, 끝으로 휘며 뾰족해진다. snap만큼 부러진 이는 끝이 비스듬하고 뭉툭하다. */
+function fang(f: Frame, path: readonly Vec3[], wide: number, deep: number, out: Vec3, snap = 0): void {
+  const n = 6, spots = Array.from({ length: n }, (_, i) => trace(path, i / (n - 1)));
+  const sizes = spots.map((_, i): [number, number] => {
+    const t = i / (n - 1), k = snap ? 1 - t * 0.22 : Math.max((1 + t * 0.25) * (1 - t ** 1.9), 0.1);
+    return [wide * k, deep * k];
+  });
+  forge(f, spots, sizes, MU.skull, out, { side: -0.42, bevel: snap ? 0.03 : 0.008, bend: 20, ...(snap ? { hi: torn(1, [0, 0.04], [0.2, snap], [0.42, snap * 0.3], [0.66, snap * 1.2], [1, 0.04]) } : {}) });
+}
+
 /** 해골 얼굴. 이마와 광대와 위턱을 한 장으로 부어 만들었고, 눈과 코는 깊이 뚫렸다. */
 function skull(f: Frame): void {
   // 높이마다의 반너비, 옆에서 앞까지의 깊이, 콧날이 솟은 높이, 앞뒤 자리
@@ -52,14 +62,14 @@ function skull(f: Frame): void {
   f.box([1.8, 1.3, 0.3], [0, 0.5, 0.4], MU.pit, { bevel: 0.03 });
   for (const s of [-1, 1]) {
     // 눈구멍 깊은 데서 타는 눈. 쇠고리에 물린 볼록한 불이라 어느 쪽에서 봐도 두 눈이 함께 보인다
-    f.sub([s * 0.44, 0.735, 0.97], [94, s * 12, 0]).lathe([0, 0, 0], [[0.23, -0.3], [0.23, 0.0], [0.19, 0.03], [0.17, 0.0], [0.15, 0.07], [0.07, 0.14], [0, 0.155]], MU.iron, { seg: 14, paints: { 1: MU.under, 2: MU.eye, 3: MU.eye, 4: MU.eye, 5: MU.ember } });
+    f.sub([s * 0.44, 0.735, 0.97], [94, s * 12, 0]).lathe([0, 0, 0], [[0.23, -0.3], [0.23, 0.0], [0.19, 0.03], [0.17, 0.0], [0.15, 0.07], [0.055, 0.145], [0, 0.155]], MU.iron, { seg: 26, paints: { 1: MU.under, 2: MU.eye, 3: MU.eye, 4: MU.eye, 5: MU.ember } });
     // 눈을 누르는 이마뼈. 콧등으로 내려오며 날이 선다
     forge(f, [[s * 0.04, 0.8, 1.3], [s * 0.38, 0.94, 1.24], [s * 0.78, 1.04, 1.0], [s * 1.0, 1.04, 0.56]], [[0.2, 0.24], [0.26, 0.24], [0.2, 0.2], [0.1, 0.1]], MU.skull, [s * 0.35, -0.25, 1], { side: -0.1 });
   }
   // 굵은 윗니. 바깥의 송곳니가 턱까지 내려오고, 하나는 빠지고 하나는 부러졌다
-  for (const [x, long, wide, tip] of [[-0.42, 0.6, 0.27, 0.04], [-0.14, 0.24, 0.25, 0.17], [0.13, 0.36, 0.24, 0.05], [0.43, 0.54, 0.27, 0.04]] as const) {
+  for (const [x, long, wide, snap] of [[-0.42, 0.62, 0.25, 0], [-0.14, 0.24, 0.23, 0.2], [0.13, 0.36, 0.22, 0], [0.43, 0.56, 0.25, 0]] as const) {
     const z = 1.5 - x * x * 0.9;
-    forge(f, [[x, 0.14, z], [x, 0.06 - long * 0.5, z + 0.04], [x * 0.94, 0.06 - long, z - 0.02]], [[wide, 0.28], [wide * 0.82, 0.24], [tip, tip]], MU.skull, [x * 1.4, 0, 1], { side: -0.3 });
+    fang(f, [[x, 0.14, z - 0.02], [x * 1.04, 0.06 - long * 0.45, z + 0.06], [x * 0.92, 0.06 - long, z - 0.03]], wide, 0.27, [x * 1.4, 0, 1], snap);
   }
 }
 
@@ -86,9 +96,9 @@ function jaw(f: Frame): void {
     ram(f, [s * 0.86, 0.34, -0.5], [s * 0.88, -0.3, 0.3], 0.1, MUTE_KIT);
   }
   // 아랫니. 바깥의 둘은 뺨가리개를 타고 오르는 엄니다
-  for (const [x, long, wide, tip] of [[-0.66, 0.64, 0.29, 0.04], [-0.27, 0.24, 0.22, 0.06], [0.27, 0.2, 0.22, 0.16], [0.66, 0.48, 0.29, 0.05]] as const) {
+  for (const [x, long, wide, snap] of [[-0.66, 0.68, 0.27, 0], [-0.27, 0.24, 0.21, 0], [0.27, 0.2, 0.21, 0.22], [0.66, 0.5, 0.27, 0]] as const) {
     const z = 1.6 - x * x * 0.52;
-    forge(f, [[x, -0.5, z], [x * 1.05, -0.4 + long * 0.5, z + 0.1], [x, -0.4 + long, z + 0.06]], [[wide, 0.26], [wide * 0.82, 0.22], [tip, tip]], MU.skull, [x * 1.2, 0, 1], { side: -0.3 });
+    fang(f, [[x, -0.5, z], [x * 1.07, -0.4 + long * 0.45, z + 0.11], [x * 0.97, -0.4 + long, z + 0.03]], wide, 0.25, [x * 1.2, 0, 1], snap);
   }
   // 목구멍 깊은 데의 불
   f.box([0.62, 0.2, 0.06], [0, -0.16, 0.6], MU.fire, { bevel: 0.02 });

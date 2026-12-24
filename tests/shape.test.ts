@@ -150,7 +150,7 @@ describe('몸의 무게', () => {
   });
 
   it('상대는 여명보다 가볍다', () => {
-    for (const [kind, parts, hand, most] of [['mute', foeParts(), foeMaul().toGeometry(), 185_000], ['after', afterParts(), afterSword(), 155_000]] as const) {
+    for (const [kind, parts, hand, most] of [['mute', foeParts(), foeMaul().toGeometry(), 165_000], ['after', afterParts(), afterSword(), 155_000]] as const) {
       const body = new Body(FOE_BODY, parts, material);
       expect(whole(body, new Armory(body, material, kind), hand), kind).toBeLessThan(most);
     }

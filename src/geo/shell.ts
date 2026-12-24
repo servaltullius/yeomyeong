@@ -1,5 +1,5 @@
 import { Euler, Matrix3, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three';
-import { BORDER, HEM, placementMatrix, upturn, type Paint, type Placement, type Sink, type Vec3 } from './solid';
+import { BARE, BORDER, HEM, placementMatrix, upturn, type Paint, type Placement, type Sink, type Vec3 } from './solid';
 
 /**
  * 굽은 장갑판.
@@ -454,6 +454,11 @@ export function shell(sink: Sink, spec: ShellSpec): Shell {
 
   const dark: Paint = spec.back ?? { ...paint, color: 0x241c15, rough: 0.6 };
   const cellsS = closed ? S.length : S.length - 1;
+  // 새기지 않는 판의 끝이나 뚫린 창까지의 거리. 점과 점 사이는 곧게 이어지므로 가운데를 지나는 줄이 없는 쪽은 재지 않는다. 재면 판 전체가 끝으로 읽힌다
+  const sided = !closed && S.some((s) => s > 0.25 && s < 0.75), ended = T.some((t) => t > 0.25 && t < 0.75);
+  const holes = marks.filter((k) => k.depth === 'open');
+  const hole = (s: number, t: number): number => Math.min(BARE, ...holes.map((k) => Math.hypot(Math.max(k.s[0] - s, s - k.s[1], 0) * wide, Math.max(k.t[0] - t, t - k.t[1], 0) * tall)));
+  const bare = (s: number, t: number): number => BARE + Math.max(0, Math.min(hole(s, t), sided ? Math.min(s, 1 - s) * wide : BARE, ended ? Math.min(t, 1 - t) * tall : BARE));
   const openAt = (s: number, t: number): boolean => marks.some((k) => k.depth === 'open' && inside(k, s, t));
   for (let i = 0; i < cellsS; i++) {
     const left = nodes[i]!, right = nodes[(i + 1) % S.length]!;
@@ -472,9 +477,11 @@ export function shell(sink: Sink, spec: ShellSpec): Shell {
       const tilted = Math.max(...hs) - Math.min(...hs) > 1e-4;
       const ridge = strip(left[0]!.s, right[0]!.s + wrap, sAt, sSharp) || strip(T[j]!, T[j + 1]!, tAt, tSharp);
       // 테두리까지의 거리. 새김 안에서는 그 새김의 테두리에서 잰다
+      const smooth = !rim && !tilted && !ridge && !mark && !inHem;
       const plain = tilted || ridge || !rim || (mark ? mark.plain || mark.depth === 'open' : false);
       const far = mark ? roomy((mark.s[1] - mark.s[0]) * wide, (mark.t[1] - mark.t[0]) * tall) : border;
       const dist = (o: Node, s: number): number => {
+        if (smooth) return bare(s, o.t);
         if (plain || far === HEM) return tilted || ridge ? 0 : HEM;
         const [a, b, c, d] = mark ? [s - mark.s[0], mark.s[1] - s, o.t - mark.t[0], mark.t[1] - o.t] : [closed ? 9 : s, closed ? 9 : 1 - s, o.t, 1 - o.t];
         return Math.max(0, Math.min(a * wide, b * wide, c * tall, d * tall, far));
@@ -494,8 +501,9 @@ export function shell(sink: Sink, spec: ShellSpec): Shell {
         const n = slant ? (o.h > top - 1e-4 ? slant.clone().addScaledVector(o.n, 0.8).normalize() : slant) : o.n;
         return { p: o.p, n, u: lap && (c === 1 || c === 2) ? lap(c === 1 ? j : j + 1) : o.u, v: o.v, d: dist(o, s) };
       });
+      // 새기지 않는 판의 거리는 무늬가 아니라 번짐에만 쓰이므로, 휜 겉이 고르게 이어지는 짧은 대각선으로 나눈다
       const d = corners.map((c) => c.d);
-      const skewH = Math.abs(hs[1]! - hs[3]!) - Math.abs(hs[0]! - hs[2]!), skewD = Math.abs(d[1]! - d[3]!) - Math.abs(d[0]! - d[2]!);
+      const skewH = Math.abs(hs[1]! - hs[3]!) - Math.abs(hs[0]! - hs[2]!), skewD = smooth ? 0 : Math.abs(d[1]! - d[3]!) - Math.abs(d[0]! - d[2]!);
       const cross = Math.abs(skewH) > 1e-5 ? skewH > 0 : Math.abs(skewD) > 1e-5 ? skewD > 0 : four[0].p.distanceToSquared(four[2].p) > four[1].p.distanceToSquared(four[3].p);
       quad(corners[0]!, corners[1]!, corners[2]!, corners[3]!, coat, tilted ? (mark && mark.depth !== 'open' && mark.depth > 0 ? 0.6 : 1) : ridge ? 1 : 0, cross);
     }

@@ -9,7 +9,7 @@ import { BufferAttribute, BufferGeometry, Color, Euler, Matrix3, Matrix4, Quater
  * 정점마다 싣는 값:
  * - color: 도장 색
  * - aSurf: 금속성, 거칠기, 발광, 모서리(깎인 면이면 1)
- * - aFace: 면 위의 좌표(u, v, 미터)와 가장 가까운 모서리까지의 거리
+ * - aFace: 면 위의 좌표(u, v, 미터)와 가장 가까운 모서리까지의 거리. 새기지 않는 판(shell의 plain)은 그 거리에 BARE를 더한다
  * - aSeed: 조각마다 다른 난수. 뒤집은 조각은 음수
  */
 
@@ -20,7 +20,7 @@ export interface Paint {
   metal: number;
   rough: number;
   glow?: number;
-  /** 면 전체를 모서리로 적는다(0~1). 수정에서는 모서리만 스스로 빛나므로, 온통 빛날 금과 날 끝에 쓴다. */
+  /** 면 전체를 모서리로 적는다(0~1). 수정에서는 모서리만 스스로 빛나므로, 온통 빛날 금과 날 끝에 쓴다. 0이면 깎은 모서리도 면으로 적어, 재질이 닳은 쇠로 밝히지 않는다. */
   edge?: number;
 }
 
@@ -97,6 +97,11 @@ type Unrolled = readonly [Uv, Uv, Uv, Uv];
 /** 넓은 면에 두르는 테두리의 너비. 좁은 면에는 홈 한 줄이 들어갈 만큼만 두른다. */
 export const BORDER = 0.42;
 export const HEM = 0.16;
+/**
+ * 새기지 않는 판이 끝까지의 거리에 더하는 값. 재질은 이 값의 절반을 넘는 거리를 보면 홈과 못을 두르지 않고, 그을음과 녹과 닳음이 앉을 자리로만 쓴다.
+ * 도시의 큰 면은 거리를 그대로 실어 80m를 넘기도 하므로, 어느 면의 거리보다도 훨씬 크게 둔다.
+ */
+export const BARE = 1024;
 
 interface Polygon {
   pts: Vector3[];
