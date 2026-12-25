@@ -141,7 +141,7 @@ export class Game {
     this.chase = new Chase(this.view.camera);
     this.show = new Show(this.view, this.chase, hud, () => this.synth, () => this.clock);
     const { chase } = this;
-    this.eyes = { get staged() { return chase.staged; }, camera: this.view.camera, seam: (slot) => this.show.mark(slot), seat: (slot) => this.show.spot(slot) };
+    this.eyes = { get staged() { return chase.staged; }, camera: this.view.camera, seam: (slot) => this.show.mark(slot), seat: (slot) => this.show.spot(slot), body: (who) => this.show[who].body.group, blade: () => this.show.hero.rig.weapon };
     this.battle = new Battle(this.show.hero, { kind: 'mute', actor: this.show.foe }, (e) => this.pending.push(e));
     this.input = new Input(canvas, () => this.phase === 'play');
     this.input.onRelease = () => {

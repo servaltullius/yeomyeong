@@ -1,6 +1,7 @@
 // 화면의 틀을 굽게 시키고, 다 된 것을 이름으로 내준다. 일꾼을 쓸 수 없으면 여기서 직접 굽는다.
 import title from 'virtual:title-face';
 import { TITLE, VEIN } from './casts';
+import { JAWS } from './fittings';
 import type { Order, Ware } from './moulds';
 import { FAMILY, SPAN } from './scope';
 
@@ -92,7 +93,7 @@ export function heat(words: readonly Word[], signs: readonly (readonly [key: str
   const sheet = (mould: Order['mould'], ...args: number[]): Order => ({ key: mould, mould, with: args, sheet: true });
   const piece = (mould: Order['mould'], ...args: number[]): Order => ({ key: mould, mould, with: args });
   return Promise.all([
-    make((['ring', 'bezel', 'lintel', 'port', 'yoke', 'socket', 'hull', 'plaque', 'pointer'] as const).map((m) => piece(m))),
+    make([...(['lintel', 'port', 'yoke', 'socket', 'hull', 'plaque', 'pointer'] as const).map((m) => piece(m)), ...JAWS.flatMap((mid) => (['jaw', 'rule'] as const).map((mould): Order => ({ key: `${mould}/${mid}`, mould, with: [mid] })))]),
     make([sheet('sill', wide), sheet('rail', high), sheet('card'), sheet('mark'), sheet('plate'), sheet('knob'), sheet('face'), ...signs.map(([key, text, size]): Order => ({ key, mould: 'letters', with: [text, size], sheet: true }))]),
     wheel(words.flatMap(({ text, size, face = '', crack = 0 }): Order[] => {
       const args = [text, size, face, crack];

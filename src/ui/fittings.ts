@@ -1,7 +1,7 @@
 // 싸우는 동안의 계기에 다는 황동 물건들. 모양은 여기서 그리고, 굽는 일은 forge.ts가 한다.
 // 도시의 문틀과 거신의 갑주처럼 계단으로 깎은 면, 쐐기 끝, 마름모 못만 쓴다. 둥근 것은 재는 도구뿐이다.
 import { forge, type Layer, type Pen } from './forge';
-import { PAD, all, band, broken, shape, spokes, stud, turn } from './mould';
+import { PAD, all, band, broken, shape, spokes, stud, turn, type Dot } from './mould';
 
 /** 내 몸의 막대. 양 끝이 쐐기인 홈이고, 계기의 막대가 이 안에 찬다. long은 홈의 길이, deep은 홈의 높이다. */
 export const HULL = { long: 330, deep: 13 };
@@ -20,49 +20,61 @@ export function hull(): OffscreenCanvas {
   return forge(w, h, layers);
 }
 
-/** 조준 고리의 자. 다른 계기가 이 반지름에 맞춘다. scale은 네 쪽의 계기 바깥에 새긴 잔눈금이 서는 자리다. */
-export const RING = { r: 114, band: 3.4, scale: 134 };
-/** 고리가 부러졌다가 어긋난 채 맞물린 자리. 걸쇠 하나를 지나므로 값을 재는 자리는 온전하다. 가운데에서 잰다. */
-const RING_FAULT = { x: Math.cos(turn(-45)) * RING.r, y: Math.sin(turn(-45)) * RING.r, slip: 5, gap: 1.8 };
-/** 고리에 달린 걸쇠 넷. 계기는 걸쇠와 걸쇠 사이에 놓인다. */
-const CLASP = { r: RING.r + 7, wide: 14, half: 6 };
-export function ring(): OffscreenCanvas {
-  const half = RING.scale + 12 + PAD;
-  const four = [45, 135, 225, 315];
-  const on = (draw: (deg: number) => (g: Pen) => void) => all(...four.map(draw));
-  return forge(half * 2, half * 2, broken({ ...RING_FAULT, x: half + RING_FAULT.x, y: half + RING_FAULT.y }, 1, [
-    { draw: on((deg) => band(half, half, CLASP.r, CLASP.wide, deg - CLASP.half, deg + CLASP.half)), rise: 2.6, bevel: 1.8 },
-    { draw: on((deg) => band(half, half, CLASP.r + 2, 3.6, deg - CLASP.half + 2, deg + CLASP.half - 2)), rise: -2, bevel: 1.2, of: 'dark' },
-    { draw: band(half, half, RING.r, RING.band), rise: 2.4, bevel: 1.6 },
-    // 잔눈금. 쓸데없이 촘촘하다. 이것을 만든 이들은 재지 않아도 될 것까지 쟀다
+/** 조준 고리의 자. 고리는 네 턱으로 갈라지고, 다물면 이 반지름의 온전한 원이 된다. bite는 턱의 안쪽 날, scale은 등에 새긴 잔눈금이 서는 자리다. */
+export const JAW = { r: 114, band: 3.4, bite: 97, scale: 134 };
+/** 턱이 선 쪽(도). 오른쪽이 0이고 시계 방향으로 돈다. 턱마다 빛을 받는 면이 달라 따로 굽고, 이 수가 그림의 이름 뒤에 붙는다. */
+export const JAWS = [-90, 0, 90, 180] as const;
+export type Mid = (typeof JAWS)[number];
+/** 턱과 잔눈금을 굽는 그림의 자. 호의 가운데에서 잰 안쪽 끝과 바깥 끝, 턱이 선 쪽에서 양옆으로 벌어진 각도다. */
+const SLICE = { near: 60, far: 152, half: 50 };
+const [LONG, DEEP] = [SLICE.far * Math.sin(turn(SLICE.half)) * 2, SLICE.far - SLICE.near];
+/** mid쪽(도)에 선 턱의 그림. 호의 가운데가 그림의 가운데에서 떨어진 만큼이 hub다. */
+export function seated(mid: number): Dot {
+  const out = (SLICE.near + SLICE.far) / 2;
+  return [-Math.round(Math.cos(turn(mid))) * out, -Math.round(Math.sin(turn(mid))) * out];
+}
+/** 그림의 폭과 높이, 그 안에서 호의 가운데가 놓이는 자리. */
+function slice(mid: number): readonly [w: number, h: number, x: number, y: number] {
+  const [ux, uy] = seated(mid);
+  const [w, h] = [(uy ? LONG : DEEP) + PAD * 2, (uy ? DEEP : LONG) + PAD * 2];
+  return [w, h, w / 2 + ux, h / 2 + uy];
+}
+/** 턱의 끝에 달린 걸쇠. 이웃한 턱의 걸쇠와 맞물려 고리를 닫는다. 각도는 이웃과 만나는 자리에서 잰다. */
+const CLASP = { r: JAW.r + 7, wide: 14, from: 0.6, to: 6.4 };
+/**
+ * 재는 집게의 턱 하나. 양 끝의 걸쇠에서 안쪽으로 날이 서고, 그 사이의 등에 계기가 앉는다.
+ * 위쪽 턱은 한쪽 걸쇠가 부러졌다가 어긋난 채 맞물려 있다. 값을 재는 자리는 온전하다.
+ */
+export function jaw(mid: number): OffscreenCanvas {
+  const [w, h, x, y] = slice(mid);
+  const at = (deg: number, r: number): Dot => [x + Math.cos(turn(deg)) * r, y + Math.sin(turn(deg)) * r];
+  const both = (draw: (end: number, s: 1 | -1) => (g: Pen) => void) => all(draw(mid - 45, 1), draw(mid + 45, -1));
+  const layers: Layer[] = [
+    // 날. 걸쇠에서 가운데 쪽으로 계단지며 좁아진다
+    { draw: both((end, s) => shape(at(end + s * 0.6, JAW.r + 1), at(end + s * 0.8, JAW.bite), at(end + s * 3.2, JAW.bite + 6), at(end + s * 3.8, JAW.r - 6), at(end + s * 9, JAW.r - 4), at(end + s * 11, JAW.r + 1))), rise: 2.6, bevel: 1.8 },
+    { draw: both((end, s) => band(x, y, CLASP.r, CLASP.wide, Math.min(end + s * CLASP.from, end + s * CLASP.to), Math.max(end + s * CLASP.from, end + s * CLASP.to))), rise: 2.6, bevel: 1.8 },
+    { draw: both((end, s) => band(x, y, CLASP.r + 2, 3.6, Math.min(end + s * 1.8, end + s * 5), Math.max(end + s * 1.8, end + s * 5))), rise: -2, bevel: 1.2, of: 'dark' },
+    { draw: band(x, y, JAW.r, JAW.band, mid - 44.4, mid + 44.4), rise: 2.4, bevel: 1.6 },
+    { draw: both((end, s) => stud(...at(end + s * 7.6, JAW.r - 1), 3.4, 1)), rise: 2.2, bevel: 2.6 },
+  ];
+  const [fx, fy] = at(-49.4, JAW.r);
+  return forge(w, h, mid === -90 ? broken({ x: fx, y: fy, slip: 5, gap: 1.8 }, 1, layers) : layers);
+}
+/** 턱의 등에서 따로 움직이는 잔눈금. 쓸데없이 촘촘하다. 이것을 만든 이들은 재지 않아도 될 것까지 쟀다. */
+export function rule(mid: number): OffscreenCanvas {
+  const [w, h, x, y] = slice(mid);
+  return forge(w, h, [
+    { draw: band(x, y, JAW.scale - 0.4, 1.3, mid - 37.8, mid + 37.8), rise: 1.4, bevel: 0.8 },
     { draw: (g) => {
-      for (const mid of [0, 90, 180, 270]) for (let i = -34; i <= 34; i++) {
+      for (let i = -34; i <= 34; i++) {
         const [a, long] = [turn(mid + i * 1.1), i % 34 === 0 ? 10 : i % 10 === 0 ? 7.5 : i % 5 === 0 ? 5 : 2.6];
         g.beginPath();
-        g.moveTo(half + Math.cos(a) * RING.scale, half + Math.sin(a) * RING.scale);
-        g.lineTo(half + Math.cos(a) * (RING.scale + long), half + Math.sin(a) * (RING.scale + long));
+        g.moveTo(x + Math.cos(a) * JAW.scale, y + Math.sin(a) * JAW.scale);
+        g.lineTo(x + Math.cos(a) * (JAW.scale + long), y + Math.sin(a) * (JAW.scale + long));
         g.lineWidth = i % 5 === 0 ? 1.7 : 0.9;
         g.stroke();
       }
     }, rise: 1.4, bevel: 0.8 },
-    { draw: on((deg) => stud(half + Math.cos(turn(deg)) * (RING.r - 2), half + Math.sin(turn(deg)) * (RING.r - 2), 4, 1)), rise: 2.2, bevel: 2.6 },
-  ]));
-}
-/** 고리 안쪽에서 도는 눈금 테. 재는 자리마다 이가 났고, 별을 가리키던 갈고리 바늘이 셋 달렸다. */
-export function bezel(): OffscreenCanvas {
-  const r = RING.r - RING.band / 2 - 1;
-  const half = r + PAD;
-  const hook = (deg: number, long: number) => (g: Pen): void => {
-    g.save();
-    g.translate(half, half);
-    g.rotate(turn(deg));
-    shape([r - 1, -5], [r - 1, 5], [r - long * 0.5, 2.4], [r - long, 6.5], [r - long * 0.62, -1.4])(g);
-    g.restore();
-  };
-  return forge(half * 2, half * 2, [
-    { draw: band(half, half, r - 1.4, 2.8), rise: 1.6, bevel: 1.2 },
-    { draw: spokes(half, half, r - 1, 72, (i) => (i % 6 === 0 ? 9 : i % 3 === 0 ? 5.5 : 3.5), (i) => (i % 6 === 0 ? 2 : 1.2)), rise: 1.6, bevel: 1 },
-    { draw: all(hook(20, 20), hook(131, 15), hook(262, 17)), rise: 2, bevel: 1.8 },
   ]);
 }
 

@@ -29,6 +29,8 @@ export const SILL = BROW + LINTEL_EYE + TITLE + 50;
 export const CALL = { top: 174, low: 210 };
 /** 안내 글의 마지막 줄이 화면 아래에서 떨어진 거리. */
 export const MEMO = 84;
+/** 조작 안내, 떨어진 부품을 알리는 한 줄과 명판이 화면 아래에서 올라온 높이. */
+const RISE = { guide: 44, slip: 152, plaque: 226 };
 /** 처음과 무기가 바뀐 뒤 이만큼(초)은 무기의 이름을 함께 적는다. */
 const NAMED = 8;
 /** 연출 시점에 자리를 내줄 때 옅어지는 정도. */
@@ -54,6 +56,11 @@ export const taken = ({ wide, high }: Scope): Box[] => [
   [wide / 2 - EDGE - CELL.wide * 2 - 20, high / 2 - CELL.lift - CELL.high - 70, wide / 2, high / 2],
   [-LINTEL.half - 80, -high / 2, LINTEL.half + 80, -high / 2 + SILL],
 ];
+/** 무기 창 넷과 위쪽 계기가 실제로 그려진 네모. taken과 달리 둘레의 빈틈을 치지 않는다. */
+export const plates = ({ wide, high }: Scope): Readonly<Record<'arms' | 'brow', Box>> => ({
+  arms: [wide / 2 - EDGE - CELL.wide * 2, high / 2 - CELL.lift - CELL.high - 40, wide / 2 - EDGE, high / 2],
+  brow: [-LINTEL.half - 40, -high / 2, LINTEL.half + 40, -high / 2 + BROW + LINTEL_EYE + TITLE + 16],
+});
 
 /** 줄었다가 천천히 따라 내려오는 막대의 끝. */
 interface Trail { share: number; from: number; left: number }
@@ -125,11 +132,13 @@ export class Dials {
   /** staged는 연출 시점이 화면을 맡은 정도(0~1). 그동안 무기와 조작 안내는 비켜서, 가르고 쓰러뜨린 상대를 가리지 않는다. */
   draw(dt: number, battle: Battle, goal: Goal | null, staged = 0): void {
     this.age += dt;
-    this.header(dt, battle, this.wake(ON.foe));
+    const foe = this.wake(ON.foe);
+    this.c.veil *= this.ring.quiet('brow');
+    this.header(dt, battle, foe);
     this.body(dt, battle, this.wake(ON.body));
     const arms = this.wake(ON.arms);
     this.aside += (staged - this.aside) * follow(staged > this.aside ? 14 : 7, dt);
-    this.c.veil *= 1 - this.aside * ASIDE;
+    this.c.veil *= (1 - this.aside * ASIDE) * this.ring.quiet('arms');
     this.arms(dt, battle, arms);
     this.c.veil = 1;
     this.errand(goal);
@@ -272,6 +281,11 @@ export class Dials {
     });
   }
 
+  /** 조작 안내가 화면 아래에서 차지한 높이. */
+  get guided(): number {
+    return this.keysShown < 0.02 ? 0 : RISE.guide;
+  }
+
   /** 처음에만 나오는 조작 안내. */
   private guide(dt: number): void {
     const { c } = this;
@@ -293,18 +307,21 @@ export class Dials {
     });
   }
 
-  /** 손이 닿는 곳에 떨어진 부품. */
-  offer(battle: Battle): void {
+  /** 손이 닿는 곳에 떨어진 부품. 화면 아래에서 차지한 높이를 돌려준다. hushed면 다른 안내가 떠 있는 것이라, 박기 시작했을 때만 적는다. */
+  offer(battle: Battle, hushed: boolean): number {
     const { c } = this;
     const near = offers(battle).find((o) => o.near);
-    if (!near) return;
+    if (!near || (hushed && near.full <= 0.01)) return 0;
     const { part, full, better } = near;
     const name = called(part);
     const worth = better ? '지금 것보다 좋음' : '지금 것이 더 좋음';
     if (full > 0.9) this.taught = true;
     // 승부수가 오는 동안에는 상대만 본다. 이 자리로 이름표가 내려오기도 한다. 누른 정도는 부품에서 박힐 자리로 이어지는 선이 보여 준다
-    if (battle.stake) return;
-    if (this.taught && full <= 0.01) return this.slip(name, worth, better);
+    if (battle.stake) return 0;
+    if (this.taught && full <= 0.01) {
+      this.slip(name, worth, better);
+      return RISE.slip;
+    }
     const what = `${GRADE[part.grade].name} ${SLOT[part.slot].name}, ${worth}`;
     const { wide, well } = PLAQUE;
     const [x, y] = [-wide / 2, c.high / 2 - 150];
@@ -314,6 +331,7 @@ export class Dials {
     c.text(what, x + 68, y + 8, 21, { color: better ? LINE : DIM });
     c.part(-well.long / 2, -well.long / 2 + well.long * full, y + well.drop, well.deep, LIVE);
     if (full <= 0.01) c.text('누르고 있으면 박는다', 0, y - 60, 22, { align: 'center' });
+    return RISE.plaque;
   }
 
   /** 박는 법을 익힌 뒤의 한 줄. 싸우는 동안 눈길을 빼앗지 않는다. */

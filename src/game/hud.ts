@@ -15,7 +15,7 @@ import { CALL, Dials, MEMO, SILL, taken } from './dials';
 import { ending, times, trace, type Result } from './ending';
 import type { Mount } from './events';
 import type { Goal } from './mission';
-import type { Arm } from './readout';
+import { offers, type Arm } from './readout';
 import { NOTCH } from './ring';
 import { Sight, type Eyes } from './sight';
 import type { FoeKind, Trait } from './tune';
@@ -77,6 +77,8 @@ export class Hud {
   private on = false;
   private call = { text: '', left: 0, long: 1 };
   private memo = { text: '', left: 0 };
+  /** 화면 아래의 안내가 지난번에 차지한 높이. */
+  private base = 0;
   private brief = { name: '', text: '', left: 0 };
   /** 처음 몇 번은 무엇을 해야 하는지 말로도 알려 준다. */
   private lessons = 3;
@@ -230,6 +232,11 @@ export class Hud {
     this.note(HINTS[what]);
   }
 
+  /** 낚아채라는 안내는 부품이 땅에 떨어지면 때가 지났다. 그 자리를 박는 명판에 내준다. */
+  private expire(battle: Battle): void {
+    if (this.memo.text === HINTS.tear && offers(battle).some(({ near }) => near)) this.memo.left = Math.min(this.memo.left, HUSH);
+  }
+
   private quiet: ReturnType<typeof setTimeout> | undefined;
 
   loot(part: Part): void {
@@ -331,7 +338,7 @@ export class Hud {
     this.dials.reset(foe, KEYS, photo);
     this.sight.reset();
     this.rift.reset();
-    this.call.left = this.memo.left = this.brief.left = 0;
+    this.call.left = this.memo.left = this.brief.left = this.base = 0;
     this.red.className = '';
   }
 
@@ -341,12 +348,14 @@ export class Hud {
     this.rift.step(dt);
     const { wide } = this.rift;
     this.scope.begin();
-    this.sight.ring.lid = this.called ? CALL.low : SILL;
+    const { ring } = this.sight;
+    ring.lid = this.called ? CALL.low : SILL;
+    ring.sill = this.base;
     this.sight.draw(dt, battle, eyes, goal, wide);
     // 할 일을 가운데에 크게 띄우는 동안에는 왼쪽 위에 겹쳐 적지 않는다
     this.dials.draw(dt, battle, this.brief.left > 0 ? null : goal, eyes.staged);
-    this.dials.offer(battle);
-    this.words(dt);
+    this.expire(battle);
+    this.base = Math.max(this.dials.guided, this.dials.offer(battle, this.telling), this.words(dt));
     for (const [x, y, alpha] of ECHOES) if (wide > 0.02) this.scope.echo(x * wide, y * wide, alpha * wide);
   }
 
@@ -355,7 +364,13 @@ export class Hud {
     return this.call.left > 0 && this.brief.left <= 0;
   }
 
-  private words(dt: number): void {
+  /** 짧은 안내가 화면에 있나. */
+  private get telling(): boolean {
+    return this.memo.left > 0 && this.brief.left <= 0;
+  }
+
+  /** 띄운 말을 적고, 화면 아래에서 차지한 높이를 돌려준다. */
+  private words(dt: number): number {
     const { scope: c, call, memo, brief } = this;
     call.left -= dt;
     // 할 일을 크게 띄우는 자리와 겹친다. 그것이 사라진 뒤에 읽을 시간을 다 준다
@@ -369,7 +384,7 @@ export class Hud {
       for (const y of [top + CALL.top, top + CALL.low]) c.line([[-wide, y], [wide, y]], { width: 1.5, color: BRASS, alpha: alpha * 0.85 });
       c.text(call.text, 0, top + (CALL.top + CALL.low) / 2 + 1, 29, { align: 'center', bold: true, alpha });
     }
-    if (memo.left > 0 && brief.left <= 0) this.whisper(memo.text, fade(memo.left));
+    const high = this.telling ? this.whisper(memo.text, fade(memo.left)) : 0;
     if (brief.left > 0) {
       const alpha = Math.min(fade(brief.left, 0.5), fade(BRIEF - brief.left, 0.2));
       const y = top + 230;
@@ -379,10 +394,11 @@ export class Hud {
       for (const side of [-1, 1]) c.gem(side * wide, y + 38, 6, { color: BRASS, alpha });
       c.wrap(brief.text, 25, 720).forEach((row, i) => c.text(row, 0, y + 66 + i * 33, 25, { align: 'center', alpha, color: DIM }));
     }
+    return high;
   }
 
-  /** 안내 글. 겨눔 고리가 다니는 곳을 비켜, 조작 안내 바로 위에 자막처럼 적는다. 좁은 창에서는 양쪽 계기의 위로 올라간다. */
-  private whisper(text: string, alpha: number): void {
+  /** 안내 글. 겨눔 고리가 다니는 곳을 비켜, 조작 안내 바로 위에 자막처럼 적는다. 좁은 창에서는 양쪽 계기의 위로 올라간다. 화면 아래에서 차지한 높이를 돌려준다. */
+  private whisper(text: string, alpha: number): number {
     const { scope: c } = this;
     const [hull, arms] = taken(c);
     const between = 2 * Math.min(-hull![2], arms![0]) - 40;
@@ -392,5 +408,6 @@ export class Hud {
     const y = low - (rows.length - 1) * 33;
     c.shade(0, (y + low) / 2, Math.max(...rows.map((row) => c.measure(row, 24))) * 0.66 + 30, 34 + (low - y) * 0.7, 0.75 * alpha);
     rows.forEach((row, i) => c.text(row, 0, y + i * 33, 24, { align: 'center', alpha }));
+    return c.high / 2 - y + 24;
   }
 }

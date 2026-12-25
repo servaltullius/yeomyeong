@@ -88,7 +88,7 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 - `src/audio`: 소리. 자리마다 첫 안은 거신의 무게(`originals/*_titan*`)이고, 크게 치거나 시간이 부러질 때는 더 큰 벌(`_big`, `_max`)을 튼다. 먼저 튀는 돌과 바람은 황동 거신의 소리(`recorded/*_brass*`)를 쓴다. 견줄 안으로 황동 거신의 소리, 전문가가 완성한 소리(`originals/`의 나머지), 앞서 녹음을 겹쳐 만든 소리(`recorded/`의 나머지), 계산으로 만든 소리(`materials.ts`)가 남아 있다. 파일은 `tapes.ts`가 부른 것만 읽고, 모두 `desk.ts`에서 합친다. `desk.ts`는 큰 것이 울릴 때 걸음과 분사와 포성이 비켜서게 한다. 한 번 나는 소리(`cues.ts`)와 이어지는 소리(`beds.ts`)마다 안이 몇 가지씩 있고, `synth.ts`가 고른 안을 낸다. 배포본은 고르지 않았을 때 나는 소리(`front.ts`)를 먼저 받는다. 고른 것을 파일에 적는 일은 `vite.config.js`가 맡는다
 - `src/game/room.ts`: 소리 고르는 방
 - `src/ui`: 화면의 틀. 황동 물건의 모양(`fittings.ts`, `casts.ts`)을 두께와 빗면이 있는 주물로 굽고(`forge.ts`, 일꾼은 `foundry.worker.ts`), 그 위에서 움직이는 빛과 글을 긋는다(`scope.ts`). 시간이 갈라지는 연출은 `rift.ts`, 싸우지 않는 동안의 큰 고리는 `orrery.ts`에 있다. 글꼴은 `tools/face.py`(숫자와 영문, 제목)와 `tools/hangul.py`가 만든다
-- `src/game/hud.ts`: 싸우는 동안의 화면. 붙박이 계기(`dials.ts`), 조준 고리(`ring.ts`), 세계에 붙는 표시(`sight.ts`), 결과 화면에 적을 것(`ending.ts`)을 묶는다
+- `src/game/hud.ts`: 싸우는 동안의 화면. 붙박이 계기(`dials.ts`), 상대의 크기에 맞춰 벌어지는 조준 고리(`ring.ts`, 턱이 설 자리는 `caliper.ts`), 세계에 붙는 표시(`sight.ts`), 결과 화면에 적을 것(`ending.ts`)을 묶는다
 - `src/parts`: 부품의 종류와 확률(`catalog.ts`), 부품 하나를 굴리고 성능으로 바꾸는 규칙(`part.ts`), 무게와 전력(`build.ts`), 상대가 입고 나오는 차림(`rigging.ts`), 창고(`hangar.ts`), 저장(`store.ts`)
 - `src/game/seams.ts`, `drops.ts`, `relics.ts`: 이음매를 가르고, 떨어진 것을 박고, 유물의 값을 치르는 규칙
 - `src/mech/lineMute.ts`, `lineAfter.ts`, `wardrobe.ts`: 묵언과 잔광 계열의 모양, 단 부품에 맞춰 갈아입히는 옷장

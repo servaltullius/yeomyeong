@@ -1,5 +1,5 @@
 // 세계에 붙는 표시. 벌어진 이음매, 떨어진 부품, 가야 할 곳, 이쪽을 노리는 기계를 그것이 있는 자리에 적는다. 맨 위의 방위 띠에도 함께 새긴다.
-import { Vector3, type PerspectiveCamera } from 'three';
+import { Matrix4, Vector3, Vector4, type Object3D, type PerspectiveCamera } from 'three';
 import { follow } from '../core/math';
 import { object } from '../core/words';
 import { LORE } from '../lore';
@@ -7,12 +7,16 @@ import type { Slot, TearSlot } from '../parts/catalog';
 import { LINTEL, LINTEL_EYE } from '../ui/fittings';
 import { highOf } from '../ui/forge';
 import { cast } from '../ui/foundry';
-import { DIM, LINE, LIVE, RED, type Scope, type Spot } from '../ui/scope';
+import { DIM, LINE, LIVE, RED, type Pen, type Scope, type Spot } from '../ui/scope';
 import type { Battle } from './battle';
+import { chord } from './caliper';
 import { BROW, taken, type Box } from './dials';
+import { girth } from './girth';
 import type { Goal } from './mission';
-import { incoming, offers, opening } from './readout';
-import { METERS, RIM, Ring, type Aimer } from './ring';
+import type { Prey } from './prey';
+import { incoming, offers, opening, type Offer } from './readout';
+import { METERS, Ring, type Aimer } from './ring';
+import { Troop } from './troops';
 
 /** 화면이 세계를 보는 눈. 자리는 그때그때의 몸에서 읽는다. */
 export interface Eyes {
@@ -20,6 +24,10 @@ export interface Eyes {
   /** 상대의 이음매와 내 자리가 지금 있는 곳. */
   readonly seam: (slot: TearSlot) => Vector3;
   readonly seat: (slot: Slot) => Vector3;
+  /** 여명과 상대의 몸. 든 무기까지 달려 있다. */
+  readonly body: (who: 'hero' | 'foe') => Object3D;
+  /** 여명이 든 칼. */
+  readonly blade: () => Object3D;
   /** 연출 시점이 화면을 맡은 정도(0~1). */
   readonly staged: number;
 }
@@ -32,10 +40,33 @@ const CARDINAL: Readonly<Record<number, string>> = { 0: 'N', 90: 'E', 180: 'S', 
 /** 뜯는 법을 알려 주는 횟수. */
 const LESSONS = 4;
 
-/** 이음매의 이름이 놓일 수 있는 쪽. 앞의 것부터 비었는지 본다. 내 몸은 대개 왼쪽에 서므로 오른쪽부터 찾는다. */
-interface Side { readonly x: 1 | -1; readonly y: number }
-const SIDES: readonly Side[] = [{ x: 1, y: -92 }, { x: 1, y: 66 }, { x: 1, y: -18 }, { x: 1, y: 124 }, { x: -1, y: -92 }, { x: -1, y: 66 }];
+/**
+ * 이음매의 이름이 놓일 수 있는 자리. 앞의 것부터 비었는지 본다. 내 몸은 대개 왼쪽에 서므로 오른쪽부터 찾는다.
+ * y는 이음매에서 잰 높이다. at이 있으면 네 턱이 이루는 네모의 위 귀퉁이나 아래 귀퉁이에 맞춘다. 상대가 가까워 온 화면을 채워도 귀퉁이는 비어 있다.
+ */
+interface Side { readonly x: 1 | -1; readonly y: number; readonly at?: 'top' | 'low' }
+const SIDES: readonly Side[] = [{ x: 1, y: -92 }, { x: 1, y: 66 }, { x: 1, y: -18 }, { x: 1, y: 124 }, { x: 1, y: 0, at: 'top' }, { x: 1, y: -46, at: 'low' }, { x: -1, y: -92 }, { x: -1, y: 66 }, { x: -1, y: 0, at: 'top' }, { x: -1, y: -46, at: 'low' }];
+/** 아직 아무 점도 담지 않은 네모. */
+type Edges = [left: number, top: number, right: number, low: number];
+const NOWHERE: Readonly<Edges> = [Infinity, Infinity, -Infinity, -Infinity];
+/** 네모를 다른 네모까지 품게 넓힌다. */
+function join(box: Edges, [left, top, right, low]: Box): void {
+  box[0] = Math.min(box[0], left);
+  box[1] = Math.min(box[1], top);
+  box[2] = Math.max(box[2], right);
+  box[3] = Math.max(box[3], low);
+}
+/** 이음매에서 이름까지 나간 선의 길이, 글이 화면 끝에서 떨어지는 만큼. 선이 상대의 몸을 bare보다 길게 가로지르면 그 토막은 dim만큼만 보인다. */
+const LEAD = { out: 66, keep: 20, bare: 90, dim: 0.22 };
+/** 팻말을 밀어낼 수 있는 거리. */
+const PUSH = 560;
+/** 화면 밖을 가리키는 이름끼리 겹치면 위아래로 이만큼씩 비켜 쌓는다. */
+const STACK = [0, 1, -1, 2, -2, 3, -3].map((n) => n * 28);
 const hits = (x: number, y: number, half: number, tall: number, boxes: readonly Box[]): boolean => boxes.some(([l, t, r, b]) => x + half >= l && x - half <= r && y + tall >= t && y - tall <= b);
+/** 지금 누르고 있어 박히는 중인가. */
+const sinks = (o: Offer): boolean => o.on && o.full > 0;
+/** 부품을 가리키는 표시가 붙는 자리. 바닥보다 조금 위다. */
+const raised = ({ at }: Offer): Vector3 => new Vector3(at.x, at.y + 3, at.z);
 interface Seen { readonly at: Spot; readonly inside: boolean; /** 화면 밖이면 그것이 있는 쪽(라디안). */ readonly toward: number }
 
 export class Sight {
@@ -48,6 +79,8 @@ export class Sight {
   private side: Side = SIDES[0]!;
   private clock = 0;
   private readonly v = new Vector3();
+  private readonly p = new Vector4();
+  private readonly whole = new Matrix4();
 
   constructor(private readonly c: Scope) {
     this.ring = new Ring(c);
@@ -65,16 +98,23 @@ export class Sight {
     const { camera } = eyes;
     const face = camera.getWorldDirection(this.v);
     const yaw = (Math.atan2(face.x, -face.z) * 180) / Math.PI;
+    this.c.veil = this.ring.quiet('brow');
     this.compass(battle, camera.position, face.x, face.z, yaw, goal);
+    this.c.veil = 1;
     const aimers = this.scatter(battle, camera, goal);
     this.errand(battle, camera, goal);
+    // 승부수를 재는 동안 띄우는 글은 누를 때를 알리는 하나다
+    this.c.veil = 1 - this.ring.round;
     this.drops(battle, eyes);
+    this.c.veil = 1;
+    this.sinking(battle, eyes);
     const { prey } = battle;
     const seen = prey?.exposed ? this.find(prey.core(new Vector3()), camera) : null;
     // 쓰러뜨린 것을 보여 주는 동안에는 겨눌 것이 없는 조준 고리를 거둔다
     this.rest += ((seen ? 0 : eyes.staged) - this.rest) * follow(8, dt);
     this.c.veil = 1 - this.rest;
-    this.ring.draw(dt, battle, seen?.inside ? seen.at : null, aimers, yaw, wide);
+    const target = seen?.inside ? seen.at : null;
+    this.ring.draw(dt, battle, target, this.outline(battle, target ? prey : null, eyes), target ? this.limbs(battle, eyes) : [], aimers, wide);
     this.c.veil = 1;
     this.seam(battle, eyes);
   }
@@ -89,6 +129,50 @@ export class Sight {
     if (!behind && Math.abs(p.x) < 0.96 && Math.abs(p.y) < 0.92) return { at: [x, y], inside: true, toward: 0 };
     const toward = Math.atan2(-vy, vx);
     return { at: [Math.cos(toward) * c.wide * EDGE.x, Math.sin(toward) * c.high * EDGE.y], inside: false, toward };
+  }
+
+  /** 겨누는 것의 몸이 화면에 놓인 네모. 치켜든 무기까지 넣는다. 겨누는 것이 없으면 여명의 몸을 잰다. */
+  private outline(battle: Battle, prey: Prey | null, eyes: Eyes): Box {
+    const box: Edges = [...NOWHERE];
+    if (prey instanceof Troop) {
+      this.aim(eyes);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [prey.lo, prey.hi]) this.widen(box, this.v.set(prey.at.x + x * prey.girth, prey.at.y + y, prey.at.z + z * prey.girth));
+    } else this.pieces(battle, prey ? 'foe' : 'hero', eyes, (_, piece) => join(box, piece));
+    // 상대가 카메라 옆을 스치면 몸의 끝이 화면 밖 수천 픽셀에 놓인다. 보이지 않는 데까지 재면 턱이 한참 뒤에야 돌아온다
+    const [w, h] = [this.c.wide / 2, this.c.high / 2];
+    const [left, top, right, low] = [Math.max(box[0], -w), Math.max(box[1], -h), Math.min(box[2], w), Math.min(box[3], h)];
+    return left <= right && top <= low ? [left, top, right, low] : [0, 0, 0, 0];
+  }
+
+  /** 여명의 몸을 이루는 조각마다 화면에 놓인 네모. 든 칼은 뺀다. 비스듬한 칼의 네모는 거의 비어 있다. */
+  private limbs(battle: Battle, eyes: Eyes): Box[] {
+    const out: Box[] = [];
+    const blade = new Set<Object3D>();
+    eyes.blade().traverse((o) => void blade.add(o));
+    this.pieces(battle, 'hero', eyes, (piece, box) => void (blade.has(piece) || out.push(box)));
+    return out;
+  }
+
+  /** 몸과 무기의 조각이 화면에 놓인 네모들. 휘두른 무기의 끝은 땅에 묻히므로, 바닥 밑의 점은 바닥으로 올린다. */
+  private pieces({ terrain }: Battle, who: 'hero' | 'foe', eyes: Eyes, each: (piece: Object3D, box: Box) => void): void {
+    const root = eyes.body(who);
+    const { x, y, z } = root.position;
+    const [w, h] = [this.c.wide / 2, this.c.high / 2];
+    this.aim(eyes);
+    girth(root, this.whole, terrain.floor(x, z, y, 0), (piece, left, top, right, low) => each(piece, [left * w, -top * h, right * w, -low * h]));
+  }
+
+  private aim({ camera }: Eyes): void {
+    this.whole.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  }
+
+  /** 세계의 한 점이 화면에 놓인 자리까지 네모를 넓힌다. */
+  private widen(box: Edges, at: Vector3): void {
+    const { x, y, z, w } = this.p.set(at.x, at.y, at.z, 1).applyMatrix4(this.whole);
+    // 카메라의 뒤에 있는 끝은 화면에 자리가 없다
+    if (z < -w) return;
+    const [sx, sy] = [(x / w) * (this.c.wide / 2), (-y / w) * (this.c.high / 2)];
+    join(box, [sx, sy, sx, sy]);
   }
 
   /** 벌어진 이음매. 테 둘레의 호가 간 금이고, 다 돌면 깨진 채로 떨어진다. */
@@ -119,23 +203,25 @@ export class Sight {
     const lesson = this.lessons >= 0 ? '모아치면 온전하게, 연달아 베면 깨져서 떨어진다' : '';
     const wide = Math.max(c.measure(loses, 20, true), lesson ? c.measure(lesson, 18) : 0);
     const tall = lesson ? 76 : 50;
-    const boxes = [...taken(c), ...this.ring.notes];
-    /** 이쪽에 적을 때 글이 시작하는 자리. 고리에 걸리면 고리 밖까지 선을 늘인다. */
-    const start = ({ x: s, y: up }: Side): number => {
-      const { ring } = this;
-      const [top, low] = [y + up - 24 - ring.y, y + up + tall - ring.y];
-      const near = top > 0 ? top : low < 0 ? -low : 0;
-      const half = Math.sqrt(Math.max(RIM ** 2 - near ** 2, 0));
-      // 고리에서 글 쪽으로 잰 거리. 글이 고리를 지나친 뒤에 시작하거나 닿기 전에 끝나면 옮기지 않는다
-      const from = (x - ring.x) * s + 66;
-      return from < half && from + wide > -half ? ring.x + s * half : x + s * 66;
+    const boxes = [...taken(c), ...this.ring.full];
+    const [hl, ht, hr, hb] = this.ring.hold;
+    const line = (side: Side): number => (side.at === 'top' ? ht : side.at === 'low' ? hb : y) + side.y;
+    /** 이쪽에 적을 때 글이 시작하는 자리. 상대의 몸 위에 얹히지 않게 턱의 네모 밖까지 선을 늘이되, 글이 화면을 벗어나지는 않는다. */
+    const start = (side: Side): number => {
+      const s = side.x;
+      const free = x + s * LEAD.out;
+      const [top, low] = [line(side) - 24, line(side) + tall];
+      const [near, far] = s > 0 ? [hl, hr] : [-hr, -hl];
+      const from = free * s;
+      const over = low > ht && top < hb && from < far && from + wide > near;
+      return s * Math.min(over ? far + 10 : from, Math.max(c.wide / 2 - LEAD.keep - wide, x * s + 40));
     };
-    /** 이쪽에 적으면 제자리를 벗어나거나 다른 글에 걸리는 길이. 벗어난 글은 읽을 수 없으니 네 배로 친다. */
+    /** 이쪽에 적으면 제자리를 벗어나거나 다른 것에 걸리는 길이. 벗어난 글은 읽을 수 없으니 네 배로 친다. */
     const cost = (side: Side): number => {
       const nx = start(side);
-      const [left, right] = side.x > 0 ? [x + 30, nx + wide] : [nx - wide, x - 30];
-      const [top, low] = [y + side.y - 24, y + side.y + tall];
-      const out = Math.max(20 - c.wide / 2 - left, 0) + Math.max(right + 20 - c.wide / 2, 0) + Math.max(160 - c.high / 2 - top, 0) + Math.max(low + 115 - c.high / 2, 0);
+      const [left, right] = side.x > 0 ? [nx, nx + wide] : [nx - wide, nx];
+      const [top, low] = [line(side) - 24, line(side) + tall];
+      const out = Math.max(LEAD.keep - c.wide / 2 - left, 0) + Math.max(right + LEAD.keep - c.wide / 2, 0) + Math.max(160 - c.high / 2 - top, 0) + Math.max(low + 115 - c.high / 2, 0);
       return boxes.reduce((sum, [l, t, r, b]) => sum + Math.max(Math.min(right - l, r - left, low - t, b - top), 0), out * 4);
     };
     // 넉넉한 쪽이 하나도 없으면 가장 덜 걸리는 쪽에 적는다. 비슷한 두 쪽을 오가지 않게 뚜렷이 나을 때만 옮긴다
@@ -144,14 +230,26 @@ export class Sight {
       const best = SIDES.reduce((a, b) => (cost(b) < cost(a) ? b : a));
       if (cost(best) === 0 || cost(best) < kept - 12) this.side = best;
     }
-    const { x: s, y: up } = this.side;
-    const [nx, ny] = [start(this.side), y + up];
+    const s = this.side.x;
+    const [nx, ny] = [start(this.side), line(this.side)];
     const base = ny + 20;
     const align = s < 0 ? 'right' : 'left';
-    c.line([[x + s * 34, y + (up < 0 ? -34 : 34)], [nx, base], [nx + s * wide, base]], { width: 1.8 });
+    this.lead([x + s * 34, y + (base < y ? -34 : 34)], [nx, base], { width: 1.8 });
+    c.line([[nx, base], [nx + s * wide, base]], { width: 1.8 });
     c.text(LORE.slots[now.slot], nx, ny, 32, { align, bold: true });
     c.text(loses, nx, base + 20, 20, { align, bold: true });
     if (lesson) c.text(lesson, nx, base + 45, 18, { align, color: DIM });
+  }
+
+  /** 짚은 자리와 글을 잇는 선. 상대의 몸을 길게 가로지르는 토막은 옅게 긋는다. */
+  private lead(from: Spot, to: Spot, pen: Pen): void {
+    const { c } = this;
+    const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    const at = (k: number): Spot => [from[0] + dx * k, from[1] + dy * k];
+    const [a, b] = chord(from, to, this.ring.hold);
+    if ((b - a) * Math.hypot(dx, dy) < LEAD.bare) return c.line([from, to], pen);
+    c.lines([[from, at(a)], [at(b), to]], pen);
+    c.line([at(a), at(b)], { ...pen, alpha: LEAD.dim });
   }
 
   /** 네 귀퉁이만 남긴 네모. */
@@ -159,26 +257,24 @@ export class Sight {
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) this.c.line([[x + sx * (half - long), y + sy * half], [x + sx * half, y + sy * half], [x + sx * half, y + sy * (half - long)]], { width, color, alpha });
   }
 
-  /** 떨어진 부품. 누르는 동안에는 부품에서 박힐 자리까지 선이 이어진다. */
+  /** 떨어진 부품의 팻말. 박고 있는 것은 줄이 대신한다. */
   private drops(battle: Battle, eyes: Eyes): void {
     const { c } = this;
-    // 화면 구석의 계기는 고리의 바깥쪽에 있어 밀어낼수록 깊이 들어간다. 그래서 비킬 것은 고리에 딸린 글과 먼저 놓은 팻말뿐이다
-    const full: Box[] = this.ring.notes;
-    for (const o of offers(battle)) {
-      const { at, inside, toward } = this.find(new Vector3(o.at.x, o.at.y + 3, o.at.z), eyes.camera);
-      const [x, y] = at;
+    const shown = offers(battle).filter((o) => !sinks(o));
+    if (!shown.length) return;
+    const full: Box[] = this.ring.full;
+    for (const o of shown) {
+      const { at: [x, y], inside, toward } = this.find(raised(o), eyes.camera);
       const color = o.near ? LIVE : LINE;
       const name = LORE.slots[o.part.slot];
       if (!inside) {
-        this.arrow(at, toward, color);
-        c.text(name, x - Math.cos(toward) * 44, y - Math.sin(toward) * 30, 19, { align: 'center', bold: true });
-        continue;
-      }
-      if (o.on && o.full > 0) {
-        const [sx, sy] = this.find(eyes.seat(o.part.slot), eyes.camera).at;
-        c.line([at, [sx, sy]], { width: 1.6, alpha: 0.7 });
-        c.line([at, [x + (sx - x) * o.full, y + (sy - y) * o.full]], { width: 5, color: LIVE });
-        c.arc(sx, sy, 15, 0, 360, { width: 2, color: LIVE });
+        // 같은 쪽에 여럿이 떨어져 있으면 이름이 포개진다
+        const half = c.measure(name, 19, true) / 2;
+        const [nx, ny] = [x - Math.cos(toward) * 44, y - Math.sin(toward) * 30];
+        const off = STACK.find((dy) => !hits(nx, ny + dy, half, 13, full)) ?? 0;
+        full.push([nx - half, ny + off - 13, nx + half, ny + off + 13]);
+        this.arrow([x, y + off], toward, color);
+        c.text(name, nx, ny + off, 19, { align: 'center', bold: true });
         continue;
       }
       const half = c.measure(name, 19, true) / 2 + 12;
@@ -186,25 +282,39 @@ export class Sight {
       full.push([tx - half, ty - 15, tx + half, ty + 15]);
       const [dx, dy] = [x - tx, y - 6 - ty];
       const edge = Math.min(half / Math.abs(dx || 1e-6), 15 / Math.abs(dy || 1e-6), 1);
-      c.line([[tx + dx * edge, ty + dy * edge], [x, y - 6]], { width: 1.6, color });
+      this.lead([tx + dx * edge, ty + dy * edge], [x, y - 6], { width: 1.6, color });
       c.box(tx - half, ty - 15, half * 2, 30, { color });
       c.text(name, tx, ty + 1, 19, { align: 'center', bold: true, color });
     }
   }
 
-  /** 팻말이 고리나 다른 글에 걸리면 고리의 한가운데에서 먼 쪽으로 밀어낸 자리. 걸리지 않으면 그대로다. */
-  private beside([x, y]: Spot, half: number, tall: number, full: readonly Box[]): Spot {
-    const { ring } = this;
-    const [dx, dy] = [x - ring.x, y - ring.y];
-    const far = Math.hypot(dx, dy);
-    const [ux, uy] = far > 1 ? [dx / far, dy / far] : [0, -1];
-    const clear = RIM + Math.abs(ux) * half + Math.abs(uy) * tall;
-    if (far >= clear && !hits(x, y, half, tall, full)) return [x, y];
-    for (let r = Math.max(far, clear); r < clear + 200; r += 10) {
-      const [nx, ny] = [ring.x + ux * r, ring.y + uy * r];
-      if (!hits(nx, ny, half, tall, full)) return [nx, ny];
+  /** 박고 있는 부품에서 박힐 자리까지 이어지는 줄. 누른 만큼 차오른다. 승부수를 재는 동안 누른 정도를 알리는 것은 이 줄뿐이라, 팻말이 물러나도 남는다. */
+  private sinking(battle: Battle, eyes: Eyes): void {
+    const { c } = this;
+    for (const o of offers(battle).filter(sinks)) {
+      const [x, y] = this.find(raised(o), eyes.camera).at;
+      const [sx, sy] = this.find(eyes.seat(o.part.slot), eyes.camera).at;
+      c.line([[x, y], [sx, sy]], { width: 1.6, alpha: 0.7 });
+      c.line([[x, y], [x + (sx - x) * o.full, y + (sy - y) * o.full]], { width: 5, color: LIVE });
+      c.arc(sx, sy, 15, 0, 360, { width: 2, color: LIVE });
     }
-    return [ring.x + ux * Math.max(far, clear), ring.y + uy * Math.max(far, clear)];
+  }
+
+  /** 팻말이 턱이나 상대의 몸, 다른 글에 걸리면 턱의 한가운데에서 먼 쪽으로 밀어낸 자리. 걸리지 않으면 그대로다. 붙박이 계기는 화면의 끝에 있어 밀어낼수록 깊이 들어가므로, 거기 걸리면 상하좌우에서 가장 가까운 빈자리로 옮긴다. */
+  private beside([x, y]: Spot, half: number, tall: number, full: readonly Box[]): Spot {
+    const [l, t, r, b] = this.ring.hold;
+    const [dx, dy] = [x - (l + r) / 2, y - (t + b) / 2];
+    const far = Math.hypot(dx, dy);
+    const { c } = this;
+    const boxes = [...full, ...taken(c)];
+    const push = (ways: readonly Spot[]): Spot | null => {
+      for (let out = 0; out <= PUSH; out += 10) for (const [ux, uy] of ways) {
+        const [nx, ny] = [x + ux * out, y + uy * out];
+        if (Math.abs(nx) + half <= c.wide / 2 && Math.abs(ny) + tall <= c.high / 2 && !hits(nx, ny, half, tall, boxes)) return [nx, ny];
+      }
+      return null;
+    };
+    return push([far > 1 ? [dx / far, dy / far] : [0, -1]]) ?? push([[0, -1], [0, 1], [1, 0], [-1, 0]]) ?? [x, y];
   }
 
   /** 갈 곳. */

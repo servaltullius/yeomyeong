@@ -3,8 +3,8 @@ import * as casts from './casts';
 import * as fittings from './fittings';
 
 const MOULDS = {
-  ring: fittings.ring,
-  bezel: fittings.bezel,
+  jaw: fittings.jaw,
+  rule: fittings.rule,
   lintel: fittings.lintel,
   port: fittings.port,
   yoke: fittings.yoke,

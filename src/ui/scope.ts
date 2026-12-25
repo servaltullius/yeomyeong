@@ -21,9 +21,9 @@ const UNDER = { wide: 3.2, alpha: 0.5 };
 export type Spot = readonly [x: number, y: number];
 export type Align = 'left' | 'center' | 'right';
 interface Ink { color?: string; alpha?: number }
-interface Pen extends Ink { width?: number }
+export interface Pen extends Ink { width?: number }
 interface Type extends Ink { align?: Align; bold?: boolean }
-interface Lay { alpha?: number; /** 돌린 각도(라디안). */ turn?: number; size?: number; /** 가로축으로 눕힌 정도(0~1). 고리가 기울어 보인다. */ tilt?: number; /** 눕히는 축의 각도. */ axis?: number; hub?: Spot }
+interface Lay { alpha?: number; /** 돌린 각도(라디안). */ turn?: number; size?: number; hub?: Spot }
 /** 가로로 좁힌 글자라 한 단계 굵은 것을 쓴다. */
 const WEIGHT = { plain: 600, bold: 800 };
 
@@ -249,7 +249,7 @@ export class Scope {
     g.globalAlpha = alpha * this.veil;
     g.fillStyle = color;
     g.fillText(line, x, y);
-    return this.long(line);
+    return this.long(line, size, bold);
   }
 
   /** 빛깔로 채운 쪽지. 가운데가 x다. 놓치면 안 되는 말에만 쓴다. */
@@ -268,19 +268,14 @@ export class Scope {
     g.fillText(line, x, y + size * 0.03);
   }
 
-  /** 구워 둔 그림을 놓는다. x와 y는 그림의 가운데이고, hub를 주면 그림의 가운데에서 그만큼 떨어진 점이다. 돌리고 눕히는 축도 그 점이다. */
-  put(art: Art | HTMLCanvasElement | null, x: number, y: number, { alpha = 1, turn = 0, size = 1, tilt = 0, axis = 0, hub = [0, 0] }: Lay = {}): void {
+  /** 구워 둔 그림을 놓는다. x와 y는 그림의 가운데이고, hub를 주면 그림의 가운데에서 그만큼 떨어진 점이다. 돌리는 축도 그 점이다. */
+  put(art: Art | HTMLCanvasElement | null, x: number, y: number, { alpha = 1, turn = 0, size = 1, hub = [0, 0] }: Lay = {}): void {
     if (!art || alpha <= 0) return;
     const { g } = this;
     const [w, h] = [wideOf(art) * size, highOf(art) * size];
     g.save();
     g.globalAlpha = alpha * this.veil;
     g.translate(x, y);
-    if (tilt > 0) {
-      g.rotate(axis);
-      g.scale(1, Math.cos((tilt * Math.PI) / 2));
-      g.rotate(-axis);
-    }
     g.rotate(turn);
     g.drawImage(art, -w / 2 - hub[0] * size, -h / 2 - hub[1] * size, w, h);
     g.restore();
@@ -288,13 +283,13 @@ export class Scope {
 
   measure(line: string, size: number, bold = false): number {
     this.g.font = `${bold ? WEIGHT.bold : WEIGHT.plain} ${size}px ${FAMILY}`;
-    return this.long(line);
+    return this.long(line, size, bold);
   }
 
-  /** 지금 글꼴로 쓴 글의 폭. */
-  private long(line: string): number {
+  /** 지금 글꼴로 쓴 글의 폭. 적어 둔 폭은 크기와 굵기로 찾는다. 붓에 물린 글꼴의 이름을 되읽으면 폭을 새로 재는 것만큼 걸린다. */
+  private long(line: string, size: number, bold: boolean): number {
     const { g, widths } = this;
-    const key = `${g.font}|${line}`;
+    const key = `${size}|${bold}|${line}`;
     let width = widths.get(key);
     if (width === undefined) {
       if (widths.size >= WIDTHS) widths.clear();
