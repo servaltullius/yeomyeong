@@ -5,7 +5,7 @@ save/
 .shots/
 sound/out/
 __pycache__/
-# 이용 약관이 소리 파일을 따로 공개하지 못하게 한다. sound/originals.py와 sound/titan/make.py로 다시 만든다
+# 이용 약관이 소리 파일을 따로 공개하지 못하게 한다. sound/originals.py, sound/titan/make.py, sound/score/make.py로 다시 만든다
 src/audio/originals/
 # 왜 만드는지 적은 개인 문서. 이 PC에만 둔다
 docs/intent/

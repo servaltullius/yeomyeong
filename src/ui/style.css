@@ -48,7 +48,7 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 #view, .plate { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .plate { pointer-events: none; }
 /* 멈춘 동안 계기는 물러난다 */
-.plate.dim { opacity: .08; }
+.plate.dim { opacity: 0; }
 .wheel[data-page=pause], .wheel[data-page=notice] { background: rgb(9 13 15 / .6); }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 .portrait { display: block; aspect-ratio: 4 / 3; }
@@ -93,8 +93,19 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 /* 조작표의 틀 밑에 적는다. 다른 화면의 자리에 두면 틀의 아랫변에 걸친다 */
 .cover.pause > small { right: 6.5rem; bottom: 1.1rem; }
 .keys { position: absolute; right: 6rem; top: 50%; translate: 0 -50%; width: 37rem; }
-.keys div { display: flex; align-items: baseline; padding: .2rem 0; font-size: 1.25rem; }
+.keys div { display: flex; align-items: baseline; padding: .14rem 0; font-size: 1.25rem; }
 .keys dt { flex: 0 0 13rem; color: var(--brass); }
+/* 듣는 크기. 황동으로 찬 만큼이 지금 크기이고, 손잡이는 바늘이다. 고리의 안쪽에 든다 */
+.fader { position: absolute; translate: 0 -50%; width: 17rem; display: grid; grid-template-columns: 5.25rem 1fr 2.5rem; align-items: center; column-gap: .75rem; padding: .3rem 0; font-size: 1.25rem; color: var(--dim); text-shadow: 0 0 .4rem var(--dark), 0 0 .2rem var(--dark); }
+.fader:focus-within { color: var(--line); }
+.fader output { color: var(--brass); }
+.fader input { outline: none; appearance: none; width: 100%; height: 1.75rem; margin: 0; background: none; cursor: pointer; }
+.fader input::-webkit-slider-runnable-track { height: .5rem; background: linear-gradient(90deg, var(--brass) calc(var(--at) * 100%), #2c2a25 0); box-shadow: 0 0 0 1px #6b5836; }
+.fader input::-moz-range-track { height: .5rem; background: linear-gradient(90deg, var(--brass) calc(var(--at) * 100%), #2c2a25 0); box-shadow: 0 0 0 1px #6b5836; }
+.fader input::-webkit-slider-thumb { appearance: none; width: .5rem; height: 1.5rem; margin-top: -.5rem; border: 0; border-radius: 0; background: var(--line); box-shadow: 0 0 0 .125rem var(--dark); }
+.fader input::-moz-range-thumb { width: .5rem; height: 1.5rem; border: 0; border-radius: 0; background: var(--line); box-shadow: 0 0 0 .125rem var(--dark); }
+.fader input:focus-visible::-webkit-slider-thumb { background: var(--live); }
+.fader input:focus-visible::-moz-range-thumb { background: var(--live); }
 .cover.notice > h2 { bottom: calc(50% + 1rem); font-size: 2.75rem; line-height: 1.15; font-weight: 800; }
 .cover.notice > p { top: calc(50% - .25rem); }
 

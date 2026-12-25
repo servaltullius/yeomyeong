@@ -15,7 +15,7 @@ const hud = new Hud(ui);
 const store = new Store();
 // 화면의 틀을 굽는 동안 이쪽에서는 거신과 도시를 짓는다. 굽지 못해도 글과 단추는 그대로 쓴다
 const casts = heat(WORDS, SIGNS).catch((error: unknown) => console.error('화면의 틀을 굽지 못했다', error));
-// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 고른 녹음을 미리 받아 둔다. 5MB라 글꼴과 틀이 온 다음에 부른다
+// 소리는 처음 누를 때 켜진다. 그때 바로 나오게 고른 녹음과 음악을 미리 받아 둔다. 모두 15MB가 넘어 글꼴과 틀이 온 다음에 부른다
 void casts.then(() => prefetch(loadPicks()));
 window.addEventListener('pagehide', () => void store.flush());
 

@@ -1,8 +1,10 @@
+import type { Volume } from '../audio/volume';
 import { calm } from '../core/calm';
 import { object } from '../core/words';
 import { LORE } from '../lore';
 import { ENEMY, SLOT } from '../parts/catalog';
 import type { Part } from '../parts/part';
+import { Faders } from '../ui/faders';
 import type { Word } from '../ui/foundry';
 import { menu, type Act } from '../ui/menu';
 import { LETTER, Orrery, type Leaf, type Page } from '../ui/orrery';
@@ -22,7 +24,7 @@ import type { FoeKind, Trait } from './tune';
 
 /** 조작 안내. 처음에는 싸우는 데 꼭 필요한 것만, 나머지는 멈춤 화면에 적는다. */
 const KEYS = [['WASD', '이동'], ['Space', '상승'], ['Shift', '회피'], ['Shift 누르기', '돌격'], ['우클릭 누르기', '모아치기']] as const;
-const MORE = [['좌클릭', '왼팔 무기'], ['우클릭', '오른손 무기'], ['띠에 들 때 Shift', '승부수를 간파한다'], ['맞는 순간 우클릭', '다음 타격이 세진다'], ['회피 중 우클릭', '돌아 나가며 친다'], ['돌격 중 우클릭', '꿰뚫는다'], ['걷어찬 뒤 우클릭', '곧장 내리찍는다'], ['걷어찬 뒤 Space', '높이 솟는다'], ['위에서 우클릭', '내리꽂는다'], ['Q', '어깨 무기'], ['E', '등의 포'], ['F 누르기', '떨어진 부품 박기'], ['R', '수리'], ['Tab', '표적 붙잡기와 놓기'], ['휠', '옆 표적으로']] as const;
+const MORE = [['좌클릭', '왼팔 무기'], ['우클릭', '오른손 무기'], ['띠에 들 때 Shift', '승부수를 간파한다'], ['맞는 순간 우클릭', '다음 타격이 세진다'], ['회피 중 우클릭', '돌아 나가며 친다'], ['돌격 중 우클릭', '꿰뚫는다'], ['걷어찬 뒤 우클릭', '곧장 내리찍는다'], ['걷어찬 뒤 Space', '높이 솟는다'], ['위에서 우클릭', '내리꽂는다'], ['Q', '어깨 무기'], ['E', '등의 포'], ['F 누르기', '떨어진 부품 박기'], ['R', '수리'], ['Tab', '표적 붙잡기와 놓기'], ['휠', '옆 표적으로'], ['M', '음악 끄기와 켜기']] as const;
 
 /** 처음 그 몸이 됐을 때 한 번만 일러 주는, 그때 누르면 나오는 것. */
 const HINTS = { stake: '붉은 원이 띠에 들 때 Shift를 누르면 상대가 무너진다', hit: '맞는 순간에 다시 우클릭하면 다음 타격이 세진다', tear: '떨어지기 전에 F를 누르고 있으면 낚아챈다', dash: '지금 우클릭하면 옆으로 돌아 친다', assault: '돌격하며 우클릭하면 꿰뚫는다', kick: '걷어찬 뒤 우클릭은 내리찍기, Space는 높이 솟기', high: '위에서 우클릭하면 내리꽂는다' } as const;
@@ -164,9 +166,16 @@ export class Hud {
     this.panel('notice', `<h2>${LORE.title}</h2><p>키보드와 마우스로 하는 게임입니다. PC의 Chrome이나 Edge에서 이 주소를 열어 주세요.</p>`, [{ label: '그래도 열기', run: go }]);
   }
 
-  pause(acts: readonly Act[]): void {
+  /** tune은 듣는 크기를 옮길 때마다 부른다. */
+  pause(acts: readonly Act[], volume: Volume, tune: (volume: Volume) => void): void {
     this.plate.classList.add('dim');
-    this.panel('pause', `<h2 class="cast">멈춤</h2><dl class="keys">${[...KEYS, ...MORE].map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('')}</dl>`, acts, { heads: ['멈춤'], small: '그만둬도 뜯은 부품은 가져갑니다' });
+    this.faders = new Faders(volume, tune);
+    this.panel('pause', `<h2 class="cast">멈춤</h2><dl class="keys">${[...KEYS, ...MORE].map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('')}</dl>`, acts, { heads: ['멈춤'], small: '그만둬도 뜯은 부품은 가져갑니다', faders: this.faders });
+  }
+
+  /** 멈춤 화면이 떠 있으면 거기 적힌 크기도 맞춘다. */
+  volume(volume: Volume): void {
+    this.faders?.show(volume);
   }
 
   /** draw가 얻은 부품의 사진을 건다. */
@@ -182,14 +191,14 @@ export class Hud {
     this.panel('notice', `<h2>${title}</h2><p>${message}</p>`, [{ label: '다시 불러오기', run: () => location.reload() }, ...more]);
   }
 
-  private panel(page: Page, html: string, acts: readonly Act[], { heads = [], small = '', record, at = [] }: Partial<Pick<Leaf, 'heads' | 'record'>> & { small?: string; at?: readonly number[] } = {}): void {
+  private panel(page: Page, html: string, acts: readonly Act[], { heads = [], small = '', record, at = [], faders }: Partial<Pick<Leaf, 'heads' | 'record'>> & { small?: string; at?: readonly number[]; faders?: Faders } = {}): void {
     const { cover } = this;
     cover.className = `cover on ${page}`;
     cover.innerHTML = `${html}${small && `<small>${small}</small>`}`;
-    const nav = menu(acts, (i) => this.orrery.aim(i));
-    cover.append(nav);
+    const nav = menu(acts, (i) => this.orrery.aim(i), faders?.inputs);
+    cover.append(nav, ...(faders?.lines ?? []));
     const rows = cover.querySelectorAll<HTMLElement>('.haul li');
-    this.orrery.open({ page, heads, nav, ...(record && { record }), haul: at.map((when, i) => ({ at: when, row: rows[i]! })), more: cover.querySelector<HTMLElement>('.more'), foot: cover.querySelector<HTMLElement>('.foot') });
+    this.orrery.open({ page, heads, nav, ...(record && { record }), ...(faders && { inner: faders.lines }), haul: at.map((when, i) => ({ at: when, row: rows[i]! })), more: cover.querySelector<HTMLElement>('.more'), foot: cover.querySelector<HTMLElement>('.foot') });
     nav.querySelector('button')?.focus({ preventScroll: true });
   }
 
@@ -197,6 +206,7 @@ export class Hud {
     this.plate.classList.remove('dim');
     this.cover.className = 'cover';
     this.cover.innerHTML = '';
+    this.faders = null;
     this.orrery.close();
   }
 
@@ -238,6 +248,7 @@ export class Hud {
   }
 
   private quiet: ReturnType<typeof setTimeout> | undefined;
+  private faders: Faders | null = null;
 
   loot(part: Part): void {
     this.dials.loot(part);

@@ -12,11 +12,11 @@ export const NONE = 'none';
 /** 소리 고르는 방에 늘어놓는 순서. */
 export const GROUPS: readonly { name: string; cues: readonly Cue[] }[] = [
   { name: '무기', cues: [SHOTS.hit, SHOTS.swing, BEDS.charge, SHOTS.ready, SHOTS.flash, SHOTS.omen] },
-  { name: '사격', cues: [SHOTS.gun, SHOTS.volley, SHOTS.missile, SHOTS.brace, SHOTS.cannon, SHOTS.ping, SHOTS.blast, SHOTS.load, SHOTS.empty, SHOTS.lock] },
-  { name: '내 몸', cues: [BEDS.hum, SHOTS.step, SHOTS.dash, SHOTS.rush, BEDS.jet, SHOTS.leap, SHOTS.land, SHOTS.skid, SHOTS.evade, SHOTS.hurt, SHOTS.falter, SHOTS.alert, SHOTS.repair, SHOTS.down] },
-  { name: '적', cues: [SHOTS.tell, SHOTS.lunge, SHOTS.parry, SHOTS.slam, SHOTS.wave, SHOTS.crescent, SHOTS.draw, SHOTS.heave, SHOTS.ignite, SHOTS.collapse, SHOTS.fall, SHOTS.explode, SHOTS.wreck] },
+  { name: '사격', cues: [SHOTS.gun, SHOTS.volley, SHOTS.missile, SHOTS.brace, SHOTS.cannon, SHOTS.ping, SHOTS.whiz, SHOTS.blast, SHOTS.load, SHOTS.empty, SHOTS.lock] },
+  { name: '내 몸', cues: [BEDS.hum, SHOTS.step, SHOTS.dash, SHOTS.spool, SHOTS.rush, BEDS.jet, SHOTS.leap, SHOTS.land, SHOTS.skid, SHOTS.evade, SHOTS.hurt, SHOTS.falter, SHOTS.alert, SHOTS.repair, SHOTS.sear, SHOTS.down] },
+  { name: '적', cues: [BEDS.moan, BEDS.whir, SHOTS.heed, SHOTS.tell, SHOTS.lunge, SHOTS.parry, SHOTS.slam, SHOTS.wave, SHOTS.crescent, SHOTS.draw, SHOTS.heave, SHOTS.ignite, SHOTS.collapse, SHOTS.fall, SHOTS.explode, SHOTS.wreck] },
   { name: '부품', cues: [SHOTS.seam, SHOTS.crack, SHOTS.tear, SHOTS.drop, SHOTS.shard, BEDS.bore, SHOTS.graft, SHOTS.mount, SHOTS.refit] },
-  { name: '도시', cues: [BEDS.wind, SHOTS.sigh, SHOTS.toll, SHOTS.gate] },
+  { name: '도시', cues: [BEDS.wind, SHOTS.far, SHOTS.sigh, SHOTS.toll, SHOTS.gate] },
   { name: '화면', cues: [SHOTS.tick, SHOTS.seat, SHOTS.rent, SHOTS.trace] },
 ];
 export const CUES: readonly Cue[] = GROUPS.flatMap((g) => g.cues);

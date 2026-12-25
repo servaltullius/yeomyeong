@@ -36,9 +36,9 @@ function download(url: string): Promise<ArrayBuffer | null> {
 /** 이 컴퓨터에 파일이 있는 녹음인가. */
 export const has = (name: string): boolean => REELS.has(name);
 
-/** 녹음 파일을 미리 내려받는다. 처음 누르기 전에 불러 두면 첫 소리부터 나온다. */
-export function fetchTapes(names: readonly string[]): void {
-  for (const url of new Set(names.flatMap((name) => REELS.get(name) ?? []).map((path) => reels[path]!.url))) void download(url);
+/** 녹음 파일을 미리 내려받는다. 처음 누르기 전에 불러 두면 첫 소리부터 나온다. 다 받거나 못 받으면 끝난다. */
+export async function fetchTapes(names: readonly string[]): Promise<void> {
+  await Promise.all([...new Set(names.flatMap((name) => REELS.get(name) ?? []).map((path) => reels[path]!.url))].map(download));
 }
 
 /** 녹음을 이름으로 꺼내는 자리. 부른 것만 받아 풀고, 다 푼 것부터 into에 채운다. */
@@ -54,15 +54,23 @@ export class Shelf {
   read(name: string): Promise<boolean> {
     let job = this.jobs.get(name);
     if (!job) {
-      job = Promise.all((REELS.get(name) ?? []).map((path) => this.open(path))).then((all) => {
+      const mine = Promise.all((REELS.get(name) ?? []).map((path) => this.open(path))).then((all) => {
         const takes = all.filter((b) => b !== null);
+        // 읽는 사이에 버린 것은 채우지 않는다
+        if (this.jobs.get(name) !== mine) return false;
         if (takes.length > 0) this.into.set(name, takes);
         else this.jobs.delete(name);
         return takes.length > 0;
       });
-      this.jobs.set(name, job);
+      this.jobs.set(name, (job = mine));
     }
     return job;
+  }
+
+  /** 풀어 둔 것을 버린다. 받아 둔 파일은 남아, 다시 부르면 풀기만 한다. */
+  drop(name: string): void {
+    this.jobs.delete(name);
+    this.into.delete(name);
   }
 
   private async open(path: string): Promise<AudioBuffer | null> {

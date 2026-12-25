@@ -64,6 +64,10 @@ const BEAR = { near: 0.3, look: 0.42, fov: 7, in: 15, out: 2.6, grip: 0.85, full
 const BULK = 1.4;
 /** 연출 시점이 이만큼 덮으면 평소 시점은 보이지 않는다. */
 const UNSEEN = 0.98;
+/** 두 시점 사이의 곧은 길이 여명에게 이만큼(m) 다가서면 여명을 돌아서 간다. CLOSEST까지 다가서면 온전히 돈다. */
+const BERTH = 32;
+/** 놓아줄 수 있는 연출 시점에서 여명을 이보다 많이(rad) 돌아야 돌아올 수 있으면, 휘둘러 돌지 않고 끊어서 돌아온다. */
+const SWEEP = 1.75;
 
 /** at을 hero를 가운데로 a만큼 돌린다. */
 function swing(at: Vector3, hero: Vector3, a: number): void {
@@ -71,6 +75,21 @@ function swing(at: Vector3, hero: Vector3, a: number): void {
   at.x = hero.x + x * Math.cos(a) + z * Math.sin(a);
   at.z = hero.z + z * Math.cos(a) - x * Math.sin(a);
 }
+/** body에서 볼 때 a에서 b까지 도는 각도. */
+const around = (body: Vector3, a: Vector3, b: Vector3): number => wrapAngle(Math.atan2(b.x - body.x, b.z - body.z) - Math.atan2(a.x - body.x, a.z - body.z));
+
+/** 카메라 p를 to로 k만큼 옮긴다. 곧은 길이 여명(body)을 뚫거나 코앞을 스치면, 거리를 지키며 둘레를 돌아간다. */
+function skirt(p: Vector3, to: Vector3, k: number, body: Vector3): void {
+  const [ax, az, dx, dz] = [p.x - body.x, p.z - body.z, to.x - p.x, to.z - p.z];
+  const s = clamp(-(ax * dx + az * dz) / Math.max(dx * dx + dz * dz, 1e-6), 0, 1);
+  const bend = smooth((BERTH - Math.hypot(ax + dx * s, az + dz * s)) / (BERTH - CLOSEST));
+  const angle = Math.atan2(ax, az) + around(body, p, to) * k;
+  const away = lerp(Math.hypot(ax, az), Math.hypot(to.x - body.x, to.z - body.z), k);
+  p.lerp(to, k);
+  p.x = lerp(p.x, body.x + Math.sin(angle) * away, bend);
+  p.z = lerp(p.z, body.z + Math.cos(angle) * away, bend);
+}
+
 /** 연출 시점이 t초째에 평소 시점을 덮는 정도(0~1). */
 function cover(s: Shot, t: number): number {
   if (t < s.in) return smooth(t / Math.max(s.in, 1e-3));
@@ -227,16 +246,17 @@ export class Chase {
       this.cross += ((this.crossing ? 1 : 0) - this.cross) * follow(4, dt);
       const off = lerp(FLANK.far, FLANK.near, smooth(1 - (d - FLANK.from) / FLANK.span));
       const behind = to + this.freeYaw + this.aside + off;
-      // 오가는 길의 양옆 가운데 지금 서 있는 쪽에 가까운 곳
-      const beside = to + (wrapAngle(this.yaw - to) < 0 ? -1.4 : 1.4);
+      // 연출 시점에 가려 있는 동안에는 미리 돌아가 있는다. 여명이 적을 지나친 뒤라면, 뒤처진 채로 되돌아오다가 여명의 몸을 뚫고 지나간다
+      const away = this.staged > UNSEEN;
+      // 오가는 길의 양옆 가운데 지금 서 있는 쪽에 가까운 곳. 연출 시점이면 그 카메라가 선 쪽이다
+      const { position: eye } = this.camera;
+      const beside = to + (wrapAngle((away ? Math.atan2(hero.x - eye.x, hero.z - eye.z) : this.yaw) - to) < 0 ? -1.4 : 1.4);
       const want = this.crossing ? beside : behind;
       this.ease = this.rounding ? 1 : this.ease * Math.exp(-ROUND.back * dt);
       const turn = wrapAngle(want - this.yaw) * follow((this.crossing ? 3.5 : lerp(6, ROUND.slow, this.ease)) * free, dt);
       const orbit = Math.min(Math.abs(wrapAngle(to - this.bearingTo)) / Math.max(dt, 1e-4), SPIN.hug) * smooth((d - SPIN.apart[0]) / (SPIN.apart[1] - SPIN.apart[0]));
       this.bearingTo = to;
       this.swirl += (orbit - this.swirl) * follow(SPIN.sure, dt);
-      // 연출 시점에 가려 있는 동안에는 미리 돌아가 있는다. 여명이 적을 지나친 뒤라면, 뒤처진 채로 되돌아오다가 여명의 몸을 뚫고 지나간다
-      const away = this.staged > UNSEEN;
       const most = lerp(Math.max(SPIN.free, this.swirl * SPIN.more * (1 - this.ease)), SPIN.round, this.ease) * dt;
       this.yaw = wrapAngle(this.yaw + (away ? wrapAngle(want - this.yaw) : clamp(turn, -most, most)));
       // 적이 앞뒤로 오가는 동안에는 화면에 보이는 대로 움직인다
@@ -281,7 +301,13 @@ export class Chase {
     const cast = (s: Shot, t: number, k: number): void => {
       const from = (typeof s.at === 'function' ? s.at() : s.at).clone();
       if (s.drift) from.addScaledVector(s.drift, t);
-      p.lerp(from, k);
+      // 멀리 돌아와야 하면 물러나는 첫 장에서 끊는다
+      if (own === 1 && s.yields && k < 1 && t > s.in + s.hold && this.staged > UNSEEN && Math.abs(around(hero, from, p)) > SWEEP) {
+        if (s === this.shot) this.shot = null;
+        else this.prior = null;
+        return;
+      }
+      skirt(p, from, k, hero);
       const seen = typeof s.look === 'function' ? s.look() : s.look;
       q.lerp(seen, k);
       this.sight.lerp(seen, k);
@@ -357,9 +383,8 @@ export class Chase {
 
   /** 여명과 카메라 사이에 건물이 끼면 여명 쪽으로 당긴다. 여명이 카메라 쪽으로 튀어도 CLOSEST보다 가까워지지 않는다. */
   private unblocked(dt: number, hero: Vector3): Vector3 {
-    if (!this.terrain) return this.at.clone();
     const eye = new Vector3(hero.x, hero.y + EYE, hero.z);
-    const touch = this.terrain.strike(eye, this.at, BULK);
+    const touch = this.terrain?.strike(eye, this.at, BULK);
     const want = touch ? Math.min(Math.max(touch.s, CLOSEST / Math.max(eye.distanceTo(this.at), CLOSEST)), 1) : 1;
     this.pull += (want - this.pull) * follow(want < this.pull ? 18 : 2.6, dt);
     const p = eye.clone().lerp(this.at, this.pull);

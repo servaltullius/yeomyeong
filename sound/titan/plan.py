@@ -338,6 +338,37 @@ sigh = [
     [rec('sigh', 2), pro(THUNDER, 7, 3.6, -4, rise=.6, high=300, hold=1.6, fall=9, out=.8), raw('collapse', 2, .4, 3, -5, rate=.5, rise=.4, high=380, hold=1, fall=10, out=.7)],
 ]
 
+# 도시 어딘가의 기계. 문, 사슬, 증기가 번갈아 난다. 높은 소리는 먼 길에서 닳아 없다
+far = [
+    *([raw('far_door', n, 0, 5, 0, high=1800, fall=2), pro(THUNDER, 1.1, 3, -12, rise=.4, high=300, fall=9, out=.8)] for n in (1, 3, 4)),
+    [raw('far_chain', 1, 1.2, 5.5, 0, high=1800), pro(CHAIN, 0, 1.6, -11, at=1.1, high=1100, rise=.1, out=.5)],
+    [raw('far_chain', 4, .6, 7, 0, high=1800, out=.8)],
+    [raw('far_vent', 2, .1, 5, 0, high=1900, out=.8), raw('far_door', 2, 0, 3, -8, at=.05, rate=.8, high=700)],
+    [raw('far_vent', 1, .3, 5, 0, high=1700, rate=.9, out=.8), pro(COG, .055, .3, -8, rate=.6, high=1200, fall=30)],
+]
+# 맞지 않고 곁을 스쳐 가는 포탄. 가장 가까운 순간이 0.1초쯤에 오게 앞을 자른다
+whiz = [
+    [raw('whiz', 1, .36, .8, 0, rise=.05, hold=.12, fall=26), pro(GUST, .1, .5, -12, at=.02, low=300, high=3500, rise=.05, fall=20)],
+    [raw('whiz', 2, .3, .8, 0, rise=.05, hold=.12, fall=26)],
+    [raw('whiz', 3, .14, .8, 0, rise=.05, hold=.12, fall=26), pro(EPIC, .3, .5, -10, low=200, high=3000, rise=.08, fall=22)],
+    [raw('whiz', 4, .36, .8, 0, rise=.05, hold=.12, fall=26), pro(BLADE, .02, .5, -9, low=200, high=3000, rise=.05, fall=22)],
+]
+# 등의 관이 부풀다 끊긴다. 바로 뒤에 분사가 터진다
+spool = [
+    [raw('spool', 2, .09, .28, 0, high=4500, rise=.03, out=.07), pro(GEARS, 0, .3, -6, rate=1.1, high=3500, rise=.05)],
+    [raw('spool', 3, .16, .28, 0, high=4500, rise=.03, out=.07), pro(GEARS, .2, .3, -6, rate=1.2, high=3500, rise=.05)],
+]
+# 유물이 쥔 몸을 태운다. 지져지는 쇠 밑에서 몸통이 한 번 운다
+sear = [
+    [raw('sear', 2, .3, 1.5, 0, high=6000, rise=.01, fall=9, out=.3), pro(THUD, 0, None, -3), pro(GROAN, .1, .9, -10, at=.05, high=2500, fall=14)],
+    [raw('sear', 4, 0, 1.4, 0, high=5500, rate=.9, fall=6, out=.3), raw('sear', 1, .34, .6, -4, fall=16), pro(GROAN, .1, .9, -10, at=.05, rate=.9, high=2500, fall=14)],
+]
+# 상대의 톱니가 내 버릇에 맞춰 다시 물린다
+heed = [
+    [raw('heed', 3, 1.02, 1.1, 0, high=4500, hold=.5, fall=14, out=.2), pro(COCK, .19, .3, -5, at=.29, rate=.8, high=3500, fall=30)],
+    [raw('heed', 1, 1.2, 1.2, 0, high=4500, hold=.5, fall=14, out=.2), pro(COG, .055, .2, -5, at=.34, rate=.75, high=3000, fall=30)],
+]
+
 # 부딪는 첫 순간이 앞서야 하는 것: 0.1초 뒤부터 줄이는 폭(dB). 큰 녹음은 저음이 0.3초쯤에야 부풀어, 그대로 두면 늦게 맞은 것처럼 들린다
 PUNCH = {
     'hit': 2, 'hit_big': 5, 'hit_max': 5, 'slam': 4, 'land': 5, 'cannon': 4, 'step': 2, 'wreck': 4, 'drop': 3, 'drop_big': 4, 'graft': 3, 'blast': 1, 'blast_big': 4, 'explode': 2,
@@ -351,6 +382,9 @@ BEDS = {
     'charge': ([rec('charge', 1, 0, 6, 0, again=.7, low=120), Cut('org/charge_rev_01', 0, 6, 0, high=1400, again=2.1), raw('rush', 3, .5, 6, -3, rise=.7, high=500)], 2.1, 3.5, []),
     'bore': ([rec('bore', 1, 0, 3.4, 0, again=.7), pro(FACTORY, 5.15, 3.4, -2, rise=.15, high=3500), raw('tear', 1, .1, 1.2, -7, rate=.8, rise=.1, low=120, fall=10)], .7, 2.3, []),
     'hum': ([pro(FACTORY, .6, 8.1, 0, rate=.8, high=700), raw('rush', 1, 3, 5.5, -9, rate=.65, high=160)], 0, 7.68, [rec('hum', 1, 0, 7.68, -2, out=.001, rise=.001)]),
+    # 상대의 몸. 묵언은 무겁게 갈리는 화로이고 잔광은 가볍고 빠르게 도는 태엽이다. 작은 스피커에서도 들리게 가운데 소리를 섞는다
+    'moan': ([raw('moan', 1, 0, 9.3, 0, high=1500), raw('moan', 4, 0, 9.3, -3, high=1500), pro(FACTORY, 1, 9.3, -5, rate=.62, low=140, high=1600, rise=.2), pro(RUST, .1, 9.3, -11, rate=.7, low=200, high=2200, again=.1)], .3, 8.6, []),
+    'whir': ([raw('whir', 2, 0, 9.3, 0, high=3200), raw('whir', 1, 0, 9.3, -6, low=300, high=2600, rate=.85, again=.1), pro(FACTORY, 3, 9.3, -3, rate=1.25, low=160, high=2600, rise=.2, again=.5), rec('hum', 1, 0, 9.3, -9, rate=1.5, low=200, high=3000, again=0)], .3, 8.6, []),
 }
 
 # 자리 이름: (변형들, 음질, 한 귀짜리인가). 잦고 짧은 것은 한 귀로 담아 내려받는 양을 줄인다
@@ -365,4 +399,5 @@ SOUNDS = {
     'falter': (falter, 4, False), 'down': (down, 4, False), 'brace': (brace, 4, True), 'load': (load_, 4, True), 'drop': (drop, 4, False), 'drop_big': (drop_big, 4, False), 'mount': (mount, 5, False),
     'empty': (empty, 4, True), 'lock': (lock, 4, True), 'tick': (tick, 4, True), 'seat': (seat, 4, True), 'alert': (alert, 4, True), 'repair': (repair, 4, False), 'sigh': (sigh, 3, False),
     'refit': (refit, 4, False), 'shard': (shard, 4, True), 'toll': (toll, 4, False),
+    'far': (far, 3, False), 'whiz': (whiz, 4, False), 'spool': (spool, 4, False), 'sear': (sear, 4, False), 'heed': (heed, 4, True),
 }

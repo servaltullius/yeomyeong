@@ -6,3 +6,17 @@ export function front(name: string, names: ReadonlySet<string>): boolean {
   const [cue, take] = name.split('_');
   return take === 'titan' || (take === 'brass' && !names.has(`${cue}_titan`));
 }
+
+/** 배포본이 소리를 나누어 담는 묶음. 음악은 크므로 함께 나는 장면끼리 묶어, 싸움의 소리를 다 받은 뒤에 차례로 받는다. */
+export const CRATES = ['front', 'rest', 'home', 'raid', 'duel'] as const;
+export type Crate = (typeof CRATES)[number];
+/** 곡마다 담는 묶음. */
+const SCENES: Readonly<Record<string, Crate>> = { hearth: 'home', march: 'raid', press: 'raid', mute: 'duel', after: 'duel', second: 'duel', won: 'duel', lost: 'duel' };
+
+export function crate(name: string, names: ReadonlySet<string>): Crate {
+  const [cue, song = ''] = name.split('_');
+  if (cue !== 'song') return front(name, names) ? 'front' : 'rest';
+  const scene = SCENES[song];
+  if (!scene) throw new Error(`${name}: 어느 장면의 곡인지 front.ts에 적어야 합니다`);
+  return scene;
+}

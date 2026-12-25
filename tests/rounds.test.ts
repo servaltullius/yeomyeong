@@ -19,6 +19,28 @@ function lands(from: Vector3, dir: Vector3, foe: Mark, fps: number): boolean {
   return hit;
 }
 
+describe('곁을 지나가는 탄', () => {
+  const by = (at: Vector3, terrain = new Terrain(open(500))) => {
+    const rounds = new Rounds();
+    rounds.launch('foe', { ...CANNONS.after.round, speed: 100 }, at, at, new Vector3(0, 0, 1));
+    return rounds.passing(slight(new Vector3()), 0.1, terrain);
+  };
+
+  it('비켜 갈 것만, 가장 가까워지기 직전에 몸의 겉에서 잰 거리와 함께 알린다', () => {
+    const [near] = by(new Vector3(6, 9, -5));
+    expect(near!.at.z).toBeCloseTo(0);
+    expect(near!.gap).toBeCloseTo(6 - 2.3 - CANNONS.after.round.girth);
+    // 맞을 것, 아직 먼 것, 이미 지나간 것
+    for (const at of [new Vector3(1, 9, -5), new Vector3(0, 15, -5), new Vector3(0, 3, -5), new Vector3(6, 9, -40), new Vector3(6, 9, 5)]) expect(by(at), at.toArray().join()).toEqual([]);
+  });
+
+  it('여명에게 닿기 전에 벽에 막힐 것은 세지 않는다', () => {
+    const wall = new Terrain({ ...open(500), blocks: [{ x: 6, z: -3, w: 8, d: 1, yaw: 0, low: 0, top: 30 }] });
+    expect(by(new Vector3(6, 9, -8), wall)).toEqual([]);
+    expect(by(new Vector3(6, 9, -8))).toHaveLength(1);
+  });
+});
+
 describe('하늘로 넘겨 던진 황동', () => {
   /** 땅에서 쳐올려 time초 뒤에 지붕 위의 표적에 떨어지게 하고, 걸음마다 알려 준 남은 시간과 실제로 맞은 시각을 모은다. aside만큼 빗나가게 던진다. */
   const fall = (aside: number, foe = mark(new Vector3(0, 30, 40)), time = 3): { told: { t: number; left: number }[]; hit: number | null } => {

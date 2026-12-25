@@ -81,7 +81,7 @@ const RAID_LIGHT = 0xff7040;
 const TONE_LIGHT = 0x86ffd6;
 const FURNACE_LIGHT = 0xffa64a;
 /** 같은 소리가 이보다 촘촘하면 하나로 친다(초). */
-const CROWD = { ping: 0.05, blast: 0.05, gun: 0.03, volley: 0.03, missile: 0.05, step: 0.06, land: 0.12, lunge: 0.2, draw: 0.3, heave: 0.3, mount: 0.12, hit: 0.3, slam: 0.15, wreck: 0.05 } as const;
+const CROWD = { ping: 0.05, blast: 0.05, gun: 0.03, volley: 0.03, missile: 0.05, step: 0.06, land: 0.12, lunge: 0.2, draw: 0.3, heave: 0.3, mount: 0.12, hit: 0.3, slam: 0.15, wreck: 0.05, whiz: 0.35, sear: 0.6 } as const;
 /** 모아치기가 터지기 이만큼 앞서 돌이 먼저 튀고, 이만큼 앞에서 모든 소리가 끊긴다(초). */
 const OMEN = 0.26;
 const STILL = 0.09;
@@ -97,6 +97,14 @@ const LATE = 0.45;
 const HUSHED = 0.3;
 /** 먼 도시의 기계가 숨 쉬는 간격(초). */
 const SIGH = [25, 70] as const;
+/** 도시 어딘가에서 문과 사슬과 증기가 우는 간격(초). */
+const FAR = [8, 20] as const;
+/** 적의 탄이 몸의 겉에서 이만큼(m) 안쪽으로 비켜 가면 스치는 소리가 난다. ahead는 가장 가까운 순간보다 앞서 거는 때다(초). */
+const WHIZ = { reach: 9, ahead: 0.1 };
+/** 탄의 종류마다 스치는 소리의 세기. 적지 않은 것은 1이다. */
+const HEFT: Partial<Record<RoundKind, number>> = { slug: 0.55, pellet: 0.55, bolt: 0.8, torpedo: 1.6, shell: 1.7, rail: 1.7 };
+/** 상대의 몸이 가만히 서 있을 때 들리는 크기. 온 힘으로 움직일 때를 1로 친다. */
+const IDLING = 0.45;
 /** 내가 쏘는 동안 남의 연발은 이만큼만 들린다. */
 const UNDER = 0.45;
 /** 소리가 한쪽 귀로 쏠리는 한도와, 이보다 가까우면 방향을 눌러 두는 거리(m). */
@@ -252,6 +260,11 @@ export class Show {
   purr = 0;
   private purred = 0;
   private sighIn: number = SIGH[0];
+  private farIn: number = FAR[0];
+  /** 상대의 몸이 도는 소리의 크기. */
+  private growl = 0;
+  /** 스치는 소리를 이미 낸 탄. */
+  private readonly passed = new WeakSet<Round>();
   private readonly hitLight = new PointLight(0xff8a3c, 0, 90, 1.7);
   private readonly bladeLight = new PointLight(TONE_LIGHT, 0, 60, 1.7);
   /** 아궁이 불빛. 증기를 뿜을 때 몸의 뒤쪽과 바닥의 눈을 물들인다. */
@@ -862,6 +875,7 @@ export class Show {
       }
       case 'read':
         hud.say(LORE.calls.read[e.habit]);
+        this.hear('heed', 1, this.foe.position);
         break;
       case 'ward': {
         const p = this.foe.position;
@@ -1026,6 +1040,7 @@ export class Show {
         break;
       case 'sear':
         this.flaws.set(e.slot, FLAW.flash);
+        this.crowd('sear', 1);
         break;
       case 'absolve': {
         // 조금씩 돌아오는 것까지 알리면 시끄럽다
@@ -1102,6 +1117,7 @@ export class Show {
         this.tread(e);
         break;
       case 'spool':
+        this.hear('spool');
         this.burst = Math.max(this.burst, 0.5);
         this.clouds.puff({ kind: 'flash', at: this.behind(3), life: 0.24, size: [1, 4], color: BREATH });
         this.steam(this.behind(3), UP, 4, 9, 2);
@@ -1479,10 +1495,37 @@ export class Show {
     const { graft } = battle.hero;
     sound?.drive({ jet: boost, charge, hum: this.purred * (charge > 0 ? HUSHED : 1), bore: battle.grafting && graft ? Math.max(graft.t / GRAFT.seconds, 0.03) : 0 });
     if (!sound) return;
+    this.prowl(real, battle, sound);
+    this.farIn -= real;
+    if (this.farIn <= 0) {
+      this.farIn = lerp(...FAR, Math.random());
+      sound.play('far', 1, { near: lerp(0.5, 1, Math.random()), pan: lerp(-0.9, 0.9, Math.random()) });
+    }
     this.sighIn -= real;
     if (this.sighIn > 0) return;
-    this.sighIn = SIGH[0] + Math.random() * (SIGH[1] - SIGH[0]);
+    this.sighIn = lerp(...SIGH, Math.random());
     sound.play('sigh', 1, { near: 1, pan: 0 });
+  }
+
+  /** 상대의 몸이 도는 소리. 서 있기만 해도 들리고, 움직이거나 분사하거나 힘을 모을수록 커진다. 보지 않아도 어디 있는지 안다. */
+  private prowl(real: number, battle: Battle, sound: Synth): void {
+    const { foe, rival } = this;
+    const alive = rival.shown && battle.foeAlive;
+    const { x, z } = foe.velocity;
+    const effort = clamp(Math.max(Math.hypot(x, z) / 42, foe.pose.bo * 0.8, battle.stake?.near ?? 0, battle.foe.mode === 'attack' ? 0.7 : 0), 0, 1);
+    this.growl += ((alive ? lerp(IDLING, 1, effort) : 0) - this.growl) * follow(5, real);
+    const [mine, other] = rival.kind === 'mute' ? (['moan', 'whir'] as const) : (['whir', 'moan'] as const);
+    sound.drive({ [mine]: this.growl, [other]: 0 });
+    if (alive) sound.place(mine, this.bearing(foe.heart(new Vector3())));
+  }
+
+  /** 맞지 않고 곁을 지나가는 적의 탄. 소리가 가장 커지는 때와 스치는 때가 맞게 조금 앞서 낸다. */
+  private brush(battle: Battle): void {
+    for (const { round, at, gap } of battle.passing(WHIZ.ahead)) {
+      if (gap > WHIZ.reach || this.passed.has(round)) continue;
+      this.passed.add(round);
+      this.crowd('whiz', (HEFT[round.spec.kind] ?? 1) * lerp(1.1, 0.5, gap / WHIZ.reach), at);
+    }
   }
 
   /** 쏜 쪽과 탄의 종류마다 다른 빛. 여명의 어깨 포와 칼이 날린 것은 음조로 빛난다. */
@@ -1914,6 +1957,7 @@ export class Show {
     this.rival.debris.update(dt);
     this.squad.debris.update(dt);
     this.tracers.trace(this.now, battle.rounds, this.tint);
+    this.brush(battle);
   }
 
   /** 가는 쪽의 반대로 뿜는다. 제동할 때는 가는 쪽으로 뿜는다. */

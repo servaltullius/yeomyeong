@@ -1,0 +1,34 @@
+{
+  "hearth": {
+    "seconds": 130,
+    "prompt": "Sparse, lonely, slow instrumental, 62 BPM, C minor, for bowed metal plates, a distant solo low horn, wheezing bellows of an old harmonium and a few felted low piano notes, with long silences between phrases in a huge cold stone hall. Melancholy and ancient, quiet, wide and natural, with warm midrange rather than constant sub bass. Exclude percussion, synthesizer pads, arpeggios, bells, chimes, glockenspiel, strings swells, choir and vocals."
+  },
+  "march": {
+    "seconds": 120,
+    "prompt": "Tense, patient marching underscore instrumental, 125 BPM felt in half time, 4/4, C minor, with a slow iron piston pulse, muffled bass drum, soft low bowed double basses holding C against F sharp, a lone distant low horn and faint ratchets like a giant clockwork walking through an empty city. Restrained, wide and cold with plenty of space, steady level from start to end with no intro and no outro. Exclude synthesizers, arpeggios, bells, chimes, glockenspiel, hi-hats, electric guitar, choir, heroic melody and vocals."
+  },
+  "press": {
+    "seconds": 120,
+    "prompt": "Driving percussion-led combat instrumental, 125 BPM, 4/4, C minor, with pounding low toms, struck iron pipes, hammered boiler plates, a chugging double bass and bass clarinet riff on C, D flat and F sharp, and short low trombone stabs. Relentless, gritty, dry mix with clear rhythm and little melody, steady intensity from start to end with no intro and no outro. Exclude synthesizers, arpeggios, bells, chimes, glockenspiel, hi-hats, electric guitar, choir, heroic melody, trailer risers and vocals."
+  },
+  "mute": {
+    "seconds": 120,
+    "prompt": "Dark ritual industrial orchestral battle instrumental, 125 BPM, 4/4, C minor, built on huge taiko, anvils and struck boiler plates under a relentless ostinato of contrabassoon, bowed double basses and snarling low trombones that keeps leaning on the F sharp tritone. Dry, close, very heavy mix with iron ratchets ticking sixteenth notes far in the back and short dead stops before some downbeats, steady intensity from start to end with no long intro and no outro. Exclude synthesizers, arpeggios, bells, chimes, glockenspiel, electric guitar, choir, heroic melody, trailer risers and vocals."
+  },
+  "after": {
+    "seconds": 120,
+    "prompt": "Fast, predatory modern chamber battle instrumental, 125 BPM, 4/4, C minor, with low strings playing col legno and slashing sul ponticello, muted trombone stabs, bass drum, scraped sheet metal and skittering iron and wooden ratchets in restless syncopated sixteenth notes that circle the F sharp tritone. Dry, close, aggressive mix with sudden one-beat silences, steady intensity from start to end with no long intro and no outro. Exclude synthesizers, arpeggiators, bells, chimes, glockenspiel, electric guitar, choir, heroic melody, trailer risers and vocals."
+  },
+  "second": {
+    "seconds": 120,
+    "prompt": "Colossal, desperate final-phase battle instrumental, 125 BPM, 4/4, C minor, opening at full force on the first beat: massed low brass and tuba clusters grinding between C and F sharp, double-time taiko and anvils, distorted bowed basses and a wordless low male choir chanting one held drone note. Heavy, crushing, dense but dry mix that never drops below full intensity, with no intro and no outro. Exclude synthesizers, arpeggios, bells, chimes, glockenspiel, electric guitar, heroic major-key melody, trailer risers and lyrics."
+  },
+  "won": {
+    "seconds": 14,
+    "prompt": "A single short closing cadence instrumental starting immediately on one enormous anvil and taiko strike, then massed low brass resolving slowly from C minor to an open C major chord, bowed metal shimmering underneath, and a long natural decay into silence. Solemn relief after a battle, heavy and dignified, no rhythm after the first hit. Exclude synthesizers, bells, chimes, glockenspiel, trumpets fanfare, choir, risers and vocals."
+  },
+  "lost": {
+    "seconds": 14,
+    "prompt": "A single short defeat cadence instrumental starting immediately: low trombones and bowed double basses sag slowly downward by semitones from F sharp to C, a groaning strained metal plate underneath, three slowing muffled bass drum beats like a failing engine, then a long decay into silence. Bleak, heavy and quiet, no melody. Exclude synthesizers, bells, chimes, glockenspiel, piano, choir, risers and vocals."
+  }
+}

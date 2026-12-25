@@ -45,7 +45,7 @@ export class Room {
   ) {
     this.root.className = 'room';
     this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-label', '소리 고르기');
+    this.root.setAttribute('aria-label', '효과음 고르기');
     this.root.hidden = true;
     parent.append(this.root);
     window.addEventListener('keydown', (e) => this.key(e));

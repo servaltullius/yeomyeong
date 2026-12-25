@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { front } from './src/audio/front.ts';
+import { crate, CRATES } from './src/audio/front.ts';
 
 const FILE = fileURLToPath(new URL('./src/audio/choices.json', import.meta.url));
 const SAVE = fileURLToPath(new URL('./save/', import.meta.url));
@@ -157,7 +157,7 @@ function stock() {
 }
 
 /**
- * 소리 파일 목록(virtual:reels). 개발 서버는 파일마다 주소를 주고, 배포본은 두 묶음으로 합친다. 앞 묶음은 고르지 않았을 때 나는 소리, 뒤 묶음은 나머지 안이다.
+ * 소리 파일 목록(virtual:reels). 개발 서버는 파일마다 주소를 주고, 배포본은 몇 묶음으로 합친다. 무엇을 어느 묶음에 담는지는 src/audio/front.ts가 정한다.
  * originals의 이용 약관은 게임에 넣는 것만 허락하고 소리 파일로 내주는 것은 막는다. 받아 오는 횟수도 준다.
  */
 function reels() {
@@ -181,12 +181,12 @@ function reels() {
       }
     }
     const names = new Set(files.map((f) => f.name));
-    return [true, false].map((first) => {
+    return CRATES.map((box) => {
       const parts = [];
       const slices = {};
       let at = 0;
       for (const { path, name, bytes } of files) {
-        if (front(name, names) !== first) continue;
+        if (crate(name, names) !== box) continue;
         parts.push(bytes);
         slices[path] = [at, (at += bytes.length)];
       }

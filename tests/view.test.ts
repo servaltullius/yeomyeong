@@ -7,6 +7,8 @@ import { IDLE, make } from './ring';
 
 const motion = { matches: false };
 let ChaseClass: typeof Chase;
+/** 카메라가 여명의 가슴에 다가서도 되는 끝(m). */
+const CLOSEST = 22;
 let TrailClass: typeof import('../src/fx/trail').Trail;
 
 beforeAll(async () => {
@@ -128,6 +130,135 @@ describe('적을 잡은 카메라', () => {
     });
     expect(near).toBeGreaterThan(20);
     expect(lost).toBe(0);
+  });
+
+  it('연출 시점에서 어느 쪽으로 돌아오든 여명의 몸을 스치지 않고, 휘두르듯 돌지 않는다', () => {
+    const [hero, still] = [new Vector3(), new Vector3()];
+    const chest = new Vector3(0, 10, 0);
+    // 꿰뚫고 지나가 돌아선 여명을 오른쪽 앞에서 보는 사이에, 상대는 다시 파고들어 어디에나 가 있을 수 있다
+    for (const crossing of [false, true]) {
+      for (const gap of [14, 25, 40]) {
+        for (let way = 0; way < 360; way += 20) {
+          const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+          const chase = new ChaseClass(camera);
+          const foe = new Vector3(0, 0, -20);
+          chase.snap(0, hero);
+          chase.crossing = crossing;
+          const eye = new Vector3();
+          let [near, turned] = [Infinity, 0];
+          const step = (seconds: number): void => {
+            for (let i = 0; i < seconds * 60; i++) {
+              eye.copy(camera.position);
+              chase.update(1 / 60, hero, still, foe, 0, 0, 0);
+              const swung = Math.abs(wrapAngle(Math.atan2(camera.position.x, camera.position.z) - Math.atan2(eye.x, eye.z)));
+              // 한 장 만에 자리를 바꾸는 것은 끊은 것이다. 이어진 움직임만 잰다
+              if (camera.position.distanceTo(eye) < 25) turned = Math.max(turned, swung * 60);
+              near = Math.min(near, camera.position.distanceTo(chest));
+            }
+          };
+          step(1);
+          chase.play({ at: new Vector3(24, 2.6, 22), look: new Vector3(0, 9.5, -6), fov: 46, in: 0, hold: 1.4, out: 0.6, yields: true });
+          step(0.2);
+          foe.set(Math.sin((way * Math.PI) / 180) * gap, 0, Math.cos((way * Math.PI) / 180) * gap);
+          step(0.5);
+          [near, turned] = [Infinity, 0];
+          chase.yield();
+          step(1);
+          const name = `${crossing ? '오가는 ' : ''}상대가 ${gap}m, ${way}도`;
+          expect(near, name).toBeGreaterThan(CLOSEST);
+          expect((turned * 180) / Math.PI, name).toBeLessThan(560);
+        }
+      }
+    }
+  });
+
+  it('물러나던 연출을 끊은 뒤에는, 다음 연출이 들어올 때까지 그 시점으로 되튀지 않는다', () => {
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    const [hero, foe, still] = [new Vector3(), new Vector3(0, 0, 30), new Vector3()];
+    const step = (): void => chase.update(1 / 60, hero, still, foe, 0, 0, 0);
+    chase.snap(0, hero);
+    const shot = { look: new Vector3(0, 9, 0), fov: 46, in: 0, hold: 0.5, out: 0.6, yields: true };
+    chase.play({ ...shot, at: new Vector3(-30, 3, -25) });
+    for (let i = 0; i < 31; i++) step();
+    expect(chase['staged']).toBeGreaterThan(0.98);
+    // 물러나기 시작하자마자 상대가 등 뒤로 넘어가고 다음 연출이 걸린다
+    foe.z = -30;
+    chase.play({ ...shot, at: new Vector3(0, 3, 40), wait: 0.4, in: 0.5 });
+    const staged = Array.from({ length: 22 }, () => (step(), chase['staged']));
+    expect(Math.max(...staged)).toBeLessThan(0.05);
+  });
+
+  it('여명이 카메라로 튀어도 지형이 있든 없든 몸 전체가 담기는 거리를 지킨다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    for (const terrain of [null, new Terrain({ blocks: [], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 400 }] })]) {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      chase.terrain = terrain;
+      const [hero, foe, speed] = [new Vector3(0, 0, 0), new Vector3(0, 0, 60), new Vector3(0, 0, -120)];
+      chase.snap(0, hero);
+      // 모아 지나칠 때 카메라가 가장 늦게 따라온다
+      chase.lag = 0.3;
+      for (let i = 0; i < 40; i++) {
+        hero.addScaledVector(speed, 1 / 60);
+        chase.update(1 / 60, hero, speed, foe, 0, 0, 1);
+        expect(camera.position.distanceTo(hero.clone().setY(10))).toBeGreaterThan(CLOSEST - 0.6);
+      }
+    }
+  });
+
+  it('지나쳐 벨 때 몸을 어느 쪽으로 돌려 지나가든, 여명이 카메라 코앞을 스치거나 화면 밖에 있지 않는다', async () => {
+    const { Game } = await import('../src/game/game');
+    // 붙어 있던 적에게는 칼을 든 뒤에 몸을 돌려 지나간다. yaw는 칼을 든 순간의 방향이다
+    for (let yaw = 0; yaw < 360; yaw += 30) {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      const [hero, foe, end] = [new Vector3(), new Vector3(1, 0, 4), new Vector3(0, 0, 46)];
+      chase.snap(0, hero);
+      chase.update(1 / 60, hero, new Vector3(), foe, 0, 0, 0);
+      const game = Object.assign(Object.create(Game.prototype) as object, { chase, mission: null, show: { hero: { position: hero }, foe: { position: foe } } });
+      const dir = new Vector3(Math.sin((yaw * Math.PI) / 180), 0, Math.cos((yaw * Math.PI) / 180));
+      Game.prototype['direct'].call(game as never, { type: 'graze', who: 'foe', great: true, at: foe.clone(), dir, end });
+      for (let i = 0; i <= 40; i++) {
+        hero.setZ(Math.min(i * 3, 46));
+        chase.update(1 / 60, hero, new Vector3(0, 0, 180), foe, 0, 0, 1);
+        camera.updateMatrixWorld();
+        const chest = hero.clone().setY(10);
+        expect(camera.position.distanceTo(chest), `${yaw}도, ${hero.z}m`).toBeGreaterThan(CLOSEST);
+        const seen = chest.project(camera);
+        expect(Math.abs(seen.x) < 1 && seen.z < 1, `${yaw}도, ${hero.z}m`).toBe(true);
+      }
+    }
+  });
+
+  it('맞선 둘을 옆에서 볼 때 여명이 화면을 메우지 않고, 상대가 여명 뒤에 숨지 않는다', async () => {
+    const { Game } = await import('../src/game/game');
+    for (const gap of [7, 10, 16, 24, 34, 50, 70]) {
+      for (const from of [1, -1]) {
+        const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+        const chase = new ChaseClass(camera);
+        const [a, b] = [new Vector3(), new Vector3(0, 0, gap)];
+        chase.snap(0, a);
+        chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
+        camera.position.x = 20 * from;
+        const game = Object.assign(Object.create(Game.prototype) as object, { chase, view: { camera }, show: { hero: { position: a }, foe: { position: b } } });
+        Game.prototype['beside'].call(game as never, { in: 0, hold: 1, out: 1 });
+        chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
+        camera.updateMatrixWorld();
+        const seen = (p: Vector3): { x: number; half: number } => {
+          const at = p.clone().setY(10);
+          const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+          const x = at.clone().project(camera).x;
+          return { x, half: Math.abs(at.addScaledVector(right, 4.5).project(camera).x - x) };
+        };
+        const [hero, foe] = [seen(a), seen(b)];
+        const name = `${gap}m ${from > 0 ? '오른쪽' : '왼쪽'}`;
+        expect(camera.position.distanceTo(new Vector3(0, 10, 0)), name).toBeGreaterThan(CLOSEST + 4);
+        for (const it of [hero, foe]) expect(Math.abs(it.x), name).toBeLessThan(0.95);
+        // 바짝 붙은 몸은 어디서 보아도 조금은 겹친다
+        expect(Math.abs(hero.x - foe.x), name).toBeGreaterThan((hero.half + foe.half) * (gap < 9 ? 0.7 : 0.95));
+      }
+    }
   });
 
   it('서로 뚫고 지나가며 싸워도 화면이 채찍처럼 돌지 않고, 덤비는 상대가 화면을 벗어나지 않는다', () => {

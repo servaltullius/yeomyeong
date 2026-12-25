@@ -17,7 +17,7 @@ import { ALOFT, FOE, HURL_FROM, type FoeSpec, type Roam, type SideArm, type Sigh
 import { Habits, WONT, type Habit } from './habits';
 import type { Prey } from './prey';
 import { COST, FADE, RETURN } from './relics';
-import { Rounds, SLIM as SKIM, type Inbound, type Mark, type Round, type RoundReport, type RoundSpec } from './rounds';
+import { Rounds, SLIM as SKIM, type Inbound, type Mark, type Passing, type Round, type RoundReport, type RoundSpec } from './rounds';
 import { facing, SEAM } from './seams';
 import { EASE, open, Terrain } from './terrain';
 import { ENERGY, Energy, FLIGHT } from './thrust';
@@ -785,6 +785,11 @@ export class Battle {
   /** 날아오는 것 가운데 보고 피할 만큼 느린 것. 무엇이 언제 닿는지 알려 준다. 황동은 하늘로 넘긴 것만 센다. */
   get inbound(): Inbound | null {
     return this.rounds.nearest(this.self, ({ kind, drop }) => kind !== 'slug' && kind !== 'pellet' && kind !== 'bolt' && (kind !== 'scrap' || drop !== undefined));
+  }
+
+  /** ahead초 안에 여명을 비켜 갈 적의 탄. */
+  passing(ahead: number): Passing[] {
+    return this.rounds.passing(this.self, ahead, this.terrain);
   }
 
   /** 어깨 포를 겨누는 중인가. */

@@ -143,6 +143,14 @@ function graze(a: Vector3, b: Vector3, mark: Mark, girth: number, tall: number, 
   return Math.max(flat, high);
 }
 
+/** 맞지 않고 곁을 지나가는 것. */
+export interface Passing {
+  readonly round: Round;
+  /** 가장 가까워지는 자리와, 그때 몸의 겉에서 떨어진 거리(m). */
+  readonly at: Vector3;
+  readonly gap: number;
+}
+
 /** 쏜 것과 퍼지는 것을 움직인다. 누구에게 맞았는지만 알리고, 얼마나 아픈지는 battle.ts가 정한다. */
 export class Rounds {
   readonly live: Round[] = [];
@@ -184,6 +192,23 @@ export class Rounds {
       if (!soon || left < soon.left) soon = { kind: r.spec.kind, left, at: r.at };
     }
     return soon;
+  }
+
+  /** ahead초 안에 mark의 곁을 맞지 않고 지나갈 것들. 그 전에 벽에 막힐 것은 뺀다. */
+  passing(mark: Mark, ahead: number, terrain: Terrain): Passing[] {
+    const out: Passing[] = [];
+    for (const round of this.live) {
+      if (round.gone || !hostile(round.from, mark.who)) continue;
+      const { at, v, spec: { girth, tall = girth } } = round;
+      // 몸이 멈춰 있다고 보고, 1초 동안 다가올 길에서 가장 가까운 자리를 찾는다
+      const path = v.clone().sub(mark.v);
+      const gap = graze(at, path.clone().add(at), mark, girth, tall, this.want);
+      const left = this.want.distanceTo(at) / Math.max(path.length(), 1);
+      if (gap <= 0 || left <= 0 || left > ahead) continue;
+      const nearest = at.clone().addScaledVector(v, left);
+      if (terrain.clear(at, nearest, girth * SLIM)) out.push({ round, at: nearest, gap });
+    }
+    return out;
   }
 
   /** 하늘로 넘긴 것이 표적의 몸에 닿을 때까지 남은 시간(초). 곁에도 떨어지지 않거나 이미 지나쳤으면 null. */

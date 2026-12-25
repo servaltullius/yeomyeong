@@ -39,8 +39,9 @@ const PASS = { low: 'lowpass', high: 'highpass', band: 'bandpass' } as const;
 
 /** 다 열린 거름의 주파수. 이보다 높은 소리는 어차피 들리지 않는다. */
 const OPEN = 20000;
-/** 큰 것이 울릴 때, 떼로 나는 포성이 바닥의 소리에 견주어 비켜서는 몫. */
+/** 큰 것이 울릴 때, 떼로 나는 포성과 음악이 바닥의 소리에 견주어 비켜서는 몫. */
 const CROWD = 0.8;
+const MUSIC = 0.6;
 /** 비켜서는 데 걸리는 빠르기(초). 때리는 첫 순간보다 늦으면 비켜 준 뜻이 없다. */
 const YIELD = 0.006;
 /** 정적이 깨지는 빠르기(초). 뒤이은 타격의 첫 순간을 깎지 않는다. */
@@ -91,8 +92,13 @@ export class Desk {
   private readonly far: readonly Dip[];
   private readonly low: readonly Dip[];
   private readonly mob: readonly Dip[];
+  /** 음악이 들어가는 입구. 싸움을 멈춰도 울려야 하므로 따로 나가되, 싸움의 소리가 비켜서고 멀어지고 끊길 때 함께 그렇게 한다. */
+  readonly score: BiquadFilterNode;
+  private readonly tune: Readonly<Record<'tone' | 'yield' | 'far' | 'air', Dip>>;
   /** 싸움의 소리를 통째로 끊는 손잡이. */
   private readonly air: Dip;
+  /** 천장까지 지난 소리 전체의 크기. */
+  private readonly master: GainNode;
   /** 녹음마다 방금 튼 변형. */
   private readonly last = new Map<string, number>();
 
@@ -114,7 +120,8 @@ export class Desk {
     ceiling.curve = CEILING;
     // 촘촘히 셈하지 않으면, 누를 때 생긴 높은 소리가 접혀 돌아와 지직거린다
     ceiling.oversample = '4x';
-    ceiling.connect(ctx.destination);
+    this.master = gain(1, ctx.destination);
+    ceiling.connect(this.master);
     const half = gain(0.5 * lift, ceiling);
     this.out = gain(LOUD, half);
 
@@ -136,6 +143,12 @@ export class Desk {
     // 화면의 계기는 싸움을 멈춰도 나야 하므로 따로 나간다. 손에 잡히는 물건이라 되울림이 없다
     const panel: Way = { dry: gain(LOUD, half), wet: gain(0) };
     this.ways = { clear, world, crowd, floor, panel };
+    const stops = { air: gain(1, panel.dry), far: gain(1), yield: gain(1) };
+    this.score = ctx.createBiquadFilter();
+    this.score.type = PASS.low;
+    this.score.Q.value = 0.5;
+    this.score.connect(stops.yield).connect(stops.far).connect(stops.air);
+    this.tune = { tone: new Dip(this.score.frequency, OPEN), yield: new Dip(stops.yield.gain, 1), far: new Dip(stops.far.gain, 1), air: new Dip(stops.air.gain, 1) };
     this.veil = new Dip(veil.frequency, OPEN);
     this.far = [world.dry, world.wet].map((g) => new Dip(g.gain, 1));
     this.low = [floor.dry, floor.wet].map((g) => new Dip(g.gain, 1));
@@ -146,26 +159,29 @@ export class Desk {
     return this.ways[lane];
   }
 
-  /** 큰 것이 울리는 동안 늘 깔리던 소리와 떼로 나던 포성이 depth(dB)만큼 비켜선다. */
+  /** 큰 것이 울리는 동안 늘 깔리던 소리와 떼로 나던 포성이 depth(dB)만큼 비켜선다. 음악은 그보다 덜 비켜서고 천천히 돌아온다. */
   yield(depth: number, at: number, seconds: number): void {
     for (const g of this.low) g.press(10 ** (-depth / 20), at, seconds, 0.09);
     for (const g of this.mob) g.press(10 ** ((-depth * CROWD) / 20), at, seconds, 0.09);
+    this.tune.yield.press(10 ** ((-depth * MUSIC) / 20), at, seconds, 0.2);
   }
 
   /** 세상을 멀리 둔다. 또렷한 길의 소리만 가까이 남는다. */
   hush(depth: number, tone: number, at: number, seconds: number): void {
     for (const g of this.far) g.press(10 ** (-depth / 20), at, seconds, 0.05);
     this.veil.press(tone, at, seconds, 0.05);
+    this.tune.far.press(10 ** (-depth / 20), at, seconds, 0.05);
+    this.tune.tone.press(tone, at, seconds, 0.05);
   }
 
   /** at부터 잠깐 아무 소리도 나지 않는다. 가장 큰 타격이 터지기 바로 앞에 둔다. */
   still(at: number, seconds: number): void {
-    this.air.press(0, at, seconds, YIELD);
+    for (const g of [this.air, this.tune.air]) g.press(0, at, seconds, YIELD);
   }
 
   /** 정적을 깬다. */
   breathe(at: number): void {
-    this.air.free(at);
+    for (const g of [this.air, this.tune.air]) g.free(at);
   }
 
   /** 녹음의 변형 하나를 뽑는다. 같은 것이 잇달아 나오면 기계처럼 들리므로 방금 튼 것은 피한다. */
@@ -179,9 +195,14 @@ export class Desk {
     return takes[i];
   }
 
-  /** 싸움의 소리를 끈다. 화면의 계기는 그대로 난다. */
+  /** 싸움의 소리를 끈다. 화면의 계기와 음악은 그대로 난다. */
   mute(on: boolean): void {
     this.out.gain.setTargetAtTime(on ? 0 : LOUD, this.ctx.currentTime, 0.05);
+  }
+
+  /** 모든 소리의 크기(0~1). */
+  volume(to: number): void {
+    this.master.gain.setTargetAtTime(to, this.ctx.currentTime, 0.05);
   }
 }
 
@@ -236,6 +257,15 @@ export interface Tone extends Route {
   shiver?: readonly [number, number];
 }
 
+/** 난 자리가 옮겨 가는 것을 따라가는 빠르기(초). 카메라가 홱 돌아도 튀지 않는다. */
+const ROAM = 0.06;
+
+/** 난 자리에 맞춘 손잡이의 값. 먼 소리는 날이 먼저 닳고 몸통만 온다. 되울림은 거리에 덜 주어 멀수록 울림에 묻힌다. */
+function seat(level: number, { near, pan }: Spot): { dry: number; send: number; tone: number; pan: number; side: number } {
+  const side = Math.abs(Math.sin((pan * Math.PI) / 2));
+  return { dry: (level * near) / Math.sqrt(1 + side), send: level * Math.sqrt(near), tone: Math.min(800 * 25 ** near, OPEN), pan, side };
+}
+
 /** 소리 하나. 겹겹이 쌓은 조각을 한 덩어리로 다루어, 크기를 맞추거나 중간에 끊을 수 있다. */
 export class Voice {
   /** 그대로 나가는 입구와 찌그러지는 입구. */
@@ -243,6 +273,9 @@ export class Voice {
   readonly dirt: GainNode;
   private readonly send: GainNode;
   private readonly sources = new Set<AudioScheduledSourceNode>();
+  /** 난 자리를 매기는 거름과 방향. 옮겨 다니는 소리에는 늘 달려 있다. */
+  private readonly air: BiquadFilterNode | null;
+  private readonly turn: StereoPannerNode | null;
   /** 물러나기 전의 크기와, 지금까지 가장 깊이 물러난 폭(dB). */
   private readonly full: readonly (readonly [GainNode, number])[];
   private ceded = 0;
@@ -250,9 +283,11 @@ export class Voice {
   constructor(
     private readonly desk: Desk,
     readonly at: number,
-    level = 1,
+    private readonly level = 1,
     lane: Lane = 'world',
-    { near, pan }: Spot = HERE,
+    spot: Spot = HERE,
+    /** 울리는 동안 난 자리가 옮겨 가나. */
+    roams = false,
   ) {
     const { ctx } = desk;
     const way = desk.way(lane);
@@ -260,25 +295,20 @@ export class Voice {
     // 한 귀짜리 녹음도 두 귀로 펴 두어야, 가운데에서 났을 때 방향을 매기지 않은 소리와 크기가 같다
     this.dry.channelCount = 2;
     this.dry.channelCountMode = 'explicit';
-    const side = Math.abs(Math.sin((pan * Math.PI) / 2));
-    this.dry.gain.value = (level * near) / Math.sqrt(1 + side);
+    const { dry, send, tone, pan, side } = seat(level, spot);
+    this.dry.gain.value = dry;
+    this.air = roams || spot.near < 0.95 ? this.filter('low', tone, 0.5) : null;
+    this.turn = roams || side > 0.05 ? ctx.createStereoPanner() : null;
+    if (this.turn) this.turn.pan.value = pan;
     let tail: AudioNode = this.dry;
-    if (near < 0.95) {
-      // 먼 소리는 날이 먼저 닳고 몸통만 온다
-      const air = this.filter('low', 800 * 25 ** near, 0.5);
-      tail.connect(air);
-      tail = air;
-    }
-    if (side > 0.05) {
-      const turn = ctx.createStereoPanner();
-      turn.pan.value = pan;
-      tail.connect(turn);
-      tail = turn;
+    for (const node of [this.air, this.turn]) {
+      if (!node) continue;
+      tail.connect(node);
+      tail = node;
     }
     tail.connect(way.dry);
-    // 되울림은 거리에 덜 준다. 그래서 멀수록 울림에 묻힌다
     this.send = ctx.createGain();
-    this.send.gain.value = level * Math.sqrt(near);
+    this.send.gain.value = send;
     this.send.connect(way.wet);
     this.full = [this.dry, this.send].map((g) => [g, g.gain.value]);
     this.dirt = ctx.createGain();
@@ -302,6 +332,12 @@ export class Voice {
     if (depth <= this.ceded) return;
     this.ceded = depth;
     for (const [g, full] of this.full) g.gain.setTargetAtTime(full * 10 ** (-depth / 20), at, 0.02);
+  }
+
+  /** 난 자리를 옮긴다. roams로 만든 소리에만 쓴다. */
+  move(spot: Spot, at: number): void {
+    const { dry, send, tone, pan } = seat(this.level, spot);
+    for (const [param, to] of [[this.dry.gain, dry], [this.send.gain, send], [this.air?.frequency, tone], [this.turn?.pan, pan]] as const) param?.setTargetAtTime(to, at, ROAM);
   }
 
   /** 부드럽게 끊는다. */

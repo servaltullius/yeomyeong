@@ -3,72 +3,19 @@ import { PerspectiveCamera, Scene, Texture, Vector3 } from 'three';
 import { clean, CUES, GROUPS, isCue, NONE, takeOf, type Cue, type Picks } from '../src/audio/catalog';
 import { SHOTS, type Shot, type Take } from '../src/audio/cues';
 import { BEDS, type BedTake } from '../src/audio/beds';
-import { Desk, Voice, type Spot, type Strike } from '../src/audio/desk';
-import type { Materials } from '../src/audio/materials';
+import { Voice, type Spot, type Strike } from '../src/audio/desk';
 import { aside, Ballot, FORMER, lay, loadPicks, prior, savePick } from '../src/audio/picks';
-import { front } from '../src/audio/front';
+import { crate, CRATES, front } from '../src/audio/front';
+import { SONGS } from '../src/audio/score';
 import { perform, Synth } from '../src/audio/synth';
-import { rng } from '../src/core/math';
+import { CANNONS } from '../src/game/arms';
 import type { Battle, BattleEvent } from '../src/game/battle';
+import { Rounds, type Mark } from '../src/game/rounds';
+import { open, Terrain } from '../src/game/terrain';
 import made from '../sound/brass/made.json';
 import cutter from '../sound/originals.py?raw';
 import plan from '../sound/titan/plan.py?raw';
-
-/** 진짜 소리 장치가 거절하거나 조용히 망가지는 값을 바로 드러내는 가짜. */
-class FakeParam {
-  private last: number;
-  private when = -1;
-  constructor(private v = 0) {
-    this.last = v;
-  }
-  get value(): number {
-    return this.v;
-  }
-  set value(v: number) {
-    if (!Number.isFinite(v)) throw new Error(`값이 잘못됐다: ${v}`);
-    this.v = this.last = v;
-  }
-  get latest(): number {
-    return this.last;
-  }
-  private note(v: number, t: number): void {
-    if (!Number.isFinite(v)) throw new Error(`값이 잘못됐다: ${v}`);
-    if (!Number.isFinite(t) || t < 0) throw new Error(`때가 잘못됐다: ${t}`);
-    this.last = v;
-  }
-  private ramp(v: number, t: number): void {
-    if (t < this.when) throw new Error(`앞선 약속보다 이르다: ${t} < ${this.when}`);
-    this.when = t;
-    this.note(v, t);
-  }
-  setValueAtTime(v: number, t: number): void {
-    this.ramp(v, t);
-  }
-  linearRampToValueAtTime(v: number, t: number): void {
-    this.ramp(v, t);
-  }
-  exponentialRampToValueAtTime(v: number, t: number): void {
-    if (!(v * this.last > 0)) throw new Error(`지수로 옮길 수 없다: ${this.last} → ${v}`);
-    this.ramp(v, t);
-  }
-  setTargetAtTime(v: number, t: number, k: number): void {
-    if (!(k >= 0)) throw new Error(`빠르기가 잘못됐다: ${k}`);
-    this.note(v, t);
-  }
-  cancelScheduledValues(t: number): void {
-    if (!Number.isFinite(t) || t < 0) throw new Error(`때가 잘못됐다: ${t}`);
-    this.when = Math.min(this.when, t);
-  }
-}
-
-interface Source {
-  begun: number;
-  skipped: number;
-  ended: number;
-  loop: boolean;
-  loopStart?: number;
-  playbackRate?: FakeParam;
-}
+import { fake, type FakeParam } from './deck';
 
 /** 안들이 쓰는 녹음의 이름. */
 const TAPES = CUES.flatMap((c) => c.takes.flatMap((t) => ('tapes' in t ? t.tapes ?? [] : [])));
@@ -76,47 +23,6 @@ const TAPES = CUES.flatMap((c) => c.takes.flatMap((t) => ('tapes' in t ? t.tapes
 const STANDARD = Object.keys(import.meta.glob('../src/audio/originals/hit_titan_*.ogg')).length > 0 ? 'titan' : 'brass';
 /** 겹쳐 만든 녹음의 이름. 나머지는 완성된 소리다. */
 const recordedNames = new Set(Object.keys(import.meta.glob('../src/audio/recorded/*.ogg')).map((path) => /([a-z_]+)_\d+\.ogg$/.exec(path)![1]!));
-
-function fake() {
-  const sources: Source[] = [];
-  const node = (params: string[] = [], more: object = {}) => ({ connect: (to: unknown) => to, disconnect: () => {}, ...Object.fromEntries(params.map((p) => [p, new FakeParam(p === 'gain' || p === 'playbackRate' ? 1 : 0)])), ...more });
-  const source = (params: string[]) => {
-    const s = {
-      ...node(params),
-      begun: -1,
-      skipped: 0,
-      ended: Infinity,
-      loop: false,
-      start(t = 0, offset = 0) {
-        if (!(t >= ctx.currentTime) || !(offset >= 0)) throw new Error(`시작이 잘못됐다: ${t}, ${offset}`);
-        s.begun = t;
-        s.skipped = offset;
-      },
-      stop(t = 0) {
-        if (s.begun < 0 || !(t >= 0)) throw new Error(`멈춤이 잘못됐다: ${t}`);
-        s.ended = t;
-      },
-    };
-    sources.push(s);
-    return s;
-  };
-  const ctx = {
-    currentTime: 0,
-    sampleRate: 48000,
-    destination: node(),
-    createGain: () => node(['gain']),
-    createBufferSource: () => source(['playbackRate', 'detune']),
-    createOscillator: () => source(['frequency', 'detune']),
-    createBiquadFilter: () => node(['frequency', 'Q', 'gain']),
-    createWaveShaper: () => node(),
-    createConvolver: () => node(),
-    createStereoPanner: () => node(['pan']),
-    createDelay: () => node(['delayTime']),
-  };
-  const tapes = new Map(TAPES.map((name) => [name, [1, 2, 3].map((n) => ({ duration: 1, name, n }))]));
-  const materials = { sounds: new Proxy({}, { get: () => ({ duration: 2 }) }), tapes, room: { sampleRate: 48000 } } as unknown as Materials;
-  return { ctx, sources, desk: new Desk(ctx as unknown as BaseAudioContext, materials, rng(3)) };
-}
 
 const all: [string, Cue, Take | BedTake][] = CUES.flatMap((cue) => cue.takes.map((take): [string, Cue, Take | BedTake] => [`${cue.id}/${take.id}`, cue, take]));
 
@@ -138,8 +44,10 @@ describe('소리 목록', () => {
   const recorded = Object.keys(import.meta.glob('../src/audio/recorded/*.ogg')).map(nameOf);
   const originals = Object.keys(import.meta.glob('../src/audio/originals/*.ogg')).map(nameOf);
 
+  const songs = [...Object.keys(SONGS), 'won', 'lost'].map((id) => `song_${id}`);
+
   it('녹음을 쓰는 안마다 파일이 있고, 쓰지 않는 파일은 없다. 겹쳐 만든 것은 변형이 셋 넘게 있다', () => {
-    expect([...recorded, ...originals].filter((f) => !TAPES.includes(f))).toEqual([]);
+    expect([...recorded, ...originals].filter((f) => !TAPES.includes(f) && !songs.includes(f))).toEqual([]);
     // 황동 거신의 소리는 자리마다 필요한 수가 달라, 만든 것을 적어 둔 목록과 견준다
     for (const name of new Set(recorded)) if (!name.includes('_brass')) expect(recorded.filter((f) => f === name).length, name).toBeGreaterThanOrEqual(3);
     const brass = Object.keys(import.meta.glob('../src/audio/recorded/*_brass*.ogg')).map((path) => /(\w+)\.ogg$/.exec(path)![1]!);
@@ -147,7 +55,7 @@ describe('소리 목록', () => {
     expect(TAPES.filter((name) => name.includes('_brass') && !recorded.includes(name))).toEqual([]);
     // 완성된 소리는 git에 올리지 않으므로, 하나도 없는 것은 아직 만들지 않은 것이다
     if (originals.length === 0) return;
-    expect(TAPES.filter((name) => !recorded.includes(name) && !originals.includes(name))).toEqual([]);
+    expect([...TAPES, ...songs].filter((name) => !recorded.includes(name) && !originals.includes(name))).toEqual([]);
     // 쏠 때마다 다르다고 적은 소리다
     expect(originals.filter((name) => name === 'dash_blast')).toHaveLength(4);
     expect(originals.filter((name) => name === 'evade_surge')).toHaveLength(8);
@@ -165,6 +73,14 @@ describe('소리 목록', () => {
     // 거신의 무게를 만들지 않은 컴퓨터에서 빌드할 때
     const open = new Set(recorded);
     expect(new Set(recorded.filter((name) => front(name, open)))).toEqual(due(() => 'brass'));
+  });
+
+  it('음악은 싸움의 소리와 다른 묶음에 담고, 빈 묶음은 없다', () => {
+    const every = new Set([...TAPES, ...songs]);
+    const boxes = songs.map((name) => crate(name, every));
+    expect(boxes.filter((box) => box === 'front' || box === 'rest')).toEqual([]);
+    expect(new Set([...every].map((name) => crate(name, every)))).toEqual(new Set(CRATES));
+    expect(() => crate('song_없음', every)).toThrow('front.ts');
   });
 
   it('저장하는 서버가 받는 이름만 쓴다', () => {
@@ -397,6 +313,59 @@ describe('싸움의 소리', () => {
     expect(play).toHaveBeenCalledTimes(2);
   });
 
+  it('적의 탄은 맞지 않고 곁을 지날 때 가장 가까운 순간에 한 번만 스친다', async () => {
+    const { show, play, at } = await stage();
+    const heart = show['hero'].position.clone().setY(9);
+    const hero: Mark = { who: 'hero', at: show['hero'].position, v: new Vector3(), girth: 2.3, lo: 2, hi: 15.5, heart: 9, gone: false };
+    const shoot = (off: number, from: 'foe' | 'hero' = 'foe', up = 0) => {
+      play.mockClear();
+      const rounds = new Rounds();
+      rounds.launch(from, { ...CANNONS.after.round, speed: 120 }, heart, heart.clone().add(new Vector3(off, up, -60)), new Vector3(0, 0, 1));
+      const round = rounds.live[0]!;
+      let heard = null as number | null;
+      for (let i = 0; i < 90; i++) {
+        at((clock += 1 / 60));
+        round.at.addScaledVector(round.v, 1 / 60);
+        show['brush']({ passing: (ahead: number) => rounds.passing(hero, ahead, new Terrain(open(500))) } as unknown as Battle);
+        if (heard === null && play.mock.calls.length > 0) heard = round.at.z - heart.z;
+      }
+      return { times: play.mock.calls.length, heard, power: play.mock.calls[0]?.[1] ?? 0 };
+    };
+    let clock = 10;
+    const close = shoot(5);
+    expect(close.times).toBe(1);
+    // 소리가 커지는 데 드는 만큼 앞서 낸다
+    expect(close.heard!).toBeGreaterThan(-15);
+    expect(close.heard!).toBeLessThanOrEqual(0);
+    expect(shoot(9).power).toBeLessThan(close.power);
+    // 맞을 것, 멀리 가는 것, 내가 쏜 것은 스치는 소리가 없다
+    expect([shoot(1).times, shoot(30).times, shoot(5, 'hero').times]).toEqual([0, 0, 0]);
+    // 머리나 다리에 맞을 것도 맞을 것이다. 머리 위로 넘어가는 것은 스친다
+    expect([shoot(0, 'foe', 5).times, shoot(0, 'foe', -5).times, shoot(0, 'foe', 12).times]).toEqual([0, 0, 1]);
+  });
+
+  it('상대의 몸은 서 있어도 들리고, 온 힘을 모으면 커지고, 쓰러지면 멎는다. 소리는 상대가 선 쪽에서 난다', async () => {
+    const { show } = await stage();
+    const level = { moan: 0, whir: 0 };
+    const place = vi.fn<(id: string, spot: Spot) => void>();
+    const synth = { drive: (levels: Partial<typeof level>) => void Object.assign(level, levels), place } as unknown as Synth;
+    const live = (kind: 'mute' | 'after', more: object = {}) => {
+      Object.assign(show['rival'], { kind, shown: true });
+      for (let i = 0; i < 120; i++) show['prowl'](1 / 60, { foeAlive: true, stake: null, foe: { mode: 'stalk' }, ...more } as unknown as Battle, synth);
+      return { ...level };
+    };
+    const still = live('mute');
+    expect(still.moan).toBeGreaterThan(0.2);
+    expect(still.whir).toBe(0);
+    expect(live('mute', { stake: { near: 1, left: 1 } }).moan).toBeGreaterThan(still.moan * 1.5);
+    expect(live('after')).toMatchObject({ moan: 0 });
+    expect(level.whir).toBeGreaterThan(0.2);
+    expect(place.mock.lastCall![0]).toBe('whir');
+    place.mockClear();
+    expect(live('after', { foeAlive: false }).whir).toBeLessThan(0.01);
+    expect(place).not.toHaveBeenCalled();
+  });
+
   it('파편은 몰려 떨어지면 더 작아지거나 합쳐진다. 화면 효과와 다음 판은 그대로다', async () => {
     const { show, play, at } = await stage();
     const sparks = vi.spyOn(show['sparks'], 'burst');
@@ -421,7 +390,7 @@ describe('싸움의 소리', () => {
 describe('소리 내기', () => {
   it.each(all)('%s: 어떤 세기로도 잘못된 값이 없다', (_, cue, take) => {
     for (const power of cue.kind === 'shot' ? [0, 0.3, 1, 1.6] : [1]) {
-      const { desk, sources } = fake();
+      const { desk, sources } = fake(TAPES);
       perform(desk, cue, take, 0.5, power);
       expect(sources.length).toBeGreaterThan(0);
       expect(sources.every((s) => s.begun >= 0.5)).toBe(true);
@@ -431,14 +400,14 @@ describe('소리 내기', () => {
   });
 
   it('같은 녹음을 잇달아 틀지 않고, 변형을 골고루 쓴다', () => {
-    const { desk } = fake();
+    const { desk } = fake(TAPES);
     const drawn = Array.from({ length: 60 }, () => (desk.draw('hit_fist') as unknown as { n: number }).n);
     for (let i = 1; i < drawn.length; i++) expect(drawn[i]).not.toBe(drawn[i - 1]);
     expect(new Set(drawn).size).toBe(3);
   });
 
   it('센 베기에는 크게 만든 녹음을 쓴다', () => {
-    const { desk } = fake();
+    const { desk } = fake(TAPES);
     const heard: string[] = [];
     const draw = desk.draw.bind(desk);
     desk.draw = (name) => {
@@ -457,7 +426,7 @@ describe('소리 내기', () => {
         const name = ('tapes' in take && take.tapes?.[0]) || '';
         if (cue.kind !== 'shot' || !name || ['titan', 'brass'].includes(take.id) || recordedNames.has(name)) continue;
         for (const power of [0.3, 1, 2.5]) {
-          const { desk } = fake();
+          const { desk } = fake(TAPES);
           const played: Strike[] = [];
           const voice = new Voice(desk, 0);
           voice.tape = (_, __, o) => void played.push(o);
@@ -474,7 +443,7 @@ describe('소리 내기', () => {
     const reels = CUES.flatMap((cue) => (cue.kind === 'bed' ? cue.takes.filter((t) => t.tapes).map((take): [string, BedTake] => [take.tapes![0]!, take]) : []));
 
     it.each(reels)('%s: 누를 때마다 처음부터 틀고, 누르는 동안은 하나만 돌고, 놓으면 멎는다', (_, take) => {
-      const { desk, sources } = fake();
+      const { desk, sources } = fake(TAPES);
       const set = take.build(new Voice(desk, 0, take.trim));
       for (const [k, at] of [[0, 0], [0.005, 0.5], [0.5, 1], [1, 1.1], [1, 1.9]] as const) set(k, at);
       expect(sources).toHaveLength(1);
@@ -490,7 +459,7 @@ describe('소리 내기', () => {
     });
 
     it('힘이 이미 다 찬 채 켜지면 차오르는 앞부분을 건너뛴다', () => {
-      const { desk, sources } = fake();
+      const { desk, sources } = fake(TAPES);
       const set = BEDS.charge.takes[0]!.build(new Voice(desk, 0));
       set(0.03, 0);
       set(0, 1);
@@ -502,9 +471,9 @@ describe('소리 내기', () => {
       const cut = [...cutter.matchAll(/^ {4}'(\w+)': \((?:\w+ \+ )?'[^']*', [\d.]+, ([\d.]+), [\d.]+, [\d.]+\),$/gm)].map((m) => [m[1]!, Number(m[2])] as const);
       const heavy = [...plan.matchAll(/^ {4}'(\w+)': \(\[.*\], ([\d.]+), [\d.]+, \[.*\]\),$/gm)].map((m) => [`${m[1]!}_titan`, Number(m[2])] as const);
       const intro = new Map([...cut, ...heavy, ...Object.entries(made.loops)]);
-      expect([...intro.keys()].sort()).toEqual(reels.map(([name]) => name).sort());
+      expect([...intro.keys()].sort()).toEqual([...new Set(reels.map(([name]) => name))].sort());
       for (const [name, take] of reels) {
-        const { desk, sources } = fake();
+        const { desk, sources } = fake(TAPES);
         take.build(new Voice(desk, 0))(1, 0);
         expect(sources[0]!.loopStart, name).toBe(intro.get(name));
       }
@@ -514,7 +483,7 @@ describe('소리 내기', () => {
   it.each(['titan', 'brass'])('%s: 세기에 맞는 녹음을 고르고, 크게 만든 것을 세기로 더 키우지 않는다', (id) => {
     const hit: Take = SHOTS.hit.takes.find((t) => t.id === id)!;
     const played = [0.87, 1.5, 1.55, 1.95, 2.39, 2.5, 9].map((power) => {
-      const voice = new Voice(fake().desk, 0);
+      const voice = new Voice(fake(TAPES).desk, 0);
       let got: [string, Strike] | undefined;
       voice.tape = (_, names, o) => void (got = [names[0]!, o]);
       hit.play(voice, power);
@@ -528,7 +497,7 @@ describe('소리 내기', () => {
   });
 
   it('크게 만든 녹음에 곱하는 크기는 그 녹음을 틀 때만 듣는다', () => {
-    const { desk } = fake();
+    const { desk } = fake(TAPES);
     const voice = new Voice(desk, 0);
     const peaks: number[] = [];
     voice['spin'] = (_t, _b, o) => void peaks.push(o.peak);
@@ -540,7 +509,7 @@ describe('소리 내기', () => {
   });
 
   it('큰 것이 울리면 포성과 바닥의 소리가 비켜서고, 때리는 소리와 신호는 그대로다', () => {
-    const { desk } = fake();
+    const { desk } = fake(TAPES);
     const level = (lane: 'clear' | 'world' | 'crowd' | 'floor') => desk.way(lane).dry.gain.value;
     const pressed: Record<string, number> = {};
     for (const lane of ['clear', 'world', 'crowd', 'floor'] as const) {
@@ -562,7 +531,7 @@ describe('소리 내기', () => {
   });
 
   it('loose가 0이면 틀 때마다 같은 빠르기다', () => {
-    const { desk, sources } = fake();
+    const { desk, sources } = fake(TAPES);
     const voice = new Voice(desk, 0);
     for (let i = 0; i < 5; i++) voice.tape(0, ['hit_robot'], { rate: 1, loose: 0, peak: 1 });
     for (let i = 0; i < 5; i++) voice.tape(0, ['hit_fist'], { rate: 1, peak: 1 });
@@ -585,7 +554,7 @@ describe('소리 내기', () => {
     const reading: Promise<boolean>[] = [];
     const start = (picks: Picks) => {
       vi.stubGlobal('AudioBuffer', Shell);
-      const { ctx, sources } = fake();
+      const { ctx, sources } = fake(TAPES);
       vi.stubGlobal('fetch', () => Promise.reject(new Error('막힘')));
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const synth = new Synth(ctx as unknown as BaseAudioContext, picks);
@@ -674,7 +643,7 @@ describe('소리 내기', () => {
           if (late?.test(url)) await new Promise(() => {});
           return gone?.test(url) ? new Response(null, { status: 404 }) : new Response('소리');
         });
-        const { ctx } = fake();
+        const { ctx } = fake(TAPES);
         const { Synth } = await import('../src/audio/synth');
         const synth = new Synth({ ...ctx, decodeAudioData: async () => ({ duration: 1 }) } as unknown as BaseAudioContext, picks);
         const heard: string[] = [];
@@ -765,7 +734,7 @@ describe('소리 내기', () => {
           if (name) await new Promise<void>((r) => open.set(name, r));
           return new Response('소리');
         });
-        const { ctx } = fake();
+        const { ctx } = fake(TAPES);
         const { Synth } = await import('../src/audio/synth');
         const synth = new Synth({ ...ctx, decodeAudioData: async () => ({ duration: 1 }) } as unknown as BaseAudioContext, {});
         const heard: string[] = [];

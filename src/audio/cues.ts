@@ -12,6 +12,7 @@ export type ShotId =
   | 'omen' | 'wave' | 'lunge' | 'parry' | 'draw' | 'heave' | 'crescent' | 'ignite' | 'fall' | 'wreck' | 'gate'
   | 'seam' | 'crack' | 'graft'
   | 'falter' | 'down' | 'brace' | 'lock' | 'shard' | 'toll' | 'sigh'
+  | 'far' | 'whiz' | 'spool' | 'sear' | 'heed'
   | 'tick' | 'seat' | 'refit' | 'rent' | 'trace';
 
 /** 고를 수 있는 안 하나. 첫 번째 안이 고르기 전의 소리다. */
@@ -855,6 +856,46 @@ const sigh: Shot = {
   ],
 };
 
+const far: Shot = {
+  kind: 'shot', id: 'far', name: '도시의 먼 기계', when: '도시 어딘가에서 문이 닫히고 사슬이 감기고 김이 샐 때', loud: -31, power: 1, lane: 'floor',
+  takes: [
+    titan('먼 문이 닫히고 사슬이 감기고 김이 샌다. 골목을 돌아 울린다', 0.1, { of: 'far', ...EVEN, loose: 0.05 }),
+    brass('먼 기계의 숨과 같은 소리로 대신한다', 1.15, { of: 'sigh', ...EVEN, loose: 0.05 }),
+  ],
+};
+
+const whiz: Shot = {
+  kind: 'shot', id: 'whiz', name: '곁을 스치는 포탄', when: '적의 탄이 맞지 않고 내 몸 가까이 지나갈 때', loud: -25, power: 1,
+  takes: [
+    titan('굵은 탄이 공기를 찢고 지나간다', 0.18, { of: 'whiz', ...EVEN, swell: 0.6, loose: 0.08 }),
+    brass('칼날의 바람과 같은 소리로 대신한다', 0.58, { of: 'crescent', ...EVEN, swell: 0.6, loose: 0.08 }),
+  ],
+};
+
+const spool: Shot = {
+  kind: 'shot', id: 'spool', name: '돌격 앞의 분사', when: '돌격하려고 등의 관에 압력을 채울 때', loud: -25, power: 1,
+  takes: [
+    titan('굵은 관이 부풀며 떨다가 끊긴다', 0.2, { of: 'spool', ...EVEN }),
+    brass('사슬이 감기는 소리로 대신한다', 1.04, { of: 'draw', ...EVEN }),
+  ],
+};
+
+const sear: Shot = {
+  kind: 'shot', id: 'sear', name: '유물이 몸을 태울 때', when: '쥔 유물이 힘의 값으로 내 몸을 태울 때', loud: -23, power: 1, lane: 'clear',
+  takes: [
+    titan('단 쇠가 장갑을 지지고 안쪽이 운다', 0.28, { of: 'sear', ...EVEN }),
+    brass('판에 금이 가는 소리로 대신한다', 0.93, { of: 'crack', ...EVEN }),
+  ],
+};
+
+const heed: Shot = {
+  kind: 'shot', id: 'heed', name: '버릇을 읽혔을 때', when: '상대가 내 버릇을 알아채고 태엽을 고쳐 물 때', loud: -24, power: 1, lane: 'clear', carry: 0.7,
+  takes: [
+    titan('굵은 톱니가 새 자리에 물린다', 0.12, { of: 'heed', ...EVEN }),
+    brass('도시의 시계가 넘어가는 소리로 대신한다', 0.63, { of: 'toll', ...EVEN }),
+  ],
+};
+
 const tick: Shot = {
   kind: 'shot', id: 'tick', name: '고른 줄이 바뀔 때', when: '메뉴와 공방에서', loud: -33, power: 1, lane: 'panel',
   takes: [
@@ -895,5 +936,5 @@ const trace: Shot = {
 
 export const SHOTS = {
   swing, hit, ready, flash, tear, step, dash, skid, evade, hurt, tell, slam, collapse, explode, drop, mount, gun, volley, missile, cannon, ping, blast, load, empty, rush, leap, land, alert, repair,
-  omen, wave, lunge, parry, draw, heave, crescent, ignite, fall, wreck, gate, seam, crack, graft, falter, down, brace, lock, shard, toll, sigh, tick, seat, refit, rent, trace,
+  omen, wave, lunge, parry, draw, heave, crescent, ignite, fall, wreck, gate, seam, crack, graft, falter, down, brace, lock, shard, toll, sigh, far, whiz, spool, sear, heed, tick, seat, refit, rent, trace,
 } as const satisfies Record<ShotId, Shot>;

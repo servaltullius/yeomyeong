@@ -3,6 +3,7 @@ import { cueOf, CUES, takeOf, type Cue, type CueId, type Picks } from './catalog
 import { SHOTS, type Shot, type ShotId, type Take } from './cues';
 import { Desk, Voice, type Spot } from './desk';
 import type { Materials } from './materials';
+import { prefetchSongs, Score } from './score';
 import { fetchTapes, has, Shelf } from './tapes';
 import { rng } from '../core/math';
 
@@ -27,9 +28,10 @@ function order(cue: Cue, picks: Picks): readonly (Take | BedTake)[] {
   return [want, ...cue.takes.filter((t) => t !== want)].filter((t) => tapesOf(t).length === 0 || tapesOf(t).some(has));
 }
 
-/** 고른 소리의 녹음을 미리 받아 둔다. 소리 장치를 켜기 전에 불러 두면 첫 소리부터 나온다. */
-export function prefetch(picks: Picks): void {
-  fetchTapes(CUES.flatMap((cue) => tapesOf(order(cue, picks)[0]!)));
+/** 고른 소리의 녹음과 음악을 미리 받아 둔다. 소리 장치를 켜기 전에 불러 두면 첫 소리부터 나온다. 음악은 크므로 소리를 다 받은 뒤에 받는다. */
+export async function prefetch(picks: Picks): Promise<void> {
+  await fetchTapes(CUES.flatMap((cue) => tapesOf(order(cue, picks)[0]!)));
+  await prefetchSongs();
 }
 
 /** 소리 하나를 악보에 얹는다. 게임과 파형 그리기, 크기 재기가 모두 이것을 쓴다. */
@@ -40,7 +42,7 @@ export function perform(desk: Desk, cue: Cue, take: Take | BedTake, at: number, 
     (take as Take).play(voice, force);
     return voice;
   }
-  const voice = new Voice(desk, at, take.trim, cue.lane, spot);
+  const voice = new Voice(desk, at, take.trim, cue.lane, spot, cue.roams);
   const set = (take as BedTake).build(voice);
   for (let t = 0; t < cue.seconds; t += 0.05) set(cue.rehearse(t), at + t);
   set(0, at + cue.seconds);
@@ -58,11 +60,14 @@ export async function render(cue: Cue, take: Take | BedTake, materials: Material
 /** 싸움의 사건을 고른 소리로 바꾸어 낸다. */
 export class Synth {
   readonly desk: Desk;
+  readonly score: Score;
   /** 고른 소리의 녹음을 다 읽으면 끝난다. 읽지 못한 소리가 있으면 false다. */
   readonly loaded: Promise<boolean>;
   private readonly shelf: Shelf;
   private readonly beds = new Map<BedId, Running>();
-  private levels: Record<BedId, number> = { jet: 0, charge: 0, wind: 1, hum: 0, bore: 0 };
+  private levels: Record<BedId, number> = { jet: 0, charge: 0, wind: 1, hum: 0, bore: 0, moan: 0, whir: 0 };
+  /** 옮겨 다니는 소리가 지금 나는 자리. */
+  private readonly seats = new Map<BedId, Spot>();
   /** 이어지는 소리가 끊긴 채 기다리는 때. 지나면 처음부터 다시 돈다. */
   private readonly gaps = new Map<BedId, number>();
   /** 지금 들어 보는 안. 고르기 전에도 싸움에 잠깐 얹어 본다. */
@@ -82,6 +87,7 @@ export class Synth {
     private readonly picks: Picks,
   ) {
     this.desk = new Desk(ctx);
+    this.score = new Score(this.desk);
     this.shelf = new Shelf(ctx, this.desk.materials.tapes);
     this.loaded = Promise.all(CUES.map((cue) => this.fill(cue))).then((all) => all.every(Boolean));
     this.swap();
@@ -186,6 +192,12 @@ export class Synth {
     }
   }
 
+  /** 남의 몸에서 이어지는 소리가 지금 어디서 나는지 알린다. */
+  place(id: BedId, spot: Spot): void {
+    this.seats.set(id, spot);
+    this.beds.get(id)?.voice.move(spot, this.ctx.currentTime);
+  }
+
   /** 이어지는 소리를 끊었다가 seconds초 뒤에 처음부터 다시 돌린다. */
   skip(id: BedId, seconds: number): void {
     const now = this.ctx.currentTime;
@@ -210,7 +222,7 @@ export class Synth {
       const take = this.playable(want) ? want : spare ?? want;
       if (old?.take === take) continue;
       old?.voice.fade(0.3);
-      const voice = new Voice(this.desk, this.ctx.currentTime, take.trim, bed.lane);
+      const voice = new Voice(this.desk, this.ctx.currentTime, take.trim, bed.lane, this.seats.get(bed.id), bed.roams);
       const set = take.build(voice);
       set(this.levels[bed.id], this.ctx.currentTime);
       this.beds.set(bed.id, { take, voice, set });
@@ -234,7 +246,14 @@ export class Synth {
     this.swap();
   }
 
+  /** 싸움의 소리만 끈다. */
   mute(on: boolean): void {
     this.desk.mute(on);
+  }
+
+  /** 소리 전체와 음악의 크기. all이 0이면 아무 소리도 나지 않는다. */
+  volume(all: number, music: number): void {
+    this.desk.volume(all);
+    this.score.volume(music);
   }
 }

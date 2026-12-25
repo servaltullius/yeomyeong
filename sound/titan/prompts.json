@@ -4,13 +4,22 @@
   "collapse": "Giant robot collapsing onto its knees, two enormous deep thuds on stone, pressure hissing out and metal groaning, one-shot, video game",
   "dash": "Sudden steam thruster burst on a giant machine, deep punchy blast of pressurized air then a fading roar, one-shot, video game",
   "explode": "Giant furnace reactor exploding, enormous deep explosion with a long low rumble, heavy metal debris crashing down, one-shot, video game",
+  "far_chain": "Giant chain and winch hauling a heavy load far away in an empty stone city, slow iron clanks that stop with a dull thud, muffled, echoing, one-shot, distant ambience, video game",
+  "far_door": "Huge iron door slamming shut far away in an empty stone city, muffled deep boom with a long echo rolling through the streets, one-shot, distant ambience, video game",
+  "far_vent": "Old factory pressure valve venting steam far away in an empty stone city, low heavy exhale of steam that fades out, muffled, echoing, one-shot, distant ambience, video game",
+  "heed": "Giant machine locking its mechanism into a new position, three quick heavy iron ratchet clunks, deep and dry, one-shot, video game",
   "hit_max": "Enormous finishing blow shattering a colossal machine, explosive deep boom with crushing metal, then stone and armor debris raining down, one-shot, video game impact",
   "hurt": "Heavy blow hitting an armored cockpit heard from inside, muffled deep punch, hull shudders and loose metal rattles, one-shot, video game impact",
   "land": "Giant robot landing hard on stone, massive deep thud, legs compress with a heavy hydraulic groan, gravel scatters, one-shot, video game",
+  "moan": "Colossal bronze war machine idling close by, slow heavy iron gears grinding, deep metal hull creaking under its own weight, low breathing bellows, steady continuous machine loop, video game",
   "rush": "Huge rocket boosters igniting at full power, deep explosive kick then a long roaring thrust, one-shot, video game",
+  "sear": "Red hot iron branding thick armor plate, deep harsh sizzle bursting out then burning down, one-shot, video game impact",
   "slam": "Giant hammer slamming into stone ground, massive deep impact, ground cracking open and rubble scattering, one-shot, video game",
+  "spool": "Giant steam boosters building pressure, deep turbine swelling fast for one second with metal pipes shaking, then cuts off, one-shot, video game",
   "step": "Giant robot footstep, deep heavy thud on stone with low ground rumble and a small clank of a metal joint, one-shot, video game",
   "swing": "Huge heavy weapon swinging past close, deep thick whoosh of displaced air, short, one-shot, video game",
   "tear": "Thick armor plate ripped off a giant machine, bolts snapping, deep groaning tearing metal, one-shot, video game",
-  "tell": "Menacing giant machine winding up to strike, huge low gears grind and lock with one deep heavy clunk, short, one-shot, video game"
+  "tell": "Menacing giant machine winding up to strike, huge low gears grind and lock with one deep heavy clunk, short, one-shot, video game",
+  "whir": "Fast lean clockwork war machine running close by, heavy brass flywheels spinning, rushing steam through pipes, quick iron ratchets clattering, deep airy turbine rush, restless steady continuous machine loop, video game",
+  "whiz": "Heavy cannon shell flying past very close to the listener, fast deep whoosh tearing the air, short, one-shot, video game"
 }

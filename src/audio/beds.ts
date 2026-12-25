@@ -1,7 +1,7 @@
 import type { Lane, Voice } from './desk';
 
 /** 끊기지 않고 이어지는 소리들. 세기(0~1)에 따라 커지고 음색이 바뀐다. */
-export type BedId = 'jet' | 'charge' | 'wind' | 'hum' | 'bore';
+export type BedId = 'jet' | 'charge' | 'wind' | 'hum' | 'bore' | 'moan' | 'whir';
 
 /** 세기를 at 시각부터 level로 옮긴다. */
 export type Lever = (level: number, at: number) => void;
@@ -29,6 +29,8 @@ export interface Bed {
   /** 이만큼 크게 들려야 한다(dB). */
   loud: number;
   lane: Lane;
+  /** 남의 몸에서 나서, 울리는 동안 난 자리가 옮겨 가나. */
+  roams?: true;
   takes: readonly BedTake[];
 }
 
@@ -193,4 +195,25 @@ const bore: Bed = {
   ],
 };
 
-export const BEDS = { jet, charge, wind, hum, bore } as const satisfies Record<BedId, Bed>;
+/** 상대의 몸이 도는 소리를 들어 볼 때, 다가와 온 힘을 모으고 멀어지는 모양. */
+const prowl = (t: number): number => 0.45 + 0.55 * ramp(t, 1, 2.4) * (1 - ramp(t, 3.2, 4.4));
+
+const moan: Bed = {
+  kind: 'bed', id: 'moan', name: '묵언의 몸', when: '묵언이 가까이 있는 동안. 움직이거나 힘을 모으면 커진다', loud: -27, lane: 'floor', roams: true, seconds: 5,
+  rehearse: prowl,
+  takes: [
+    titan('moan', '큰 화로가 앓고 굵은 톱니가 무겁게 갈린다', 0.27, 0.3, 1),
+    brass('hum', '내 거신의 공회전과 같은 소리로 대신한다', 1.32, 0, 1),
+  ],
+};
+
+const whir: Bed = {
+  kind: 'bed', id: 'whir', name: '잔광의 몸', when: '잔광이 가까이 있는 동안. 움직이거나 힘을 모으면 커진다', loud: -28, lane: 'floor', roams: true, seconds: 5,
+  rehearse: prowl,
+  takes: [
+    titan('whir', '가벼운 태엽이 쉬지 않고 돌고 김이 샌다', 0.18, 0.3, 1),
+    brass('bore', '부품을 밀어 넣을 때와 같은 소리로 대신한다', 0.98, 0.7, 1),
+  ],
+};
+
+export const BEDS = { jet, charge, wind, hum, bore, moan, whir } as const satisfies Record<BedId, Bed>;

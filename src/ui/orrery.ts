@@ -2,6 +2,7 @@
 // 결과에서는 바늘이 싸운 시간을 훑으며 AP의 오르내림을 고리 안쪽에 새긴다.
 // 고리는 맞출 때만 돈다. 저절로 돌지 않는다.
 import { calm } from '../core/calm';
+import { lerp } from '../core/math';
 import { ORBIT, ORBIT_HUB as HUB, VEIN, orbitHub } from './casts';
 import { wideOf } from './forge';
 import { cast, lettering, orbit } from './foundry';
@@ -30,6 +31,8 @@ export interface Leaf {
   /** 주조해 둔 큰 글자. 여럿이면 앞의 것이 참이고, 나머지는 겹쳐 비치는 다른 결말이다. */
   readonly heads: readonly string[];
   readonly nav: HTMLElement;
+  /** 단추들에 이어 고리 안쪽에 놓을 줄들. 고르면 바늘이 안쪽으로 돌아 가리킨다. */
+  readonly inner?: readonly HTMLElement[];
   readonly record?: Record;
   /** 기록에 줄을 이어 옆에 놓을 것들. at은 얻은 때다. */
   readonly haul?: readonly { readonly at: number; readonly row: HTMLElement }[];
@@ -43,6 +46,10 @@ export interface Leaf {
 const EDGE = 72;
 /** 고르는 줄이 놓이는 반지름과 첫 줄의 높이, 줄 사이. */
 const MENU: Readonly<{ r: number; gap: number; from: Readonly<{ [page in Page]: number }> }> = { r: 722, gap: 66, from: { title: 70, pause: -66, notice: 96, result: 0 } };
+/** 고리 안쪽을 볼 때 바늘 끝이 닿는 반지름과, 그 줄들의 첫 높이와 줄 사이. */
+const INNER = { r: 564, from: 162, gap: 40 };
+/** 바늘이 홈에서 가리키는 쪽으로 나온 만큼. 안쪽에서는 글을 덮지 않게 덜 나온다. */
+const JUT = { out: 26, in: 10 };
 /** 한 줄 옮길 때 고리가 도는 각도. */
 const NOTCH = 7.5;
 /** 기록이 새겨지는 각도와 반지름, 훑는 데 걸리는 시간(초). */
@@ -72,6 +79,8 @@ export class Orrery {
   /** 바늘의 각도와 고리가 돈 각도. 앞의 것이 지금, 뒤의 것이 가려는 곳이다. */
   private hand = [0, 0];
   private dial = [0, 0];
+  /** 바늘이 안쪽을 보는 정도(0~1). */
+  private flip = [0, 0];
   /** 얻은 것마다 줄이 놓인 높이. 접은 것은 null이다. */
   private spots: (number | null)[] = [];
   private gap = 0;
@@ -100,6 +109,7 @@ export class Orrery {
     this.place(leaf);
     this.hand[0] = leaf.record ? TRACE.from : from ? this.hand[0]! : -62;
     this.hand[1] = leaf.record ? TRACE.to : this.angle(0);
+    this.flip = [0, 0];
     if (!calm()) this.rift.open(leaf.page === 'title' ? 1 : 0.6, leaf.page === 'title' ? 1.3 : 0.7);
     if (this.ticking) return;
     // 게임이 멈췄거나 시작하지 못했어도 이 화면은 움직인다
@@ -121,10 +131,12 @@ export class Orrery {
     this.rift.reset();
   }
 
-  /** at번째 줄을 가리킨다. */
+  /** at번째 줄을 가리킨다. 단추를 다 세면 안쪽의 줄로 이어진다. */
   aim(at: number): void {
     if (!this.leaf || this.leaf.record) return;
-    this.hand[1] = this.angle(at);
+    const nth = at - this.leaf.nav.children.length;
+    this.hand[1] = nth < 0 ? this.angle(at) : (Math.asin((INNER.from + nth * INNER.gap) / INNER.r) * 180) / Math.PI;
+    this.flip[1] = nth < 0 ? 0 : 1;
     this.dial[1] = -at * NOTCH;
   }
 
@@ -137,7 +149,7 @@ export class Orrery {
   }
 
   /** 줄과 얻은 것들을 고리에 맞춰 놓는다. 자리는 1rem이 자의 16인 것에 맞춘다. */
-  private place({ page, nav, haul = [], more, foot, record }: Leaf): void {
+  private place({ page, nav, inner = [], haul = [], more, foot, record }: Leaf): void {
     const { high } = this.scope;
     this.placed = high;
     const put = (e: HTMLElement, x: number, y: number): void => {
@@ -145,6 +157,7 @@ export class Orrery {
       e.style.top = `calc(50% + ${y / 16}rem)`;
     };
     if (page !== 'result') [...nav.children].forEach((b, i) => put(b as HTMLElement, HUB + Math.sqrt(MENU.r ** 2 - this.line(i) ** 2), this.line(i)));
+    inner.forEach((row, i) => put(row, EDGE, INNER.from + i * INNER.gap));
     const top = -high / 2 + HAUL.top;
     const low = high / 2 - HAUL.bottom - (foot ? (foot.offsetHeight / this.plate.clientHeight) * high + 24 : 0);
     const { tight, folded, gap } = pile(haul.length, low - top);
@@ -171,7 +184,7 @@ export class Orrery {
   }
 
   private step(dt: number): void {
-    const { leaf, scope: c, rift, hand, dial } = this;
+    const { leaf, scope: c, rift, hand, dial, flip } = this;
     if (!leaf) return;
     this.age += dt;
     rift.step(dt);
@@ -184,6 +197,7 @@ export class Orrery {
     if (Math.abs(c.high - this.placed) > 1) this.place(leaf);
     const k = calm() ? 1 : 1 - Math.exp(-dt * 13);
     dial[0]! += (dial[1]! - dial[0]!) * k;
+    flip[0]! += (flip[1]! - flip[0]!) * k;
     const swept = leaf.record ? 1 - (1 - clamp((this.age - 0.35) / TRACE.sweep)) ** 2 : 1;
     if (leaf.record) hand[0] = TRACE.from + (TRACE.to - TRACE.from) * swept;
     else hand[0]! += (hand[1]! - hand[0]!) * k;
@@ -226,14 +240,18 @@ export class Orrery {
     const { scope: c } = this;
     const art = cast('pointer');
     if (!art) return;
+    const over = Math.PI * this.flip[0]!;
+    // 돌아서는 동안에는 홈 가운데를 지난다
+    const out = Math.cos(over) * lerp(JUT.out, JUT.in, this.flip[0]!);
     const one = (deg: number, alpha: number): void => {
       const a = rad(deg);
-      c.put(art, x + Math.cos(a) * (ORBIT.groove + 26), y + Math.sin(a) * (ORBIT.groove + 26), { turn: a, alpha });
+      c.put(art, x + Math.cos(a) * (ORBIT.groove + out), y + Math.sin(a) * (ORBIT.groove + out), { turn: a + over, alpha });
     };
     if (wide > 0.01) for (const [i, e] of ECHOES.entries()) one(this.hand[0]! + (i ? 1 : -1) * 9 * wide, e.alpha * clamp(wide * 3));
     one(this.hand[0]!, 1);
     const a = rad(this.hand[0]!);
-    c.gem(x + Math.cos(a) * (ORBIT.groove + 12), y + Math.sin(a) * (ORBIT.groove + 12), 6.5, { color: LIVE });
+    const gem = ORBIT.groove + out - 14 * Math.cos(over);
+    c.gem(x + Math.cos(a) * gem, y + Math.sin(a) * gem, 6.5, { color: LIVE });
   }
 
   /** 주조한 큰 글자. 시간이 벌어지면 획의 홈에서 빛이 샌다. */
