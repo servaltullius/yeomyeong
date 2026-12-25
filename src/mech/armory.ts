@@ -176,7 +176,8 @@ export class Armory {
 
   /** 이 자리에 이 계열의 무기를 싣는다. */
   fit(mount: Mount, line: Line, proto: boolean): void {
-    const shape = armShapes(mount, line, proto);
+    // 세 번째 거신이 여명의 부품을 달면 무기도 제 몸빛을 입는다
+    const shape = this.arms === 'after' ? own(`foe-${line}-${mount}`, STOCK[line][mount].carve, proto, SHROUD) : armShapes(mount, line, proto);
     this[mount].root.visible = true;
     this.fill(this[mount], shape, armAxis(mount, line));
     if (mount === 'cannon') this.furl = STOCK[line].cannon.furl ?? 1;
@@ -212,7 +213,9 @@ export class Armory {
     this.whirl *= Math.exp(-2.6 * dt);
     this.spin = (this.spin + this.whirl * dt) % (Math.PI * 2);
     gun.pivot.rotation.y = this.rotary ? this.spin : 0;
-    gun.slider.position.y = recoil.gun * (this.rotary ? 0.22 : 0.85);
+    // 포열이 물러나고, 포 전체도 팔뚝을 따라 한 뼘 밀린다. 총구의 자리는 뼈로 재므로 겨눔은 흔들리지 않는다
+    gun.slider.position.y = recoil.gun * (this.rotary ? 0.6 : 0.85);
+    gun.root.position.y = recoil.gun * 0.35;
 
     this.podOpen -= dt;
     this.lid += ((this.podOpen > 0 ? 1 : 0) - this.lid) * follow(this.podOpen > 0 ? 40 : 6, dt);

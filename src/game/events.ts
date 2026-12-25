@@ -173,7 +173,7 @@ export type BattleEvent =
   // ---- 임무 ----
   /** 달리던 몸이 벽에 부딪혔다. normal은 벽의 바깥 방향. */
   | { type: 'bump'; at: Vector3; normal: Vector3; speed: number }
-  /** 구역 밖으로 나가려 했다. */
+  /** 싸우지 않을 때 구역 밖으로 나가려 했다. */
   | { type: 'edge' }
   /** 잡졸이 나타나고, 쏘려고 겨누고, 균형을 잃고, 부서졌다. */
   | { type: 'deploy'; kind: TroopKind; at: Vector3 }

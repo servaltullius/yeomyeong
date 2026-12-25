@@ -1,7 +1,8 @@
 import { MOST, type Volume } from '../audio/volume';
+import { tr } from '../core/tongue';
 
 /** 크기를 옮기는 두 줄. */
-const ROWS = [['all', '소리 전체'], ['music', '음악']] as const;
+const ROWS = [['all', tr('소리 전체', 'Volume')], ['music', tr('음악', 'Music')]] as const;
 
 /** 듣는 크기를 고르는 계기. 움직이는 동안 소리가 바로 바뀐다. 줄마다 놓일 자리는 고리가 정한다. */
 export class Faders {
@@ -34,7 +35,7 @@ export class Faders {
       const at = of === 'music' && volume.silent ? 0 : volume[of];
       input.valueAsNumber = at;
       input.style.setProperty('--at', String(at / MOST));
-      mark.textContent = at === 0 ? '꺼짐' : String(at);
+      mark.textContent = at === 0 ? tr('꺼짐', 'Off') : String(at);
     }
   }
 }

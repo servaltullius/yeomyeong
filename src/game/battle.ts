@@ -2113,7 +2113,8 @@ export class Battle {
       if (who === 'hero' && !this.pressed && -into > CLASH) this.emit({ type: 'bump', at: a.heart(new Vector3()).addScaledVector(wall, -girth), normal: wall.clone(), speed: -into });
     }
     if (who === 'hero') this.pressed = wall !== null;
-    if (this.terrain.hold(p) && who === 'hero' && this.roaming) this.emit({ type: 'edge' });
+    // 겨눈 것이 있을 때는 싸우다 밀려 닿은 것이라 알리지 않는다
+    if (this.terrain.hold(p) && who === 'hero' && this.roaming && !this.prey) this.emit({ type: 'edge' });
   }
 
   /** p를 옆으로 한 걸음 옮긴다. 벽에 닿았으면 벽의 바깥 방향을 돌려준다. */
@@ -2620,7 +2621,7 @@ export class Battle {
   private shed(site: TearSlot | 'cargo' | 'blade', whole: Part, clean: boolean, at: Vector3, dir: Vector3, from = this.foeActor.position): void {
     const part = clean ? whole : shattered(whole);
     this.emit({ type: 'tear', site, part, clean, at: at.clone(), dir: dir.clone() });
-    this.drops.launch(part, clean, at, this.landing(from));
+    this.drops.launch(part, clean, at, this.landing(from), site === 'cargo' ? null : this.kind);
   }
 
   /** 떨어질 자리. 여명에게서 상대 쪽으로 몇 걸음 앞이고, 벽이 막으면 발밑이다. */

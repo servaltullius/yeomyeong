@@ -17,7 +17,7 @@ export function pauldron(): Sink {
     [rx * 0.8 + ear, -rz * 0.86 - ear, crease], [rx * 0.36, -rz * 0.99], [-rx * 0.1, -rz], [-rx * 0.5, -rz * 0.96],
   ];
   const roof = f.shell({
-    thick: 0.17, paint: BR.brass, back: BR.dark, bevel: 0.07,
+    thick: 0.17, paint: BR.ivory, back: BR.dark, bevel: 0.07,
     stations: [{ y: 0, ring: eave(1.98, 2.02, 0.2) }, { y: 0.22, ring: eave(1.7, 1.76, 0.1) }, { y: 0.62, ring: eave(1.4, 1.48, 0.03) }, { y: 1.06, ring: eave(1.1, 1.18, 0) }, { y: 1.42, ring: eave(0.78, 0.86, 0) }],
     // 두 귀는 들리고 그 사이는 처진다
     lo: [[0, 0.05], [0.14, 0], [0.34, 0.1, 1], [0.5, 0], [0.66, 0.1, 1], [0.86, 0], [1, 0.05]],
@@ -27,7 +27,7 @@ export function pauldron(): Sink {
   });
   for (const k of [0.24, 0.27, 0.3, 0.7, 0.73, 0.76]) bolt(f.onto(roof.stand(k, 0.24)), [0, 0, 0], 0.055);
   // 지붕마루. 무기가 이 위에 선다
-  f.lathe([0, 1.34, 0], [[0.56, 0], [0.8, 0], [0.82, 0.1], [0.72, 0.18], [0.6, 0.18], [0.56, 0.3], [0.34, 0.36], [0, 0.36]], BR.bronze, { seg: 30, paints: { 2: BR.trim, 4: BR.brass, 5: BR.brass } });
+  f.lathe([0, 1.34, 0], [[0.56, 0], [0.8, 0], [0.82, 0.1], [0.72, 0.18], [0.6, 0.18], [0.56, 0.3], [0.34, 0.36], [0, 0.36]], BR.bronze, { seg: 30, paints: { 2: BR.trim, 4: BR.ivory, 5: BR.ivory } });
   // 처마 밑으로 비어져 나온 청동 띠
   f.shell({ thick: 0.1, plain: true, paint: BR.bronze, back: BR.dark, bevel: 0.035, stations: [{ y: -0.2, ring: eave(1.74, 1.78, 0.04) }, { y: 0.12, ring: eave(1.7, 1.74, 0.02) }] });
   // 처마 밑의 창살과 불빛
@@ -44,7 +44,7 @@ export function pauldron(): Sink {
     const last = i === 2;
     const ring = (k: number, keel: number): Knot[] => flank(-20, 200, rx * k, rz * k, keel, { n: 3 });
     const p = g.shell({
-      thick: 0.11, paint: i === 1 ? BR.bronze : BR.brass, back: BR.dark, bevel: 0.045, plain: !last,
+      thick: 0.11, paint: i === 1 ? BR.bronze : BR.ivory, back: BR.dark, bevel: 0.045, plain: !last,
       stations: [{ y: -h, ring: ring(1.05, 0.16) }, { y: -h * 0.45, ring: ring(1, 0.15) }, { y: 0.06, ring: ring(0.93, 0.12) }],
       lo: last ? [[0, 0.5], [0.24, 0.24], [0.5, 0, 1], [0.76, 0.24], [1, 0.5]] : [[0, 0.2], [0.5, 0, 1], [1, 0.2]],
       hem: { width: [0.09, 0.09, 0.12, 0], height: 0.05, paint: BR.trim },
@@ -64,7 +64,7 @@ export function upperArm(): Sink {
   f.shell({ closed: true, plain: true, paint: BR.bronze, bevel: 0.045, bend: 14, stations: [{ y: -2.36, ring: oval(0.72, 0.52, 4) }, { y: -2.06, ring: oval(0.66, 0.54, 3.6) }, { y: -1.8, ring: oval(0.48, 0.48, 3) }] });
   for (const x of [-0.6, 0.6]) cheek(f, [x, -2.75, 0], 0.6, 0.62, 0.22, undefined, { foot: 0.84, holes: false });
   const g = f.shell({
-    thick: 0.12, paint: BR.brass, back: BR.dark, bevel: 0.05,
+    thick: 0.12, paint: BR.ivory, back: BR.dark, bevel: 0.05,
     stations: [{ y: -2.2, ring: flank(-14, 194, 0.84, 0.8, 0.12) }, { y: -1.5, ring: flank(-14, 194, 0.92, 0.9, 0.14) }, { y: -0.9, ring: flank(-14, 194, 0.88, 0.86, 0.12) }],
     lo: [[0, 0.2], [0.5, 0, 1], [1, 0.2]], hem: { width: 0.1, height: 0.05, paint: BR.trim },
   });
@@ -84,7 +84,7 @@ export function foreArm(): Sink {
   boot(f, [0, -2.62, 0], [0, -3.02, 0], 0.62, 0.5, 3);
   // 토시. 안쪽은 트여 있다
   const g = f.shell({
-    thick: 0.13, paint: BR.brass, back: BR.dark, bevel: 0.05,
+    thick: 0.13, paint: BR.ivory, back: BR.dark, bevel: 0.05,
     stations: [{ y: -2.78, ring: flank(-68, 248, 1.0, 1.0, 0.1, { n: 5 }) }, { y: -2.36, ring: flank(-68, 248, 0.86, 0.88, 0.1, { n: 5 }) }, { y: -1.5, ring: flank(-68, 248, 0.8, 0.84, 0.1, { n: 5 }) }, { y: -0.7, ring: flank(-68, 248, 0.82, 0.88, 0.1, { n: 5 }) }],
     hi: [[0, 0.72], [0.3, 0.92], [0.5, 1], [0.7, 0.92], [1, 0.72]],
     hem: { width: [0.11, 0.11, 0.16, 0.12], height: 0.06, paint: BR.trim },
@@ -97,7 +97,7 @@ export function foreArm(): Sink {
   const p = f.sub([0.62, -1.7, 0], [0, 90, 0]);
   const ridge = (w: number, d: number, k: number): Knot[] => [...arc(-72, -20, w, d, { n: 3, pow: 2.4 }), [0, d + k, 0.06], ...arc(20, 72, w, d, { n: 3, pow: 2.4 })];
   const shield = p.shell({
-    rot: [2, 0, 0], thick: 0.13, paint: BR.brass, back: BR.dark, bevel: 0.055,
+    rot: [2, 0, 0], thick: 0.13, paint: BR.ivory, back: BR.dark, bevel: 0.055,
     stations: [{ y: -1.3, ring: ridge(0.76, 0.52, 0.12) }, { y: -0.5, ring: ridge(0.8, 0.54, 0.16) }, { y: 0.6, ring: ridge(0.7, 0.5, 0.18) }, { y: 1.7, ring: ridge(0.42, 0.42, 0.18) }, { y: 2.3, ring: ridge(0.2, 0.34, 0.12) }],
     lo: [[0, 0.1], [0.5, 0, 1], [1, 0.1]], hi: [[0, 0.62], [0.5, 1, 1], [1, 0.62]],
     hem: { width: [0.1, 0.1, 0.13, 0.1], height: 0.055, paint: BR.trim },
@@ -107,7 +107,7 @@ export function foreArm(): Sink {
   f.shell({ rot: [0, 90, 0], at: [0, 0, 0], thick: 0.1, plain: true, paint: BR.bronze, bevel: 0.04, stations: [{ y: -0.72, ring: arc(42, 138, 0.94, 0.84, { n: 5 }) }, { y: 0, ring: arc(48, 132, 0.98, 0.78, { n: 5 }) }, { y: 0.42, ring: arc(56, 124, 0.84, 0.66, { n: 5 }) }], hem: { width: 0.08, height: 0.045, paint: BR.trim } });
   // 팔꿈치 뒤로 솟은 지느러미. 토시의 능선을 이어받아 칼 든 팔이 어디를 향하는지 멀리서도 읽힌다
   const fin = (w: number, d: number): Knot[] => ([[-w, -d * 0.3], [0, -d], [w, -d * 0.3], [w * 0.7, d], [-w * 0.7, d]] as const).map(([x, z]) => [x, z, 0.02]);
-  f.shell({ closed: true, plain: true, paint: BR.brass, bevel: 0.03, stations: [{ at: [0, -1.72, -0.86], rot: [-6, 0, 0], ring: fin(0.09, 0.12) }, { at: [0, -0.86, -1.02], rot: [-10, 0, 0], ring: fin(0.17, 0.34) }, { at: [0, -0.1, -1.24], rot: [-22, 0, 0], ring: fin(0.18, 0.4), crease: 0.03 }, { at: [0, 0.46, -1.54], rot: [-34, 0, 0], ring: fin(0.13, 0.26) }, { at: [0, 0.86, -1.84], rot: [-40, 0, 0], ring: fin(0.03, 0.05) }] });
+  f.shell({ closed: true, plain: true, paint: BR.ivory, bevel: 0.03, stations: [{ at: [0, -1.72, -0.86], rot: [-6, 0, 0], ring: fin(0.09, 0.12) }, { at: [0, -0.86, -1.02], rot: [-10, 0, 0], ring: fin(0.17, 0.34) }, { at: [0, -0.1, -1.24], rot: [-22, 0, 0], ring: fin(0.18, 0.4), crease: 0.03 }, { at: [0, 0.46, -1.54], rot: [-34, 0, 0], ring: fin(0.13, 0.26) }, { at: [0, 0.86, -1.84], rot: [-40, 0, 0], ring: fin(0.03, 0.05) }] });
   for (const x of [-1, 1]) f.shell({ closed: true, plain: true, paint: BR.bronze, bevel: 0.03, stations: [{ at: [x * 0.17, -1.3, -0.84], rot: [-8, 0, 0], ring: fin(0.08, 0.16) }, { at: [x * 0.21, -0.5, -1.0], rot: [-12, 0, 0], ring: fin(0.1, 0.32) }, { at: [x * 0.17, 0.08, -1.18], rot: [-24, 0, 0], ring: fin(0.05, 0.16) }] });
   pivot(f, [0, -0.42, -1.02], 0.13, 0.66, undefined, { studs: 0 });
   for (const z of [-0.34, 0, 0.34]) hose(f, [[-0.42, -0.5, z], [-0.7, -1.0, z], [-0.74, -1.8, z], [-0.56, -2.5, z * 0.9]], z ? 0.11 : 0.14, undefined, { rib: z ? 0 : 0.08 });
@@ -123,14 +123,14 @@ export function hand(): Sink {
   // 손등
   f.shell({ closed: true, plain: true, paint: BR.bronze, bevel: 0.05, stations: [{ y: -0.94, ring: oval(0.23, 0.58, 4) }, { y: -0.56, ring: oval(0.27, 0.56, 4) }, { y: -0.22, ring: oval(0.25, 0.42, 3.4) }], at: [0.14, 0, 0] });
   f.shell({
-    at: [0.14, 0, 0], thick: 0.08, plain: true, paint: BR.brass, bevel: 0.035,
+    at: [0.14, 0, 0], thick: 0.08, plain: true, paint: BR.ivory, bevel: 0.035,
     stations: [{ y: -0.96, ring: flank(36, 144, 0.36, 0.68, 0.07, { pow: 3, n: 3, near: 24 }) }, { y: -0.56, ring: flank(36, 144, 0.38, 0.66, 0.08, { pow: 3, n: 3, near: 24 }) }, { y: -0.14, ring: flank(36, 144, 0.34, 0.5, 0.07, { pow: 3, n: 3, near: 24 }) }],
     lo: [[0, 0.12], [0.5, 0, 1], [1, 0.12]], hem: { width: 0.06, height: 0.035, paint: BR.trim },
   });
   const finger = (joints: readonly Vec3[], w: number, d: number): void => {
     for (let i = 0; i + 1 < joints.length; i++) {
       const k = 1 - i * 0.07;
-      link(f, joints[i]!, joints[i + 1]!, w * k, d * k, w * k * 0.92, d * k * 0.88, i % 2 ? BR.bronze : BR.brass);
+      link(f, joints[i]!, joints[i + 1]!, w * k, d * k, w * k * 0.92, d * k * 0.88, i % 2 ? BR.bronze : BR.ivory);
     }
     for (const at of joints.slice(0, -1)) f.lathe(at, [[0, -d * 0.56], [d * 0.46, -d * 0.56], [d * 0.54, -d * 0.46], [d * 0.54, d * 0.46], [d * 0.46, d * 0.56], [0, d * 0.56]], BR.trim, { rot: [90, 0, 0], seg: 12 });
   };

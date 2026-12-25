@@ -1,7 +1,7 @@
 // 싸우는 동안의 계기에 다는 황동 물건들. 모양은 여기서 그리고, 굽는 일은 forge.ts가 한다.
 // 도시의 문틀과 거신의 갑주처럼 계단으로 깎은 면, 쐐기 끝, 마름모 못만 쓴다. 둥근 것은 재는 도구뿐이다.
 import { forge, type Layer, type Pen } from './forge';
-import { PAD, all, band, broken, shape, spokes, stud, turn, type Dot } from './mould';
+import { PAD, all, band, broken, shape, stud, turn, type Dot } from './mould';
 
 /** 내 몸의 막대. 양 끝이 쐐기인 홈이고, 계기의 막대가 이 안에 찬다. long은 홈의 길이, deep은 홈의 높이다. */
 export const HULL = { long: 330, deep: 13 };
@@ -60,54 +60,63 @@ export function jaw(mid: number): OffscreenCanvas {
   const [fx, fy] = at(-49.4, JAW.r);
   return forge(w, h, mid === -90 ? broken({ x: fx, y: fy, slip: 5, gap: 1.8 }, 1, layers) : layers);
 }
-/** 턱의 등에서 따로 움직이는 잔눈금. 쓸데없이 촘촘하다. 이것을 만든 이들은 재지 않아도 될 것까지 쟀다. */
+/** 턱의 등에서 따로 움직이는 눈금. 싸우는 동안 상대의 몸 곁에 늘 떠 있으므로, 큰 눈금만 성기게 새긴다. */
 export function rule(mid: number): OffscreenCanvas {
   const [w, h, x, y] = slice(mid);
   return forge(w, h, [
     { draw: band(x, y, JAW.scale - 0.4, 1.3, mid - 37.8, mid + 37.8), rise: 1.4, bevel: 0.8 },
     { draw: (g) => {
-      for (let i = -34; i <= 34; i++) {
-        const [a, long] = [turn(mid + i * 1.1), i % 34 === 0 ? 10 : i % 10 === 0 ? 7.5 : i % 5 === 0 ? 5 : 2.6];
+      for (let i = -3; i <= 3; i++) {
+        const [a, long] = [turn(mid + i * 12.4), i % 3 === 0 ? 9 : 5];
         g.beginPath();
         g.moveTo(x + Math.cos(a) * JAW.scale, y + Math.sin(a) * JAW.scale);
         g.lineTo(x + Math.cos(a) * (JAW.scale + long), y + Math.sin(a) * (JAW.scale + long));
-        g.lineWidth = i % 5 === 0 ? 1.7 : 0.9;
+        g.lineWidth = 1.7;
         g.stroke();
       }
     }, rise: 1.4, bevel: 0.8 },
   ]);
 }
 
-/** 맨 위의 계기. 방위를 읽는 창 하나와, 그 밑에 매달린 상대의 막대다. */
-export const LINTEL = { half: 320, open: 24, foe: { half: 250, deep: 11, drop: 30 }, tone: { deep: 4, drop: 43 } };
-export function lintel(): OffscreenCanvas {
-  const { half, open, foe, tone } = LINTEL;
-  const [w, h] = [half * 2 + 190, open + 100];
-  const [mx, y] = [w / 2, PAD + 6 + open / 2];
-  const both = (draw: (s: 1 | -1) => (g: Pen) => void) => all(draw(-1), draw(1));
-  const [top, low] = [y - open / 2 - 5, y + open / 2 + 5];
-  const under = y + tone.drop + tone.deep / 2 + 4;
+/** 구역에서 싸울 때 맨 위에 걸리는 방위 창. 상대와 맞붙으면 그 자리에 상대의 막대(CREST)가 걸린다. 둘은 함께 나오지 않는다. */
+export const TAPE = { half: 236, open: 20 };
+export function tape(): OffscreenCanvas {
+  const { half, open } = TAPE;
+  const [w, h] = [half * 2 + 130, open + 44];
+  const [mx, y] = [w / 2, PAD + 4 + open / 2];
+  const [top, low] = [y - open / 2 - 3.5, y + open / 2 + 3.5];
   // 방위를 읽는 창은 온전하고, 오른쪽 날개만 부러져 내려앉았다
-  return forge(w, h, broken({ x: mx + half + 25, y, slip: -5, gap: 1.8 }, 1, [
-    { draw: shape([mx - half - 74, y], [mx - half - 44, y - 8], [mx - half - 26, y - 8], [mx - half - 14, top], [mx + half + 14, top], [mx + half + 26, y - 8], [mx + half + 44, y - 8], [mx + half + 74, y], [mx + half + 44, y + 8], [mx + half + 26, y + 8], [mx + half + 14, low], [mx - half - 14, low], [mx - half - 26, y + 8], [mx - half - 44, y + 8]), rise: 3, bevel: 2 },
-    { draw: shape([mx - foe.half - 52, low - 3], [mx + foe.half + 52, low - 3], [mx + foe.half + 30, y + foe.drop - 4], [mx + foe.half + 16, under], [mx - foe.half - 16, under], [mx - foe.half - 30, y + foe.drop - 4]), rise: 2.4, bevel: 2 },
+  return forge(w, h, broken({ x: mx + half + 17, y, slip: -4, gap: 1.8 }, 1, [
+    { draw: shape([mx - half - 46, y], [mx - half - 18, y - 6], [mx - half - 8, top], [mx + half + 8, top], [mx + half + 18, y - 6], [mx + half + 46, y], [mx + half + 18, y + 6], [mx + half + 8, low], [mx - half - 8, low], [mx - half - 18, y + 6]), rise: 2.6, bevel: 1.8 },
     { draw: (g) => g.fillRect(mx - half, y - open / 2, half * 2, open), rise: -3, bevel: 1.4, of: 'dark' },
-    { draw: (g) => g.fillRect(mx - foe.half, y + foe.drop - foe.deep / 2, foe.half * 2, foe.deep), rise: -2.4, bevel: 1.2, of: 'dark' },
-    { draw: (g) => g.fillRect(mx - foe.half, y + tone.drop - tone.deep / 2, foe.half * 2, tone.deep), rise: -2, bevel: 1, of: 'dark' },
-    { draw: both((s) => all(stud(mx + s * (half + 34), y, 6), stud(mx + s * (half + 54), y, 3.4), stud(mx + s * (foe.half + 20), y + foe.drop + 2, 5.5))), rise: 2.4, bevel: 3 },
-    { draw: all(shape([mx - 13, low - 9], [mx + 13, low - 9], [mx + 5, low - 2], [mx, low + 10], [mx - 5, low - 2]), shape([mx - 9, top + 8], [mx + 9, top + 8], [mx, top + 15])), rise: 3.4, bevel: 3 },
+    { draw: shape([mx - 9, low - 6], [mx + 9, low - 6], [mx, low + 7]), rise: 3, bevel: 2.4 },
   ]));
 }
-/** 계기를 놓는 자리. 방위 창의 가운데가 그림의 위에서 이만큼 내려온 곳이다. */
-export const LINTEL_EYE = PAD + 6 + LINTEL.open / 2;
+/** 방위 창의 가운데가 그림의 위에서 내려온 만큼. */
+export const TAPE_EYE = PAD + 4 + TAPE.open / 2;
+
+/** 상대의 막대. 위의 홈은 내구, 밑의 가는 홈은 쌓인 울림이다. */
+export const CREST = { half: 250, deep: 10, tone: { deep: 4, drop: 12 } };
+export function crest(): OffscreenCanvas {
+  const { half, deep, tone } = CREST;
+  const [w, h] = [half * 2 + 110, deep + tone.drop + 50];
+  const [mx, y] = [w / 2, CREST_EYE];
+  const [top, low] = [y - deep / 2 - 3.5, y + tone.drop + tone.deep / 2 + 3];
+  return forge(w, h, [
+    { draw: shape([mx - half - 40, y], [mx - half - 6, top], [mx + half + 6, top], [mx + half + 40, y], [mx + half + 8, low], [mx - half - 8, low]), rise: 2.6, bevel: 1.8 },
+    { draw: (g) => g.fillRect(mx - half, y - deep / 2, half * 2, deep), rise: -2.4, bevel: 1.2, of: 'dark' },
+    { draw: (g) => g.fillRect(mx - half, y + tone.drop - tone.deep / 2, half * 2, tone.deep), rise: -2, bevel: 1, of: 'dark' },
+  ]);
+}
+/** 내구 홈의 가운데가 그림의 위에서 내려온 만큼. */
+export const CREST_EYE = PAD + 4 + CREST.deep / 2;
 
 /** 무기를 들여다보는 둥근 창. 테의 홈에는 다시 차는 정도가 돈다. */
-export const PORT = { r: 34, groove: 39.5, deep: 5 };
+export const PORT = { r: 29, groove: 34, deep: 5 };
 export function port(): OffscreenCanvas {
   const edge = PORT.groove + PORT.deep / 2 + 3.5;
   const half = edge + PAD;
   return forge(half * 2, half * 2, [
-    { draw: spokes(half, half, edge + 5, 60, (i) => (i % 5 === 0 ? 5 : 2.6), (i) => (i % 5 === 0 ? 1.6 : 0.9)), rise: 1.4, bevel: 0.8 },
     { draw: all(band(half, half, PORT.r + (edge - PORT.r) / 2, edge - PORT.r), ...[0, 90, 180, 270].map((deg) => (g: Pen): void => {
       g.save();
       g.translate(half, half);
@@ -117,30 +126,6 @@ export function port(): OffscreenCanvas {
     })), rise: 2.6, bevel: 1.6 },
     { draw: (g) => { g.beginPath(); g.arc(half, half, PORT.r + 0.5, 0, 7); g.fill(); }, rise: 0.01, bevel: 1, of: 'dark' },
     { draw: band(half, half, PORT.groove, PORT.deep), rise: -2.4, bevel: 1.2, of: 'dark' },
-  ]);
-}
-
-/** 무기 창 넷을 한 덩이로 묶는 쇠. 가운데의 못에서 네 창으로 팔이 뻗는다. 창의 가운데끼리 떨어진 만큼에 맞춘다. */
-export const YOKE = { wide: 172, high: 104 };
-export function yoke(): OffscreenCanvas {
-  const [w, h] = [YOKE.wide + PAD * 2, YOKE.high + PAD * 2];
-  const [x, y] = [w / 2, h / 2];
-  const long = Math.hypot(YOKE.wide, YOKE.high);
-  const [dx, dy] = [YOKE.wide / long, YOKE.high / long];
-  const arm = (thick: number, from: number, to: number) => (g: Pen): void => {
-    g.lineWidth = thick;
-    g.beginPath();
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      g.moveTo(x + sx * dx * from, y + sy * dy * from);
-      g.lineTo(x + sx * dx * to, y + sy * dy * to);
-    }
-    g.stroke();
-  };
-  return forge(w, h, [
-    { draw: arm(9, 0, 62), rise: 2.6, bevel: 1.8, of: 'iron' },
-    { draw: arm(2.4, 16, 60), rise: 1.6, bevel: 1.2 },
-    { draw: stud(x, y, 15, 1.1), rise: 3, bevel: 2.6 },
-    { draw: stud(x, y, 7, 1.1), rise: -2.4, bevel: 1.4, of: 'dark' },
   ]);
 }
 

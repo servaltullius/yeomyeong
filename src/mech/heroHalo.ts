@@ -41,7 +41,7 @@ export function wing(): Sink {
   };
   // 바깥 테. 밖으로 능선이 서고 옆면은 민 판이다. 끝은 이가 빠진 채 부러졌다
   f.shell({
-    closed: true, paint: BR.brass, bevel: 0.05, bend: 9, caps: [BR.bronze, BR.dark],
+    closed: true, paint: BR.ivory, bevel: 0.05, bend: 9, caps: [BR.bronze, BR.dark],
     stations: hoop(SPAN[0], SPAN[1], 14, R, (k) => [[0.16 * k, 0.3 * k, 0.04], [-0.3 * k, 0.32 * k, 0.05], [-0.46 * k, 0, 0.05], [-0.3 * k, -0.32 * k, 0.05], [0.16 * k, -0.3 * k, 0.04]]),
   });
   // 가운데의 어두운 홈. 바닥에서 심장의 힘이 한 줄로 돈다
@@ -73,7 +73,7 @@ export function wing(): Sink {
     const g = f.sub(on(deg, R + 0.12), [0, 0, -deg - lean]);
     const w = 0.13 + long * 0.045;
     const ring = (k: number, d: number): Knot[] => [[0, d, 0.012], [w * k, 0, 0.012], [0, -d, 0.012], [-w * k, 0, 0.012]];
-    g.shell({ closed: true, plain: true, paint: BR.brass, bevel: 0.02, bend: 40, stations: [{ y: 0, ring: ring(0.8, 0.1) }, { at: [-long * 0.02, long * 0.3, 0], ring: ring(1, 0.09) }, { at: [long * 0.03, long * 0.72, 0], ring: ring(0.6, 0.055) }, { at: [long * 0.13, long, 0], ring: ring(0.06, 0.01) }] });
+    g.shell({ closed: true, plain: true, paint: BR.ivory, bevel: 0.02, bend: 40, stations: [{ y: 0, ring: ring(0.8, 0.1) }, { at: [-long * 0.02, long * 0.3, 0], ring: ring(1, 0.09) }, { at: [long * 0.03, long * 0.72, 0], ring: ring(0.6, 0.055) }, { at: [long * 0.13, long, 0], ring: ring(0.06, 0.01) }] });
     f.sub(on(deg, R + 0.2), [0, 0, -deg - lean]).shell({ closed: true, plain: true, paint: BR.gold, bevel: 0.025, stations: [{ y: 0, ring: facets([[0.24, 0.17], [-0.24, 0.17], [-0.24, -0.17], [0.24, -0.17]], 0.03) }, { y: 0.26, ring: facets([[0.17, 0.12], [-0.17, 0.12], [-0.17, -0.12], [0.17, -0.12]], 0.03) }] });
   }
   // 증기 구멍과 그것을 문 굴레. 굴레의 입은 구멍 뒤에서 막혀 있다

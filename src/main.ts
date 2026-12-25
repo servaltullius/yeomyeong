@@ -1,5 +1,6 @@
 import { loadPicks } from './audio/picks';
 import { prefetch } from './audio/synth';
+import { TONGUE, tr } from './core/tongue';
 import { Game } from './game/game';
 import { Hud, SIGNS, WORDS } from './game/hud';
 import { dig, ready } from './gfx/quarry';
@@ -8,6 +9,9 @@ import { SLOTS } from './parts/catalog';
 import { fresh, type Stock } from './parts/hangar';
 import { Store, Unreadable } from './parts/store';
 import { heat } from './ui/foundry';
+
+// 영어 글꼴(style.css)과 화면을 읽어 주는 기계가 이것을 본다
+document.documentElement.lang = TONGUE;
 
 const boot = document.querySelector<HTMLElement>('#boot')!;
 const ui = document.querySelector<HTMLElement>('#ui')!;
@@ -87,7 +91,7 @@ async function start(stock: Stock): Promise<void> {
     ui.inert = false;
     boot.classList.add('off');
     const drawable = document.createElement('canvas').getContext('webgl2') !== null;
-    hud.fail('시작하지 못했습니다', drawable ? '조립하다가 오류가 났습니다. 다시 불러와도 같으면 개발자 도구의 콘솔에 원인이 남아 있습니다.' : '이 브라우저에서 3D 그래픽(WebGL2)을 켤 수 없습니다. 하드웨어 가속이 켜져 있는지 확인해 주세요.');
+    hud.fail(tr('시작하지 못했습니다', 'Could not start'), drawable ? tr('조립하다가 오류가 났습니다. 다시 불러와도 같으면 개발자 도구의 콘솔에 원인이 남아 있습니다.', 'Something failed during assembly. If a reload does not help, the console of the developer tools shows the cause.') : tr('이 브라우저에서 3D 그래픽(WebGL2)을 켤 수 없습니다. 하드웨어 가속이 켜져 있는지 확인해 주세요.', 'This browser cannot turn on 3D graphics (WebGL2). Check that hardware acceleration is on.'));
   }
 }
 
@@ -98,12 +102,12 @@ saved.catch((error: unknown) => {
   boot.classList.add('off');
   const why = error instanceof Error ? error.message : '';
   if (error instanceof Unreadable) {
-    hud.fail('부품을 읽지 못했습니다', `${why} 처음부터 시작해도 망가진 것은 지우지 않고 따로 남겨 둡니다.`, { label: '처음부터 시작', run: () => {
+    hud.fail(tr('부품을 읽지 못했습니다', 'Could not read your parts'), tr(`${why} 처음부터 시작해도 망가진 것은 지우지 않고 따로 남겨 둡니다.`, `${why} If you start over, the damaged save is kept as a separate copy.`), { label: tr('처음부터 시작', 'Start over'), run: () => {
       hud.close();
       boot.classList.remove('off');
       assemble(Promise.resolve(fresh()));
     } });
-  } else hud.fail('부품을 읽지 못했습니다', `모아 둔 부품은 그대로 있습니다. ${why}`);
+  } else hud.fail(tr('부품을 읽지 못했습니다', 'Could not read your parts'), tr(`모아 둔 부품은 그대로 있습니다. ${why}`, `The parts you collected are still there. ${why}`));
 });
 
 let dug = false;

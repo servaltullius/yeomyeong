@@ -273,7 +273,7 @@ export function hoop(f: Frame, y: number, r: number, h: number, paint: Paint = M
 /** 뜯어 온 부품을 여명의 몸에 붙들어 매는 새 황동 고리. 어느 부품이든 규격이 같다. 축이 +y이고 밑에 어두운 홈이 돈다. */
 export function collar(f: Frame, at: Vec3, r: number, rot: Vec3 = [0, 0, 0]): void {
   const g = f.sub(at, rot);
-  g.lathe([0, 0, 0], [[r * 0.7, -0.24], [r * 0.93, -0.24], [r * 0.93, -0.12], [r - 0.03, -0.12], [r, -0.09], [r, 0.09], [r - 0.03, 0.12], [r * 0.7, 0.12]], BR.brass, { seg: Math.round(20 + r * 8), paints: { 0: BR.dark, 1: BR.dark, 2: BR.trim, 6: BR.trim } });
+  g.lathe([0, 0, 0], [[r * 0.7, -0.24], [r * 0.93, -0.24], [r * 0.93, -0.12], [r - 0.03, -0.12], [r, -0.09], [r, 0.09], [r - 0.03, 0.12], [r * 0.7, 0.12]], BR.ivory, { seg: Math.round(20 + r * 8), paints: { 0: BR.dark, 1: BR.dark, 2: BR.trim, 6: BR.trim } });
   for (let i = 0; i < 6; i++) {
     const a = i * 60 + 30;
     bolt(g.sub([Math.sin(a * DEG) * r, 0, Math.cos(a * DEG) * r], [90, a, 0]), [0, 0, 0], 0.07, BR.trim, a);

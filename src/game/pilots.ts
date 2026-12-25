@@ -1,14 +1,14 @@
 // 사람 대신 싸우는 조종사. 소리 고르는 방의 싸움과 난이도 시험, 화면 확인에 쓴다.
 import { Vector3 } from 'three';
-import { clamp, DEG, wrapAngle } from '../core/math';
+import { clamp, DEG, follow, wrapAngle } from '../core/math';
 import type { TearSlot } from '../parts/catalog';
 import { HERO_RADIUS, IDLE, type Battle, type Intent } from './battle';
 import type { Mission } from './mission';
 import type { Prey } from './prey';
 import { wayTo } from './seams';
 
-/** 이번 화면의 조작을 정한다. dt는 지난 화면부터 흐른 시간(초). */
-export type Pilot = (b: Battle, dt: number) => Intent;
+/** 이번 화면의 조작을 정한다. dt는 지난 화면부터 흐른 시간(초), look은 지금 카메라가 보는 쪽이다. 화면 없이 돌릴 때는 look이 없다. */
+export type Pilot = (b: Battle, dt: number, look?: number) => Intent;
 
 /** 셈이 어긋나 한 화면 늦어지지 않게 하는 여유(초). */
 const HAIR = 1e-6;
@@ -24,8 +24,8 @@ const KEEP = 32;
 export function keyed(pilot: Pilot): Pilot {
   let blade = false;
   let shift = false;
-  return (b, dt) => {
-    const want = pilot(b, dt);
+  return (b, dt, look) => {
+    const want = pilot(b, dt, look);
     const charge = want.charge || want.slash;
     const assault = want.assault || want.dash;
     const out = { ...want, charge, assault, slash: want.slash || (charge && !blade), dash: want.dash || (assault && !shift) };
@@ -224,34 +224,62 @@ export function hunter(random: () => number, wobble: number, { aim, how, graft, 
 }
 
 /** 잡졸을 상대로 지키는 거리. */
-const RAID = 34;
+const RAID = 38;
+/**
+ * 고개를 돌리는 손. 초당 most(rad)까지 돌고, 볼 곳에 가까워지면 near만큼 잦아든다. quick은 손이 빨라지고 느려지는 빠르기다.
+ * 표적은 화면 한가운데에서 aside(rad)만큼 비켜 둔다. 가운데에 두면 여명의 등에 가린다.
+ */
+const GAZE = { most: 2.2, near: 4, quick: 9, aside: 0.42 };
+/** 새 표적을 고를 때, 보던 쪽에서 1rad 벗어난 것을 이만큼(m) 더 먼 것으로 친다. 가까운 것만 좇으면 화면이 앞뒤로 휙휙 돈다. */
+const SIDEWAYS = 60;
+
+/** 사람이 마우스를 돌리듯 want 쪽으로 고개를 돌린다. from은 지금 보는 쪽이고, 없으면 지난번에 보던 쪽이다. */
+function gazer(): (want: number, dt: number, from?: number) => number {
+  let at: number | null = null;
+  let speed = 0;
+  return (want, dt, from) => {
+    at = from ?? at ?? want;
+    speed += (clamp(wrapAngle(want - at) * GAZE.near, -GAZE.most, GAZE.most) - speed) * follow(GAZE.quick, dt);
+    at = wrapAngle(at + speed * dt);
+    return at;
+  };
+}
 
 /**
- * 임무를 처음부터 끝까지 한다. 가까운 것부터 부수며 목표로 나아가고, 상대가 내려오면 reader에게 넘긴다.
- * 길이 막히면 떠서 넘는다.
+ * 임무를 처음부터 끝까지 한다. 보는 쪽에 가까운 것부터 붙잡아 부수며 목표로 나아가고, 상대가 내려오면 reader에게 넘긴다.
+ * 길이 막히면 떠서 넘는다. 붙잡지 않은 동안에는 볼 곳으로 고개를 돌린다.
  */
 export function raider(mission: () => Mission, random: () => number, wobble: number): Pilot {
   const duel = reader(random, wobble);
   const tap = tapper();
+  const gaze = gazer();
   let side = 1;
   let turn = 0;
   let rest = 0;
+  /** 마지막으로 보던 쪽. */
+  let facing = 0;
   let late = 0;
   let climb = 0;
   /** 에너지가 비어 땅에서 채우는 중인가. */
   let spent = false;
   /** 겨눈 것을 보지 못하고 헤맨 시간. */
   let stuck = 0;
-  const run = keyed((b, dt) => {
+  const run = keyed((b, dt, from) => {
     const slash = tap(dt);
     const a = b.heroActor.position;
     const eye = b.heroActor.trunk(new Vector3());
     const goal = mission().goal;
-    const target = nearest(b, a);
+    const { prey } = b;
+    const { held } = b.aim;
+    const target = held && prey?.exposed ? prey : nearest(b, a, from ?? facing);
     const to = target ? target.at.clone() : (goal.to ?? new Vector3(a.x, 0, a.z + 40));
     const d = Math.max(Math.hypot(to.x - a.x, to.z - a.z), 0.01);
-    const look = Math.atan2(to.x - a.x, to.z - a.z);
+    const look = gaze(Math.atan2(to.x - a.x, to.z - a.z) + (target ? GAZE.aside : 0), dt, from);
+    facing = look;
     const sees = target !== null && b.terrain.clear(eye, target.core(new Vector3()));
+    // 화면에 들어와 겨눠진 것을 붙잡는다. 그때부터 카메라가 따라간다
+    const hold = !held && prey !== null && prey.exposed && b.terrain.clear(eye, prey.core(new Vector3()));
+    const aimed = sees && prey !== null;
     rest -= dt;
     turn -= dt;
     climb -= dt;
@@ -271,7 +299,7 @@ export function raider(mission: () => Mission, random: () => number, wobble: num
     const ahead = !target ? 1 : sees ? clamp((d - RAID) / 10, -1, 1) : 1;
     const across = target && sees ? side * Math.max(0.5, 1 - Math.abs(ahead)) : 0;
     const move = { mx: way.x * ahead + way.z * across, mz: way.z * ahead - way.x * across };
-    const base: Intent = { ...IDLE, ...move, look, mend: b.hero.kits > 0 && b.hero.hp < b.hero.max * 0.45 };
+    const base: Intent = { ...IDLE, ...move, look, hold, mend: b.hero.kits > 0 && b.hero.hp < b.hero.max * 0.45 };
     const wave = b.rounds.rings.some((r) => {
       const eta = (Math.hypot(a.x - r.at.x, a.z - r.at.z) - r.r) / r.speed;
       return !r.passed && eta > -0.06 && eta < 0.42;
@@ -281,22 +309,23 @@ export function raider(mission: () => Mission, random: () => number, wobble: num
     if (b.alarm + late < AHEAD + 0.09 && rest <= 0) {
       rest = 0.4;
       late = (random() - 0.5) * 2 * wobble;
-      return { ...base, rise, fire: sees, dash: true, mx: way.z * side, mz: -way.x * side };
+      return { ...base, rise, fire: aimed, dash: true, mx: way.z * side, mz: -way.x * side };
     }
     if (!target) return { ...base, assault: b.energy.left > 30 && d > 60 };
     const reach = b.away < 38 && b.readiness('blade') === 1 && Math.abs(above) < 16;
-    return { ...base, rise, fire: sees, pod: sees && b.readiness('pod') === 1, cannon: sees && target.girth > 2.5 && b.readiness('cannon') === 1, slash: slash && sees && reach && b.energy.left > 30 };
+    return { ...base, rise, fire: aimed, pod: aimed && b.readiness('pod') === 1, cannon: aimed && target.girth > 2.5 && b.readiness('cannon') === 1, slash: slash && aimed && reach && b.energy.left > 30 };
   });
-  return (b, dt) => (mission().state.how === 'duel' ? duel(b, dt) : run(b, dt));
+  return (b, dt, look) => (mission().state.how === 'duel' ? duel(b, dt) : run(b, dt, look));
 }
 
-/** 가장 가까운 잡졸. 높이가 다르면 조금 더 먼 것으로 친다. */
-function nearest(b: Battle, from: Vector3): Prey | null {
+/** 가장 가까운 잡졸. 높이가 다르거나 보는 쪽(look)에서 벗어나 있으면 더 먼 것으로 친다. */
+function nearest(b: Battle, from: Vector3, look: number): Prey | null {
   let found: Prey | null = null;
   let least = Infinity;
   for (const t of b.troops.list) {
     if (!t.exposed) continue;
-    const d = Math.hypot(t.at.x - from.x, t.at.z - from.z) + Math.abs(t.at.y - from.y) * 0.5;
+    const off = Math.abs(wrapAngle(Math.atan2(t.at.x - from.x, t.at.z - from.z) - look));
+    const d = Math.hypot(t.at.x - from.x, t.at.z - from.z) + Math.abs(t.at.y - from.y) * 0.5 + off * SIDEWAYS;
     if (d >= least) continue;
     least = d;
     found = t;

@@ -4,12 +4,13 @@ import { NOISE_GLSL } from '../gfx/noise';
 import { VEIL } from '../gfx/veil';
 import { fxMaterial, SOFT_GLSL, SpriteRing, WHITE_GLSL, type DepthUniforms } from './shared';
 
-const KIND = { dust: 0, steam: 1, snow: 2, mist: 3, fire: 4, flash: 5 } as const;
+const KIND = { dust: 0, steam: 1, snow: 2, mist: 3, fire: 4, flash: 5, muzzle: 6 } as const;
 
 export interface Puff {
   /**
    * dust는 그을음과 돌가루, steam은 뭉게뭉게 부풀며 찢어지는 증기, snow는 솟았다가 무겁게 가라앉는 눈보라,
    * mist는 바닥에 낮게 깔려 흐르는 눈안개, fire는 불덩이, flash는 잠깐 맺히는 빛이다.
+   * muzzle은 총구에서 velocity 쪽으로 뻗는 불길이고, size는 그 길이다. 자리는 움직이지 않는다.
    */
   kind: keyof typeof KIND;
   at: Vector3;
@@ -18,6 +19,8 @@ export interface Puff {
   size: readonly [number, number];
   color: readonly [number, number, number];
   alpha?: number;
+  /** 모양을 가르는 값(0~1). 적지 않으면 그때그때 뽑는다. */
+  seed?: number;
 }
 
 /** 연기, 증기, 눈, 불덩이, 섬광. */
@@ -34,6 +37,12 @@ varying vec2 vP; varying vec4 vC; varying float vAge, vZ, vKind, vSeed; varying 
 void main(){
   float t = uNow - aA.w; vAge = t / max(aB.w, 1e-4); vKind = aD.w; vSeed = aD.z;
   if (aB.w <= 0. || vAge < 0. || vAge > 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  if (vKind > 5.5) {
+    // 총구의 불길은 쏜 쪽을 축으로 서서, 넓은 면을 보는 이에게 돌린다
+    vec3 root = (viewMatrix * vec4(aA.xyz, 1.)).xyz, way = normalize(mat3(viewMatrix) * aB.xyz), side = normalize(cross(way, root));
+    float reach = mix(aD.x, aD.y, sqrt(vAge)) * (.8 + .4 * fract(vSeed * 7.3)); vec3 at = root + way * reach * (position.y * .5 + .5) + side * position.x * reach * .3;
+    vP = position.xy; vC = aC; vZ = -at.z; vSun = TO_SUN; gl_Position = projectionMatrix * vec4(at, 1.); return;
+  }
   bool snow = vKind > 1.5 && vKind < 2.5, mist = vKind > 2.5 && vKind < 3.5, flash = vKind > 4.5;
   float s = mix(aD.x, aD.y, 1. - pow(1. - vAge, flash ? 4. : mist ? 1.7 : 2.4));
   float drag = mist ? 1.5 : 2.4, slow = (1. - exp(-drag * t)) / drag;
@@ -58,7 +67,15 @@ float grit(vec2 p, float least, float px){
   return mix(vnoise(q * f + k * 9.), vnoise(q * f * 2. + k * 9. + 9.), l - k);
 }
 void main(){
-  float px = length(fwidth(vP)) * 1.35, r = length(vP); if (r > 1.) discard; float age = clamp(vAge, 0., 1.);
+  float age = clamp(vAge, 0., 1.);
+  if (vKind > 5.5) {
+    // 총구에서 부풀었다가 끝으로 뜯기는 불길. 심은 금빛이고 가장자리는 식어 붉다
+    float t = vP.y * .5 + .5, x = abs(vP.x), lick = vnoise(vec2(vP.x * 2.4 + vSeed * 31., t * 5.5 - age * 5.));
+    float wide = smoothstep(-.02, .2, t) * pow(1. - t, .75) * (.45 + .75 * lick), body = 1. - smoothstep(wide * .3, wide + .02, x);
+    float core = exp(-x * x * 70.) * smoothstep(0., .06, t) * (1. - smoothstep(.2, .85, t));
+    gl_FragColor = vec4(vC.rgb * (body * mix(vec3(1., .34, .1), vec3(1., .8, .55), body * (1. - t)) * .55 + core * 1.2) * pow(1. - age, 1.3) * softFade(vZ, 1.) * smoothstep(3., 12., vZ), 0.); return;
+  }
+  float px = length(fwidth(vP)) * 1.35, r = length(vP); if (r > 1.) discard;
   if (vKind > 4.5) {
     // 속은 작고 단단하게, 둘레의 살은 고르지 않게 튄다
     vec2 way = vP / max(r, 1e-3);
@@ -127,6 +144,6 @@ void main(){
 
   puff(p: Puff): void {
     const v = p.velocity ?? [0, 0, 0];
-    this.ring.push([p.at.x, p.at.y, p.at.z, this.uNow.value], [v[0], v[1], v[2], p.life], [...p.color, p.alpha ?? 1], [p.size[0], p.size[1], Math.random(), KIND[p.kind]]);
+    this.ring.push([p.at.x, p.at.y, p.at.z, this.uNow.value], [v[0], v[1], v[2], p.life], [...p.color, p.alpha ?? 1], [p.size[0], p.size[1], p.seed ?? Math.random(), KIND[p.kind]]);
   }
 }

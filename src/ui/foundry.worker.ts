@@ -1,6 +1,5 @@
 // 황동을 굽는 일꾼. 화면이 멈추지 않게 따로 돈다.
-import tall from './fonts/tall.woff2?url';
-import hangul from './fonts/hangul.woff2?url';
+import sans from './fonts/sans.woff2?url';
 import { TITLE } from './casts';
 import { pour, type Order } from './moulds';
 
@@ -12,7 +11,7 @@ async function face(name: string, url: string): Promise<void> {
 
 self.addEventListener('message', async ({ data: { orders, title } }: MessageEvent<{ readonly orders: readonly Order[]; readonly title: string }>) => {
   try {
-    if (orders.some((o) => o.mould === 'letters')) await Promise.all([face(TITLE, title), face('Yeomyeong Tall', tall), face('Yeomyeong Hangul', hangul)]);
+    if (orders.some((o) => o.mould === 'letters')) await Promise.all([face(TITLE, title), face('Yeomyeong Sans', sans)]);
     for (const order of orders) {
       const ware = await pour(order);
       self.postMessage({ key: order.key, ware }, { transfer: ware instanceof ImageBitmap ? [ware] : [] });

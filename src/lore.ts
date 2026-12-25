@@ -1,10 +1,11 @@
-// 이 세계의 이름표가 갖춰야 할 것. 화면에 나오는 이름과 이야기는 dawn.ts에 두고, 다른 파일은 여기의 LORE로 읽는다.
+// 이 세계의 이름표가 갖춰야 할 것. 화면에 나오는 이름과 이야기는 dawn.ts와 daybreak.ts(영어)에 두고, 다른 파일은 여기의 LORE로 읽는다.
 // 저장되는 것은 blade, dawn, proto 같은 열쇠뿐이다. 글은 언제든 바꿔도 모아 둔 부품이 그대로다.
 import own from 'virtual:own-lore';
+import { tr } from './core/tongue';
 import { DAWN } from './dawn';
+import { DAYBREAK } from './daybreak';
 import type { Mount } from './game/events';
 import type { Habit } from './game/habits';
-import type { RoundKind } from './game/rounds';
 import type { TroopKind } from './game/troops';
 import type { FoeKind, Trait } from './game/tune';
 import type { Grade, Line, Slot, TearSlot } from './parts/catalog';
@@ -35,7 +36,7 @@ export interface Lore {
   readonly hero: string;
   /** 부품을 갈아 다는 곳. */
   readonly bay: string;
-  /** 맞서는 상대. 뒤에 '이', '을'이 붙으므로 이름은 받침으로 끝낸다. */
+  /** 맞서는 상대. 한국어에서는 뒤에 '이', '을'이 붙으므로 이름은 받침으로 끝낸다. */
   readonly foes: Readonly<Record<FoeKind, Named>>;
   /** 부품의 세 계열과 그 유래. */
   readonly lines: Readonly<Record<Line, { readonly name: string; readonly from: string }>>;
@@ -62,10 +63,8 @@ export interface Lore {
   readonly seeker: string;
   /** 싸우는 동안 뜨는 말. 쫓아오는 것을 피하는 법, 구역의 끝, 읽힌 칼을 또 휘둘렀을 때, 상대가 힘을 푸는 순간, 마지막 승부를 거는 순간, 버릇을 읽혔을 때다. */
   readonly calls: { readonly hunted: string; readonly bound: string; readonly slipped: string; readonly ignite: Readonly<Record<FoeKind, string>>; readonly gambit: Readonly<Record<FoeKind, string>>; readonly read: Readonly<Record<Habit, string>> };
-  /** 자리마다, 그것을 뜯긴 상대가 잃는 공격. 실제로 잃는 것은 foes.ts와 동작표의 needs가 정한다. */
+  /** 자리마다, 그것을 뜯긴 상대가 잃는 공격. '뜯으면 …을 잃는다'에 든다. 실제로 잃는 것은 foes.ts와 동작표의 needs가 정한다. */
   readonly losses: Readonly<Record<FoeKind, Readonly<Record<TearSlot, string>>>>;
-  /** 날아오는 것을 알리는 말. */
-  readonly inbound: Readonly<Partial<Record<RoundKind, string>>>;
   readonly troops: Readonly<Record<TroopKind, { readonly name: string; /** 위쪽에 큰 막대가 뜨는 것만 적는다. */ readonly what?: string }>>;
   readonly places: readonly [Place, Place, Place];
   /** 상대와 맞붙는 자리. */
@@ -77,4 +76,4 @@ export interface Lore {
 }
 
 /** 지금 쓰는 이름표. private/lore.ts가 있는 PC의 개발 서버만 그것을 쓰고, 배포본은 따로 말하지 않는 한 언제나 DAWN이다(vite.config.js의 ownLore). */
-export const LORE: Lore = own ?? DAWN;
+export const LORE: Lore = tr(own?.ko ?? DAWN, own?.en ?? DAYBREAK);

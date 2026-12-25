@@ -177,7 +177,8 @@ export function pointer(): OffscreenCanvas {
 
 /** 이 게임의 이름만 그린 글꼴. 다른 글에 쓰면 낱말 가운데 몇 글자만 튀므로 제목을 주조할 때만 부른다. */
 export const TITLE = 'Yeomyeong Title';
-const fontOf = (size: number, face?: string): string => `${size}px ${face === 'title' ? `"${TITLE}", ` : ''}${FAMILY}`;
+/** 획의 굵기가 고른 고딕이라야 홈을 파도 획이 남는다. 더 굵으면 테가 획 사이를 메운다. */
+const fontOf = (size: number, face?: string): string => `600 ${size}px ${face === 'title' ? `"${TITLE}", ` : ''}${FAMILY}`;
 
 /** 글자를 가로지른 금이 밀려난 만큼과 벌어진 틈. 글자의 크기에 견준 것이다. */
 const CLEFT = { slip: 0.05, gap: 0.016 };
@@ -224,6 +225,9 @@ export function vein(text: string, size: number, face = '', crack = 0): Offscree
   return out;
 }
 
+/** 홈의 양옆에 남기는 황동의 두께. 글자의 크기에 견준 것이다. 획이 굵은 글일수록 넉넉히 남겨야 홈이 획을 다 먹지 않는다. */
+const RIM = { title: 0.047, plain: 0.1 };
+
 /** 글자를 두꺼운 황동으로 주조한다. 획의 가운데에는 빛이 흐를 홈을 판다. */
 export function letters(text: string, size: number, face = '', crack = 0): OffscreenCanvas {
   const font = fontOf(size, face);
@@ -245,7 +249,7 @@ export function letters(text: string, size: number, face = '', crack = 0): Offsc
     { draw: (g) => {
       write(g, 0.1);
       g.globalCompositeOperation = 'destination-out';
-      g.lineWidth = size * 0.047;
+      g.lineWidth = size * (face === 'title' ? RIM.title : RIM.plain);
       g.strokeText(text, side, y);
       g.globalCompositeOperation = 'source-over';
     }, rise: -3, bevel: 1.2, of: 'dark' },

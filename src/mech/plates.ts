@@ -38,7 +38,7 @@ export interface Drape {
 }
 
 /** 아래로 드리운 굽은 판 한 마디. 위가 원점이고 -y로 늘어진다. 겉은 +z다. */
-export function drape(f: Frame, at: Vec3, rot: Vec3, w: number, d: number, h: number, { flare = 1.12, paint = BR.brass, trim = BR.trim, back = BR.dark, point = 0.12, marks, keel = 0.08, span = 62, hem = [0.1, 0.1, 0.13, 0.1], thick = 0.12, plain }: Drape = {}): Shell {
+export function drape(f: Frame, at: Vec3, rot: Vec3, w: number, d: number, h: number, { flare = 1.12, paint = BR.ivory, trim = BR.trim, back = BR.dark, point = 0.12, marks, keel = 0.08, span = 62, hem = [0.1, 0.1, 0.13, 0.1], thick = 0.12, plain }: Drape = {}): Shell {
   const ring = (k: number): Knot[] => keeled(w * k, d * k, keel, { span, near: 18, n: 3, dz: -d });
   return f.sub(at, rot).shell({ thick, paint, back, bevel: 0.045, marks, plain, stations: [{ y: -h, ring: ring(flare) }, { y: -h * 0.5, ring: ring((1 + flare) / 2 - 0.02) }, { y: 0, ring: ring(1) }], lo: [[0, point], [0.5, 0, 1], [1, point]], hem: { width: hem, height: 0.055, paint: trim } });
 }

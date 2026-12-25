@@ -4,7 +4,7 @@ import { Flames } from '../fx/flames';
 import { Ghosts } from '../fx/ghosts';
 import type { DepthUniforms } from '../fx/shared';
 import { Trail } from '../fx/trail';
-import { repaint } from '../geo/repaint';
+import { repaint, type Swap } from '../geo/repaint';
 import { weld } from '../geo/carve';
 import type { Paint } from '../geo/solid';
 import { armorMaterial, type ArmorOptions } from '../gfx/armor';
@@ -12,11 +12,10 @@ import { quarried } from '../gfx/quarry';
 import { Actor } from '../mech/actor';
 import { Armory } from '../mech/armory';
 import { AFTER_BODY, AFTER_RIG, afterParts, afterSword } from '../mech/after';
-import { AK } from '../mech/brass';
 import { FOE_BODY, FOE_RIG, foeMaul, foeParts, MAUL } from '../mech/foe';
 import { BLADE } from '../mech/hero';
 import { MU } from '../mech/foePaint';
-import { AFTER, PROTO } from '../mech/paints';
+import { PATINA, PROTO, SHROUD } from '../mech/paints';
 import { Rig, type RigSpec } from '../mech/pose';
 import { Body, type BoneName, type PartSet, type Proportions } from '../mech/skeleton';
 import { HERO_STRUTS, mirrored, Struts, type Strut } from '../mech/struts';
@@ -130,8 +129,8 @@ const LOOKS: Readonly<Record<FoeKind, Look>> = {
     parts: () => quarried('after') ?? afterParts(),
     weapon: afterSword,
     armor: { kind: 'other', wear: 0.7 },
-    struts: { list: HERO_STRUTS, paints: [AFTER.deep, AFTER.silver, AK.bone] },
-    chips: [AFTER.indigo, AK.bone],
+    struts: { list: HERO_STRUTS, paints: [PATINA.iron, PATINA.trim, PATINA.copper] },
+    chips: [PATINA.silver, PATINA.copper],
     trail: { color: [2.5, 1.7, 5.6], from: BLADE.base + 1.2, to: BLADE.tip, life: 0.36 },
     flame: [0.95, 0.66, 1.8],
     light: { color: 0x9a78ff, idle: 70, full: 430 },
@@ -172,7 +171,8 @@ export class Rival {
   /** 뜯긴 자리마다 뼈대가 드러난 곳. 여기서 증기가 샌다. */
   readonly sores: { readonly bone: Object3D; readonly at: Vector3 }[] = [];
   private readonly native: ReadonlyMap<BoneName, BufferGeometry>;
-  private readonly gilt = new Map<BoneName, BufferGeometry>();
+  /** 갈아 칠한 덩어리. 본디 덩어리마다 한 번만 칠한다. */
+  private readonly dyed = new Map<string, BufferGeometry>();
   private readonly wounds: ReturnType<typeof wounds>;
   /** 가슴에 꽂힌 칼. */
   private readonly stuck: Mesh;
@@ -268,12 +268,12 @@ export class Rival {
   private clothe(slot: TearSlot): void {
     const part = this.rig[slot];
     const relic = part.grade === 'proto' && part.slot === slot;
-    // 잔광의 몸은 여명과 같은 틀에서 나와 여명의 부품이 그대로 맞는다
-    const lent = part.slot === slot && part.line !== this.kind ? this.wardrobe.shape(part) : null;
+    // 잔광의 몸은 여명과 같은 틀에서 나와 여명의 부품이 그대로 맞는다. 빛깔은 제 몸을 따른다
+    const lent = part.slot === slot && part.line !== this.kind ? this.wardrobe.shape({ ...part, grade: 'stock' }) : null;
     BONES[slot].forEach((bone, i) => {
       const mesh = this.body.mesh(bone);
-      const own = this.native.get(bone);
-      if (mesh && own) mesh.geometry = lent?.[i] ?? (relic ? this.gild(bone, own) : own);
+      const own = lent?.[i] ?? this.native.get(bone);
+      if (mesh && own) mesh.geometry = this.dye(own, [...(lent ? [SHROUD] : []), ...(relic ? [PROTO] : [])]);
     });
     const mount = CARRIES[slot];
     if (!mount) return;
@@ -281,10 +281,12 @@ export class Rival {
     if (lent && this.arms[mount].root.visible) this.arms.fit(mount, part.line, relic);
   }
 
-  /** 제 몸의 덩어리에 유물의 도장을 입힌다. */
-  private gild(bone: BoneName, own: BufferGeometry): BufferGeometry {
-    const made = this.gilt.get(bone) ?? repaint(own, PROTO);
-    this.gilt.set(bone, made);
+  /** 덩어리를 차례로 갈아 칠한다. */
+  private dye(from: BufferGeometry, coats: readonly (readonly Swap[])[]): BufferGeometry {
+    if (coats.length === 0) return from;
+    const key = `${from.uuid}${coats.includes(PROTO) ? '-proto' : ''}`;
+    const made = this.dyed.get(key) ?? coats.reduce(repaint, from);
+    this.dyed.set(key, made);
     return made;
   }
 

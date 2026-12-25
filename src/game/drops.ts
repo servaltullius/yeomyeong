@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { wrapAngle } from '../core/math';
 import type { Part } from '../parts/part';
+import type { FoeKind } from './tune';
 
 export const GRAFT = {
   /** 이 안에서 누르고 있으면 박힌다. */
@@ -23,6 +24,8 @@ export interface Drop {
   readonly part: Part;
   /** 온전히 떼어 냈나. */
   readonly clean: boolean;
+  /** 이것을 달고 있던 거신. 짐으로 실려 온 것이면 null이다. */
+  readonly owner: FoeKind | null;
   readonly at: Vector3;
   readonly from: Vector3;
   readonly to: Vector3;
@@ -39,9 +42,9 @@ export class Drops {
   }
 
   /** from에서 떠올라 to에 떨어진다. */
-  launch(part: Part, clean: boolean, from: Vector3, to: Vector3): void {
+  launch(part: Part, clean: boolean, from: Vector3, to: Vector3, owner: FoeKind | null = null): void {
     const flight = (RISE + Math.sqrt(RISE * RISE + 2 * FALL * Math.max(from.y - to.y, 0))) / FALL;
-    this.all.push({ part, clean, at: from.clone(), from: from.clone(), to: to.clone(), flight, age: 0 });
+    this.all.push({ part, clean, owner, at: from.clone(), from: from.clone(), to: to.clone(), flight, age: 0 });
   }
 
   /** 손에 쥔 것(held)은 떨어지지 않는다. */

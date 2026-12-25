@@ -1,3 +1,4 @@
+import { tr } from '../core/tongue';
 import { clean, CUES, type CueId, type Picks } from './catalog';
 import bundled from './choices.json';
 import before from './picks.json';
@@ -47,7 +48,7 @@ export function lay(now: Picks | null, ids: readonly CueId[] = []): void {
     if (now) localStorage.setItem(ASIDE, JSON.stringify(Object.fromEntries(ids.map((id) => [id, now[id] ?? null]))));
     else localStorage.removeItem(ASIDE);
   } catch {
-    throw new Error('브라우저가 저장을 막고 있어서, 지금 고른 소리를 적어 두지 못했습니다.');
+    throw new Error(tr('브라우저가 저장을 막고 있어서, 지금 고른 소리를 적어 두지 못했습니다.', 'The browser is blocking storage, so your current sounds were not noted down.'));
   }
 }
 
@@ -63,14 +64,14 @@ export async function savePick(cue: CueId, take: string | null): Promise<void> {
   if (import.meta.env.DEV) {
     // 답이 없는 서버를 끝없이 기다리면 뒤에 고른 것도 저장되지 않는다
     const res = await fetch('/__picks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cue, take }), signal: AbortSignal.timeout(5000) }).catch(() => null);
-    if (!res) throw new Error('게임 서버가 켜져 있는지 보고 다시 골라 주세요.');
-    if (!res.ok) throw new Error(`파일에 쓰지 못했습니다(${res.status}).`);
+    if (!res) throw new Error(tr('게임 서버가 켜져 있는지 보고 다시 골라 주세요.', 'Check that the game server is running, then choose again.'));
+    if (!res.ok) throw new Error(tr(`파일에 쓰지 못했습니다(${res.status}).`, `Could not write to the file (${res.status}).`));
     return;
   }
   try {
     localStorage.setItem(SHELF, JSON.stringify({ ...shelf(), [cue]: take }));
   } catch {
-    throw new Error('브라우저가 저장을 막고 있습니다.');
+    throw new Error(tr('브라우저가 저장을 막고 있습니다.', 'The browser is blocking the save.'));
   }
 }
 

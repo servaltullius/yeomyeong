@@ -156,7 +156,7 @@ export const muteWing = (): Sink => carve((f) => {
     g.toward([dx * (r - 0.12), y, dz * (r - 0.12)], [dx * 2, y, dz * 2]).lathe([0, 0, 0], [[0.32, 0], [0.32, 0.16], [0.26, 0.22], [0.2, 0.34], [0, 0.34]], SPOIL.iron, { seg: 14, paints: { 1: SPOIL.rim } });
     const from = halo.back(g.at([dx * r, y, dz * r])), out = halo.back(g.at([dx * (r + 0.5), y + 0.14, dz * (r + 0.5)])), to: Vec3 = [x, h, -0.24];
     forge(halo, [from, out, [(out[0] + to[0]) / 2, (out[1] + to[1]) / 2, (out[2] + to[2]) / 2 - 0.1], to], [[0.36, 0.34], [0.32, 0.3], [0.3, 0.26], [0.36, 0.24]], SPOIL.iron, [0, 0, -1]);
-    halo.box([0.62, 0.5, 0.12], [x, h, -0.24], BR.brass, { rot: [0, 0, -a], bevel: 0.03 });
+    halo.box([0.62, 0.5, 0.12], [x, h, -0.24], BR.ivory, { rot: [0, 0, -a], bevel: 0.03 });
     bolts(halo.sub([x, h, -0.3], [-90, 0, 0]), [0, 0, 0], 0.2, 4, 0.06, BR.trim);
   }
 });

@@ -43,7 +43,7 @@ export function heroBlade(): BladeParts {
   f.lathe([0, -2.3, 0], [[0.36, -0.12], [0.38, 0], [0.28, 0.1]], BR.bronze, { seg: 18 });
 
   // 날밑. 굽은 받침이 날을 물고 양옆의 톱니가 죔쇠를 조인다
-  f.shell({ closed: true, paint: BR.brass, plain: true, bevel: 0.05, bend: 14, stations: [{ y: 1.86, ring: oval(0.36, 0.44, 2.6) }, { y: 2.12, ring: oval(0.46, 0.82, 2.8) }, { y: 2.5, ring: oval(0.46, 0.92, 3) }, { y: 2.86, ring: oval(0.4, 0.74, 3) }, { y: 3.1, ring: oval(0.36, 0.7, 3) }] });
+  f.shell({ closed: true, paint: BR.ivory, plain: true, bevel: 0.05, bend: 14, stations: [{ y: 1.86, ring: oval(0.36, 0.44, 2.6) }, { y: 2.12, ring: oval(0.46, 0.82, 2.8) }, { y: 2.5, ring: oval(0.46, 0.92, 3) }, { y: 2.86, ring: oval(0.4, 0.74, 3) }, { y: 3.1, ring: oval(0.36, 0.7, 3) }] });
   f.shell({ closed: true, paint: BR.gold, plain: true, bevel: 0.03, bend: 16, stations: [{ y: 2.78, ring: oval(0.47, 0.84, 3) }, { y: 2.94, ring: oval(0.45, 0.82, 3) }] });
   for (const x of [1, -1]) {
     const g = f.sub([x * 0.44, 2.34, 0], [0, 0, -x * 90]);
@@ -55,7 +55,7 @@ export function heroBlade(): BladeParts {
   for (const [z, k] of [[1, 1], [-1, 0.7]] as const) {
     const horn = (w: number, d: number): Knot[] => [[0, d, 0.03], [w, 0.02, 0.03], [w * 0.7, -d], [-w * 0.7, -d], [-w, 0.02, 0.03]];
     f.shell({
-      closed: true, plain: true, paint: BR.brass, bevel: 0.03, bend: 13,
+      closed: true, plain: true, paint: BR.ivory, bevel: 0.03, bend: 13,
       stations: [
         { at: [0, 2.3, z * 0.7], rot: [z * 74, 0, 0], ring: horn(0.24, 0.22) }, { at: [0, 2.42, z * 1.16], rot: [z * 52, 0, 0], ring: horn(0.22, 0.2) }, { at: [0, 2.42 + 0.56 * k, z * 1.5], rot: [z * 12, 0, 0], ring: horn(0.18, 0.17) },
         { at: [0, 2.42 + 1.4 * k, z * 1.46], rot: [-z * 10, 0, 0], ring: horn(0.12, 0.12) }, { at: [0, 2.42 + 2.5 * k, z * 1.2 + 0.1], rot: [-z * 14, 0, 0], ring: horn(0.012, 0.012) },
@@ -66,7 +66,7 @@ export function heroBlade(): BladeParts {
 
   // 날의 등을 따라 오르는 황동 등뼈. 위로 갈수록 가늘어지고, 집게발 셋이 결정을 문다
   const spine = (y: number, w: number, d: number): { y: number; ring: Knot[] } => ({ y, ring: [[w, 0.3 * d, 0.02], [w * 1.1, -0.2 * d], [w * 0.62, -d, 0.03], [-w * 0.62, -d, 0.03], [-w * 1.1, -0.2 * d], [-w, 0.3 * d, 0.02]].map(([x, z, c]) => (c ? [x!, z! + mix(BACK, y) + 0.1, c] : [x!, z! + mix(BACK, y) + 0.1]) as Knot) });
-  f.shell({ closed: true, plain: true, paint: BR.brass, bevel: 0.04, bend: 14, stations: [spine(2.9, 0.33, 0.52), spine(4.4, 0.3, 0.42), spine(6.4, 0.25, 0.34), spine(8.4, 0.19, 0.27), spine(9.7, 0.1, 0.16), spine(10.3, 0.02, 0.04)] });
+  f.shell({ closed: true, plain: true, paint: BR.ivory, bevel: 0.04, bend: 14, stations: [spine(2.9, 0.33, 0.52), spine(4.4, 0.3, 0.42), spine(6.4, 0.25, 0.34), spine(8.4, 0.19, 0.27), spine(9.7, 0.1, 0.16), spine(10.3, 0.02, 0.04)] });
   for (const [y, k] of [[4.1, 1], [5.9, 0.84], [7.7, 0.68]] as const) {
     const z = mix(BACK, y) + 0.1;
     f.shell({ closed: true, plain: true, paint: BR.bronze, bevel: 0.03, bend: 18, stations: [{ y: y - 0.2 * k, ring: oval(0.36 * k, 0.4 * k, 3).map(([a, b]) => [a, b + z - 0.06] as const) }, { y: y + 0.2 * k, ring: oval(0.34 * k, 0.38 * k, 3).map(([a, b]) => [a, b + z - 0.06] as const) }] });

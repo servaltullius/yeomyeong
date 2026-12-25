@@ -1,9 +1,9 @@
-"""화면의 숫자와 영문, 제목에 쓰는 좁고 키 큰 글꼴을 만든다. 글자마다 가운데 선만 적어 두고 굵기를 입힌다. 모서리는 황동 판에 끌로 새긴 것처럼 비스듬히 쳐 낸다.
+"""제목의 글자를 만든다. 글자마다 가운데 선만 적어 두고 굵기를 입힌다. 모서리는 황동 판에 끌로 새긴 것처럼 비스듬히 쳐 낸다.
 
-    python tools/face.py src/ui/fonts/tall.woff2
-    python tools/face.py src/ui/fonts/title.woff2 title
+    python tools/face.py src/ui/fonts/title.woff2
 
-제목의 글자를 따로 적은 파일(GLYPHS)이 있으면 title 대신 그 파일을 준다. 제목은 이름의 글자만 담고, 다른 글에는 쓰지 않는다.
+영문 대문자와 이 게임의 한글 이름만 담는다. 한글 이름의 글자를 따로 적은 파일(GLYPHS)이 있으면 둘째 값으로 준다.
+다른 글에는 쓰지 않는다. 좁고 각진 글자라 제목만큼 크지 않으면 읽기 어렵다.
 
 fontTools가 있어야 하고, 압축은 Node.js의 brotli를 빌려 쓴다.
 """
@@ -99,23 +99,8 @@ def line(*points):
     return list(points), False
 
 
-def spin(shape, w=W):
-    return [([(w - p[0], H - p[1], *p[2:]) for p in pts], closed) for pts, closed in shape]
-
-
-SIX = [line((W, H - 95), (W, H, R), (0, H, R), (0, 0, R), (W, 0, R), (W, M, R), (0, M))]
-# 이름마다 (폭, 획들)
-GLYPHS = {
-    '0': (W, [box(0, 0, W, H)]),
-    '1': (W * 0.62, [line((0, H * 0.8), (W * 0.62, H), (W * 0.62, -INK / 2))]),
-    '2': (W, [line((0, H - 95), (0, H, R), (W, H, R), (W, M, R * 0.9), (0, M, R * 0.9), (0, 0), (W, 0))]),
-    '3': (W, [line((0, H - 95), (0, H, R), (W, H, R), (W, M, R * 0.8), (W * 0.26, M)), line((W * 0.6, M), (W, M, R * 0.8), (W, 0, R), (0, 0, R), (0, 95))]),
-    '4': (W, [line((W + 34, H * 0.25), (0, H * 0.25), (W * 0.58, H), (W * 0.76, H), (W * 0.76, -INK / 2))]),
-    '5': (W, [line((W * 0.97, H), (0, H), (0, M + 6), (W, M + 6, R), (W, 0, R), (0, 0, R), (0, 95))]),
-    '6': (W, SIX),
-    '7': (W, [line((0, H), (W, H), (W * 0.36, -INK / 2))]),
-    '8': (W, [box(18, M, W - 18, H, R * 0.85), box(0, 0, W, M, R * 0.85)]),
-    '9': (W, spin(SIX)),
+# 이름마다 (폭, 획들). 영어 제목은 모두 대문자로 주조한다
+CAPS = {
     'A': (700, [line((0, -INK / 2), (700 * 0.42, H), (700 * 0.58, H), (700, -INK / 2)), line((120, H * 0.27), (580, H * 0.27))]),
     'B': (W, [([(0, 0), (W, 0, R * 0.85), (W, M, R * 0.85), (0, M)], True), ([(0, M), (W - 24, M, R * 0.85), (W - 24, H, R * 0.85), (0, H)], True)]),
     'C': (W, [line((W, H - 130), (W, H, R), (0, H, R), (0, 0, R), (W, 0, R), (W, 130))]),
@@ -142,29 +127,20 @@ GLYPHS = {
     'X': (660, [line((0, H + INK / 2), (660, -INK / 2)), line((660, H + INK / 2), (0, -INK / 2))]),
     'Y': (680, [line((0, H + INK / 2), (340, M * 0.86), (680, H + INK / 2)), line((340, M * 0.9), (340, -INK / 2))]),
     'Z': (W, [line((0, H), (W, H), (0, 0), (W, 0))]),
-    '-': (330, [line((0, M), (330, M))]),
-    '+': (420, [line((0, M), (420, M)), line((210, M - 210), (210, M + 210))]),
-    '.': (0, [line((0, -INK / 2), (0, INK * 0.7))]),
-    ',': (0, [line((0, INK * 0.7), (0, -INK * 1.3))]),
-    ':': (0, [line((0, 60), (0, 60 + INK)), line((0, H - 60 - INK), (0, H - 60))]),
-    '/': (380, [line((0, -60), (380, H + 60))]),
-    '%': (820, [box(0, H * 0.54, 270, H, 100), box(550, 0, 820, H * 0.46, 100), line((190, -INK / 2), (630, H + INK / 2))]),
-    '(': (130, [line((130, H + 60), (0, H + 60 - 130, 60), (0, 70, 60), (130, -60))]),
-    ')': (130, [line((0, H + 60), (130, H + 60 - 130, 60), (130, 70, 60), (0, -60))]),
-    '×': (380, [line((0, M - 190), (380, M + 190)), line((0, M + 190), (380, M - 190))]),
 }
-# 제목에 쓰는 한글. 홀소리와 닿소리를 같은 굵기의 네모난 선으로 짠다
-TITLE_GLYPHS = {
+# 이 게임의 한글 이름. 홀소리와 닿소리를 같은 굵기의 네모난 선으로 짠다
+NAME = {
     '명': (800, [box(0, H * 0.5, 440, H + 70, 0), line((800, H + 130), (800, H * 0.3)), line((440, H * 0.9), (800, H * 0.9)), line((440, H * 0.64), (800, H * 0.64)), box(150, -90, 800, H * 0.22, 130)]),
     '여': (850, [box(0, 30, 490, H + 50, R), line((800, H + 130), (800, -130)), line((490, H * 0.76), (800, H * 0.76)), line((490, H * 0.36), (800, H * 0.36))]),
 }
-# 숫자는 폭을 맞춰 두어야 셀 때 흔들리지 않는다. 가는 글자는 옆을 조금 더 비운다
-WIDE_SIDE = {'I': 42, '.': 34, ',': 40, ':': 42}
+# 홀로 선 획은 옆을 조금 더 비운다
+WIDE_SIDE = {'I': 42}
 
 
 def main(out, source=None):
-    family = 'Yeomyeong Title' if source else 'Yeomyeong Tall'
-    chars = GLYPHS if not source else TITLE_GLYPHS if source == 'title' else runpy.run_path(source, {'line': line, 'box': box, 'H': H, 'R': R, 'INK': INK})['GLYPHS']
+    family = 'Yeomyeong Title'
+    name = runpy.run_path(source, {'line': line, 'box': box, 'H': H, 'R': R, 'INK': INK})['GLYPHS'] if source else NAME
+    chars = {**CAPS, **name}
     names, cmap, glyphs, metrics = ['.notdef', 'space'], {0x20: 'space', 0xA0: 'space'}, {}, {}
     for name, wide in (('.notdef', 400), ('space', 190)):
         glyphs[name], metrics[name] = TTGlyphPen(None).glyph(), (wide, 0)
@@ -180,8 +156,6 @@ def main(out, source=None):
         cmap[ord(char)] = name
         if char.isalpha() and char.isascii():
             cmap[ord(char.lower())] = name
-    if '-' in chars:
-        cmap[0x2212] = cmap[ord('-')]
     build = FontBuilder(EM, isTTF=True)
     build.setupGlyphOrder(names)
     build.setupCharacterMap(cmap)

@@ -38,7 +38,7 @@ export function head(): Sink {
   // 이마 껍질. 눈두덩에서 앞으로 나왔다가 정수리로 물러난다
   const dome = (w: number, d: number, keel: number, dz: number): Knot[] => keeled(w, d, keel, { span: 128, pow: 2.3, near: 17, n: 4, crease: 0.05, dz });
   const helm = f.shell({
-    thick: 0.13, paint: BR.brass, back: BR.dark, bevel: 0.05, bend: 12,
+    thick: 0.13, paint: BR.ivory, back: BR.dark, bevel: 0.05, bend: 12,
     stations: [{ y: 1.34, ring: dome(0.98, 1.06, 0.2, -0.02) }, { y: 1.62, ring: dome(0.96, 1.02, 0.16, -0.06) }, { y: 2.0, ring: dome(0.84, 0.88, 0.13, -0.12) }, { y: 2.34, ring: dome(0.62, 0.64, 0.1, -0.2) }, { y: 2.58, ring: dome(0.3, 0.32, 0.06, -0.28) }],
     // 눈두덩은 바깥이 높고 안쪽이 낮다
     lo: [[0, 0.02], [0.2, 0.05], [0.36, 0.16], [0.5, 0, 1], [0.64, 0.16], [0.8, 0.05], [1, 0.02]],
@@ -53,11 +53,11 @@ export function head(): Sink {
   f.lathe([0, 2.5, -0.24], [[0.36, -0.06], [0.36, 0.02], [0.24, 0.1], [0, 0.13]], BR.bronze, { seg: 16, paints: { 1: BR.trim } });
   // 볏. 이마에서 솟아 뒤로 눕는 칼날
   const crest: [number, number][] = [[0.86, 1.86], [0.84, 2.3], [0.62, 2.86], [0.18, 3.42], [-0.42, 3.86], [-0.2, 3.3], [-0.3, 2.86], [-0.62, 2.5], [-0.5, 2.3], [0.1, 2.3]];
-  f.extrude(crest, 0.13, [0, 0, -0.02], BR.brass, { rot: [0, -90, 0], bevel: 0.045, edgePaint: BR.gold });
+  f.extrude(crest, 0.13, [0, 0, -0.02], BR.ivory, { rot: [0, -90, 0], bevel: 0.045, edgePaint: BR.gold });
   f.extrude([[0.8, 1.9], [0.76, 2.24], [0.54, 2.66], [0.2, 2.96], [0.06, 2.5], [0.3, 2.2]], 0.24, [0, 0, -0.02], BR.bronze, { rot: [0, -90, 0], bevel: 0.05 });
   sym(s, (k) => {
     // 볏 옆으로 낮게 누운 깃. 이마에서 시작해 머리를 타고 뒤로 빠진다
-    k.sub([0.57, 1.99, -0.1], [0, -14, -20]).extrude([[0.6, -0.08], [0.5, 0.2], [0.2, 0.46], [-0.26, 0.6], [-0.94, 0.62], [-0.6, 0.36], [-0.5, 0.02], [0, -0.14]], 0.1, [0, 0, 0], BR.brass, { rot: [0, -90, 0], bevel: 0.035, edgePaint: BR.gold });
+    k.sub([0.57, 1.99, -0.1], [0, -14, -20]).extrude([[0.6, -0.08], [0.5, 0.2], [0.2, 0.46], [-0.26, 0.6], [-0.94, 0.62], [-0.6, 0.36], [-0.5, 0.02], [0, -0.14]], 0.1, [0, 0, 0], BR.ivory, { rot: [0, -90, 0], bevel: 0.035, edgePaint: BR.gold });
     // 눈. 눈두덩 밑 깊은 틈에 바깥이 높은 쐐기로 켜진다
     k.sub([0.36, 1.3, 0.75], [4, 14, 0]).extrude([[-0.23, -0.07], [0.02, -0.06], [0.25, 0.06], [0.27, 0.12], [0, 0.06], [-0.2, 0.0]], 0.08, [0, 0, 0], BR.heart, { bevel: 0.012 });
     // 눈 밑을 받치는 얇은 뼈
@@ -65,7 +65,7 @@ export function head(): Sink {
     // 뺨판. 관자놀이에서 턱까지 한 장으로 내려온다
     const cheekRing = (w: number, d: number, from: number, dz: number): Knot[] => flank(from, 132, w, d, 0.06, { near: 22, n: 3 }).map(([x, z, c]) => (c ? [x, z + dz, c] : [x, z + dz]));
     const p = k.shell({
-      thick: 0.1, paint: BR.brass, back: BR.dark, bevel: 0.04, bend: 13, out: [1, 0, 0.4],
+      thick: 0.1, paint: BR.ivory, back: BR.dark, bevel: 0.04, bend: 13, out: [1, 0, 0.4],
       stations: [{ y: 0.12, ring: cheekRing(0.62, 0.86, 30, 0.02) }, { y: 0.56, ring: cheekRing(0.8, 0.9, 28, 0) }, { y: 1.0, ring: cheekRing(0.9, 0.94, 33, -0.03) }, { y: 1.52, ring: cheekRing(0.9, 0.9, 40, -0.06) }],
       lo: [[0, 0], [0.4, 0.1], [0.7, 0.34], [1, 0.5]], hi: [[0, 0.78], [0.22, 0.92], [1, 1]],
       hem: { width: [0.09, 0.08, 0.09, 0], height: 0.045, paint: BR.trim },
@@ -94,11 +94,11 @@ export function head(): Sink {
   f.box([0.34, 0.12, 0.2], [0, 0.53, 0.86], BR.bronze, { bevel: 0.04, cut: [[1, 0, 1, 0.74], [-1, 0, 1, 0.74]] });
   // 수염. 가운데가 가장 길고, 화로의 테 바로 위에서 끝난다
   for (const side of [1, -1]) braid(f, [side * 0.31, 0.52, 0.82], [-27, side * 15, side * 4], 0.46, 1.04, 4, BR.bronze);
-  braid(f, [0, 0.54, 0.9], [-30, 0, 0], 0.56, 1.32, 4, BR.brass);
+  braid(f, [0, 0.54, 0.9], [-30, 0, 0], 0.56, 1.32, 4, BR.ivory);
 
   // 볏 밑까지 뒤통수를 다 덮는 판과, 뒷목을 따라 미끄러지는 비늘 석 장
   f.shell({ thick: 0.1, paint: BR.bronze, back: BR.dark, bevel: 0.045, plain: true, stations: [{ y: 0.86, ring: arc(124, 236, 0.88, 0.94, { n: 6 }) }, { y: 1.5, ring: arc(124, 236, 0.9, 0.98, { n: 6 }) }, { y: 2.1, ring: arc(124, 236, 0.78, 0.92, { n: 6 }) }, { y: 2.42, ring: arc(124, 236, 0.58, 0.8, { n: 6 }) }, { y: 2.62, ring: arc(124, 236, 0.3, 0.56, { n: 6 }) }], hem: { width: [0, 0, 0.09, 0], height: 0.045, paint: BR.trim } });
-  for (let i = 2; i >= 0; i--) drape(f, [0, 0.98 - i * 0.27, -0.78 - i * 0.09], [-13 - i * 5, 180, 0], 0.7 + i * 0.08, 0.36, 0.42, { span: 78, flare: 1.08, point: 0.16, plain: true, thick: 0.07, paint: i % 2 ? BR.bronze : BR.brass, hem: [0, 0, 0.06, 0] });
+  for (let i = 2; i >= 0; i--) drape(f, [0, 0.98 - i * 0.27, -0.78 - i * 0.09], [-13 - i * 5, 180, 0], 0.7 + i * 0.08, 0.36, 0.42, { span: 78, flare: 1.08, point: 0.16, plain: true, thick: 0.07, paint: i % 2 ? BR.bronze : BR.ivory, hem: [0, 0, 0.06, 0] });
   pivot(f, [0, 0.36, -0.52], 0.12, 1.2, undefined, { studs: 0 });
   for (const k of [0.1, 0.16, 0.84, 0.9]) bolt(f.onto(helm.stand(k, 0.22)), [0, 0, 0], 0.045);
   return s;

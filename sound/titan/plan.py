@@ -32,7 +32,6 @@ DRONE = 'bz_BC0288_combat_drone_weapon_explosion_004'
 MORTAR = 'bz_BC0277_explosion_mortar_002_01'
 TUBE = 'bz_BC0277_weapon_smoke_grenade_launcher_003'
 MECHGUN = 'bz_BC0287_annihilation_mech_weapon_scifi_shot_004'
-HEAVY = 'SCIWeap_Heavyweapon12_Shot_04'
 SHIP = 'GS_broadside_001'
 SLASH = 'SWSH_Sword_Slash_Impact_V2_Assorted_18'
 BLADE = 'SWSH_Swing_3_Large_03'
@@ -186,9 +185,9 @@ blast_big = [
     [raw('blast', 3, 0, 2.4, 0, rate=.9, hold=.12, fall=22), pro(MORTAR, 0, None, -1, rate=.85), deep(0, rate=.9), pro(ROCKS, 0, None, -15, at=.3, low=300)],
     [raw('blast', 1, .553, 2.4, 0, rate=.88, hold=.12, fall=22), pro(DRONE, 0, 1.4, -3, rate=.9, hold=.12, fall=20)],
 ]
-# 잇달아 쏟아지는 것은 저음을 덜어 큰 타격의 자리를 비운다
-gun = [[pro(TUBE, 0, .24, 0, rate=r, low=70, hold=.03, fall=85, out=.04), pro(MECHGUN, .058, .2, -3, rate=r * .95, high=5000, hold=.04, fall=70), pro(HEAVY, .05, .16, -9, rate=r, high=4500, hold=.02, fall=90)] for r in (1.12, 1.18, 1.07, 1.15, 1.1, 1.2)]
-gun_big = [[pro(TUBE, 0, .7, 0, rate=r, low=50, hold=.06, fall=36), pro(MECHGUN, .058, None, -1, rate=r * .9, high=5000, hold=.08, fall=30), pro(HEAVY, .05, .5, -7, rate=r, high=4500, hold=.05, fall=40)] for r in (.92, .86, .97)]
+# 내 포. 발소리와 음악과 큰 타격이 저음을 채우므로, 압축 증기가 터지는 300~3000Hz의 총성을 앞세우고 저음은 받치기만 한다. s는 증기포 녹음에서 한 발이 터지는 자리다
+gun = [[pro(AIRGUN, s, .2, 0, rate=r, low=420, high=4800, hold=.024, fall=80, out=.05), pro(DRONE, 0, .07, -4, rate=r, low=900, high=6500, hold=.01, fall=260), pro(TUBE, 0, .2, -10, rate=r * 1.1, low=75, hold=.025, fall=95, out=.04), pro(MECHGUN, .058, .18, -8, rate=r, low=250, high=5000, hold=.03, fall=80)] for s, r in ((3.004, 1.1), (6.007, 1.04), (12, 1.12), (.007, 1.06), (9, 1.15), (6.007, 1.17))]
+gun_big = [[pro(AIRGUN, s, .7, 0, rate=r, low=220, high=4200, hold=.05, fall=38), pro(DRONE, 0, .2, -3, rate=r, low=700, high=6500, hold=.02, fall=110), pro(TUBE, 0, .7, -4, rate=r * 1.1, low=50, hold=.06, fall=36), pro(MECHGUN, .058, None, -5, rate=r, high=5000, hold=.08, fall=30)] for s, r in ((3.004, .84), (12, .8), (6.007, .88))]
 # 내 포보다 어둡고 둔하다. 쇠문이 닫히는 소리가 뒤를 문다
 volley = [[pro(MECHGUN, .058, .4, 0, rate=r, low=65, high=2200, hold=.05, fall=48), pro(THUD, 0, .25, -4, rate=r, high=1800), pro(COG, .055, .14, -14, at=.07, rate=r, high=3500)] for r in (.84, .78, .9, .81, .87)]
 missile = [[pro(TUBE, 0, .5, 0, rate=r, low=90, hold=.05, fall=34), raw('dash', d, s, .5, -4, rate=1.25 * r, low=250, hold=.12, fall=30), pro(COG, .055, .1, -14, rate=1.2)] for r, d, s in ((1.25, 1, 0), (1.32, 3, .055), (1.2, 4, .205), (1.28, 2, .30))]

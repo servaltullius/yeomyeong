@@ -1,3 +1,4 @@
+import { tr } from '../core/tongue';
 import { LORE } from '../lore';
 import type { Lane, Voice } from './desk';
 
@@ -501,7 +502,7 @@ const explode: Shot = {
 };
 
 const drop: Shot = {
-  kind: 'shot', id: 'drop', name: '부품이 떨어질 때', when: `뜯어낸 부품이 땅에 떨어져 빛기둥이 설 때. 좋은 등급(${LORE.grades.custom}, ${LORE.grades.proto})은 더 크게 울린다`, loud: -23, power: 1,
+  kind: 'shot', id: 'drop', name: '부품이 떨어질 때', when: tr(`뜯어낸 부품이 땅에 떨어져 빛기둥이 설 때. 좋은 등급(${LORE.grades.custom}, ${LORE.grades.proto})은 더 크게 울린다`, `When a torn part lands and its pillar of light rises. The good grades (${LORE.grades.custom}, ${LORE.grades.proto}) ring louder`), loud: -23, power: 1,
   takes: [
     titan('뜯긴 장갑이 땅에 박혀 구른다', 0.28, DROP),
     brass('뜯긴 황동이 눈밭에 박힌다. 좋은 것은 한 번 길게 답한다', 0.91, DROP),
@@ -522,15 +523,16 @@ const mount: Shot = {
   ],
 };
 
+/** 내가 가장 자주 내는 소리다. 분사하며 쏠 때가 많아, 떼로 나는 포성의 길에 두면 제 분사음에 비켜서느라 묻힌다. 그래서 물러서지 않고, 쏘는 동안 바닥의 소리를 조금 물린다. */
 const gun: Shot = {
-  kind: 'shot', id: 'gun', name: '포 쏘기', when: '팔에 단 포를 쏠 때. 누르고 있으면 잇달아 난다', loud: -26, power: 1, lane: 'crowd',
+  kind: 'shot', id: 'gun', name: '포 쏘기', when: '팔에 단 포를 쏠 때. 누르고 있으면 잇달아 난다', loud: -21, power: 1, stir: () => [3, 0.08],
   takes: [
-    titan('굵은 포를 짧게 끊어 쏜다', 0.16, { ...GUN, big: 1.4, level: { big: 1.12 } }),
-    brass('증기가 탄을 밀어낸다. 이어 쏘면 눈금처럼 고르다', 0.74, { ...GUN, big: 1.4, level: { big: 0.69 } }),
-    original('heavy', '중화기', '굵은 포를 짧게 끊은 것. 저음이 앞선다', 0.19, GUN),
-    original('mech', '거대 기계의 포', '낮고 둔하게 쿵 쏜다. 셋 가운데 가장 묵직하다', 0.15, GUN),
-    original('alien', '낯선 병기', '전기가 섞인 날카로운 발사음', 0.19, GUN),
-    borrow('dash_rocket', '겹친 녹음', '분사음을 빠르게 튼 것. 비교하려고 남겼다', 0.44, 1.7, GUN),
+    titan('압축 증기가 탄을 터뜨리듯 밀어낸다. 짧고 단단해 이어 쏴도 한 발씩 갈린다', 0.46, { ...GUN, big: 1.4, level: { big: 0.78 } }),
+    brass('증기가 탄을 밀어낸다. 이어 쏘면 눈금처럼 고르다', 1.32, { ...GUN, big: 1.4, level: { big: 0.69 } }),
+    original('heavy', '중화기', '굵은 포를 짧게 끊은 것. 저음이 앞선다', 0.34, GUN),
+    original('mech', '거대 기계의 포', '낮고 둔하게 쿵 쏜다. 셋 가운데 가장 묵직하다', 0.26, GUN),
+    original('alien', '낯선 병기', '전기가 섞인 날카로운 발사음', 0.33, GUN),
+    borrow('dash_rocket', '겹친 녹음', '분사음을 빠르게 튼 것. 비교하려고 남겼다', 0.77, 1.7, GUN),
   ],
 };
 
@@ -544,7 +546,7 @@ const volley: Shot = {
 };
 
 const missile: Shot = {
-  kind: 'shot', id: 'missile', name: `${LORE.seeker} 발사`, when: `${LORE.seeker} 여럿이 잇달아 솟을 때`, loud: -26, power: 1, lane: 'crowd',
+  kind: 'shot', id: 'missile', name: tr(`${LORE.seeker} 발사`, `${LORE.seeker} launch`), when: tr(`${LORE.seeker} 여럿이 잇달아 솟을 때`, `When ${LORE.seeker.toLowerCase()}s rise one after another`), loud: -26, power: 1, lane: 'crowd',
   takes: [
     titan('퉁 튀어 나가 불이 붙는다', 0.12, MISSILE),
     brass('작은 뚜껑이 열리고 하나씩 튀어 나간다', 1.62, MISSILE),
@@ -652,7 +654,7 @@ const land: Shot = {
 };
 
 const alert: Shot = {
-  kind: 'shot', id: 'alert', name: `${LORE.seeker} 경고`, when: `적이 쏜 ${LORE.seeker} 하나가 나를 물었을 때`, loud: -27, power: 1, lane: 'clear',
+  kind: 'shot', id: 'alert', name: tr(`${LORE.seeker} 경고`, `${LORE.seeker} warning`), when: tr(`적이 쏜 ${LORE.seeker} 하나가 나를 물었을 때`, `When an enemy ${LORE.seeker.toLowerCase()} locks on to you`), loud: -27, power: 1, lane: 'clear',
   takes: [
     titan('굵은 톱니가 세 번 다그친다. 전자음이 아니다', 0.12, ALERT),
     brass('둔한 공 하나가 도시에 울린다. 사이렌이 아니다', 0.43, ALERT),

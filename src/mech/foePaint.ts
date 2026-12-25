@@ -1,5 +1,5 @@
 import type { Paint } from '../geo/solid';
-import { AK } from './brass';
+import { BR } from './brass';
 import type { Kit } from './works';
 
 /** 큰 징. 밑동은 머리보다 어두워 판에서 떠 보이지 않는다. */
@@ -7,22 +7,22 @@ export interface Stud { readonly head: Paint; readonly seat: Paint }
 
 /**
  * 묵언의 물감. 멀리서도 부위가 갈리게 쇠마다 맡은 자리가 있다. 큰 판은 붉은 구리, 관절과 통과 무기의 자루는 검은 쇠,
- * 등뼈와 드러난 갈비는 잿빛 뼈, 화로와 박격포와 굴뚝의 가운데 토막, 허벅지와 뒤 치마판은 불에 그을린 갈색 쇠다. 판의 끝에는 묵은 황동 테를 둘러 붉은 판과 판을 가른다. 빛은 얼굴과 심장과 틈에만 있다.
- * edge가 0인 물감은 모서리가 닳아 빛나지 않는다. 관절과 뼈와 그을린 쇠까지 끝이 빛나면 구리판과 황동 테의 윤곽이 묻힌다.
+ * 등뼈와 드러난 갈비는 잿빛 뼈, 화로와 박격포와 굴뚝의 가운데 토막, 허벅지와 뒤 치마판은 불에 그을린 갈색 쇠다. 판의 끝에는 덜 그을린 구리 테를 둘러 판과 판을 가른다. 누런 황동은 쓰지 않는다. 상아빛과 황동으로 된 여명과 맞붙어도 멀리서 갈려야 한다. 빛은 얼굴과 심장과 틈에만 있다.
+ * edge가 0인 물감은 모서리가 닳아 빛나지 않는다. 관절과 뼈와 그을린 쇠까지 끝이 빛나면 구리판과 테의 윤곽이 묻힌다.
  */
 export const MU = {
   /** 큰 겉판. */
-  hull: { color: 0x7a4630, metal: 0.93, rough: 0.42 },
+  hull: { color: 0x7e3422, metal: 0.92, rough: 0.42 },
   /** 오른 토시의 겉판. 자주 스쳐 껍질이 벗겨진 구리라, 뒤에서 볼 때 그을린 등판과 갈린다. */
-  worn: { color: 0x9c6240, metal: 0.92, rough: 0.46 },
+  worn: { color: 0x94452c, metal: 0.92, rough: 0.46 },
   /** 겉판에서 한 겹 들어간 판. */
-  under: { color: 0x432519, metal: 0.9, rough: 0.5 },
-  /** 판 끝의 테와 볼트. 묵은 황동이라 그을린 구리판의 끝에서 갈린다. */
-  rim: { color: 0xa07a48, metal: 0.95, rough: 0.34 },
+  under: { color: 0x3c1a13, metal: 0.9, rough: 0.5 },
+  /** 판 끝의 테와 볼트. 겉판보다 덜 그을린 구리다. */
+  rim: { color: 0x9c5230, metal: 0.95, rough: 0.34 },
   /** 뼈대. */
-  frame: { color: 0x1c1816, metal: 0.7, rough: 0.54, edge: 0 },
+  frame: { color: 0x181312, metal: 0.7, rough: 0.54, edge: 0 },
   /** 굴대와 통. */
-  iron: { color: 0x2a2a2d, metal: 0.88, rough: 0.46, edge: 0 },
+  iron: { color: 0x28262a, metal: 0.88, rough: 0.46, edge: 0 },
   rod: { color: 0x94826e, metal: 1, rough: 0.2 },
   /** 기름때가 앉은 피스톤의 막대. */
   shaft: { color: 0x5e5147, metal: 1, rough: 0.28, edge: 0 },
@@ -31,11 +31,11 @@ export const MU = {
   /** 얼굴뼈. 몸에서 가장 밝은 쇠다. */
   skull: { color: 0xe6cfa8, metal: 0.56, rough: 0.5 },
   /** 갈비와 얼굴뼈의 그늘진 쪽. 판을 씌우지 않은 뼈는 겉판보다 잿빛이 돈다. */
-  bone: { color: 0x7f7266, metal: 0.58, rough: 0.56, edge: 0 },
+  bone: { color: 0x665a52, metal: 0.58, rough: 0.56, edge: 0 },
   /** 왼 토시와 왼쪽 굴뚝의 맨 위 토막처럼 불에 오래 그을린 판. */
-  soot: { color: 0x30241f, metal: 0.72, rough: 0.6, edge: 0 },
+  soot: { color: 0x2a1f1b, metal: 0.72, rough: 0.6, edge: 0 },
   /** 화로와 박격포, 왼쪽 굴뚝의 가운데 토막과 오른쪽 굴뚝의 위 토막, 허벅지와 뒤 치마판. 그늘에서도 밤하늘보다 밝고 따뜻하다. 붉은 몸통과 붉은 정강이 사이를 끊는다. */
-  ash: { color: 0x614839, metal: 0.82, rough: 0.5, edge: 0 },
+  ash: { color: 0x46332a, metal: 0.82, rough: 0.5, edge: 0 },
   /** 불 가까이에서 달아오른 쇠. */
   hot: { color: 0x561a09, metal: 1, rough: 0.95, glow: 1.5 },
   /** 심장의 살. */
@@ -55,7 +55,7 @@ export const MUTE_KIT: Kit = { iron: MU.iron, rod: MU.shaft, trim: MU.iron, cast
 /** 큰 판 뒤로 물러난 속 기계. 테까지 어두워야 멀리서 판과 판 사이의 그늘로 읽힌다. */
 export const DEEP_KIT: Kit = { iron: MU.iron, rod: MU.iron, trim: MU.iron, cast: MU.frame, dark: MU.frame };
 
-/** 여명이 뜯어 와 단 부품의 물감. 유물의 도장이 갈아 칠하는 색만 쓴다. */
-export const SPOIL = { hull: AK.bone, under: AK.shell, rim: AK.edge, frame: AK.scorch, iron: AK.iron, rod: MU.rod, seat: { color: 0x4b3227, metal: 0.86, rough: 0.52 } } as const satisfies Record<string, Paint>;
+/** 여명이 뜯어 와 단 부품의 물감. 여명의 빛깔로 다시 칠하고, 뜯어 온 티는 구리 테에만 남긴다. 유물의 도장이 갈아 칠하는 색만 쓴다. */
+export const SPOIL = { hull: BR.ivory, under: BR.bronze, rim: { color: 0xb0623a, metal: 0.95, rough: 0.3 }, frame: BR.dark, iron: BR.iron, rod: MU.rod, seat: BR.bronze } as const satisfies Record<string, Paint>;
 export const SPOIL_STUD: Stud = { head: SPOIL.rim, seat: SPOIL.seat };
 export const SPOIL_KIT: Kit = { iron: SPOIL.iron, rod: SPOIL.rod, trim: SPOIL.rim, cast: SPOIL.under, dark: SPOIL.frame };

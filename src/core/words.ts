@@ -10,3 +10,7 @@ const closed = (word: string): boolean => {
 export const object = (word: string): string => word + (closed(word) ? '을' : '를');
 /** 낱말 뒤에 받침에 맞는 '이'나 '가'를 붙인다. */
 export const subject = (word: string): string => word + (closed(word) ? '이' : '가');
+/** 영어로 센다. 하나가 아니면 낱말 뒤에 s를 붙인다. */
+export const many = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** 홀로 설 때 대문자로 시작하는 영어 구절을 문장 가운데에 잇는다. */
+export const inner = (phrase: string): string => phrase.charAt(0).toLowerCase() + phrase.slice(1);

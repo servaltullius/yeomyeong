@@ -3,6 +3,8 @@
 // 고리는 맞출 때만 돈다. 저절로 돌지 않는다.
 import { calm } from '../core/calm';
 import { lerp } from '../core/math';
+import { tr } from '../core/tongue';
+import { many } from '../core/words';
 import { ORBIT, ORBIT_HUB as HUB, VEIN, orbitHub } from './casts';
 import { wideOf } from './forge';
 import { cast, lettering, orbit } from './foundry';
@@ -175,7 +177,7 @@ export class Orrery {
     });
     if (!more) return;
     more.hidden = folded === 0;
-    more.textContent = `먼저 얻은 부품이 ${folded}개 더 있습니다.`;
+    more.textContent = tr(`먼저 얻은 부품이 ${folded}개 더 있습니다.`, `${many(folded, 'earlier part')} not shown.`);
     put(more, HAUL.x, first + gap / 2);
   }
 

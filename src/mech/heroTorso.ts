@@ -11,12 +11,12 @@ export const CORE = { at: [0, 1.38, 1.5] as Vec3, lean: [-3, 0, 0] as Vec3 } as 
 export function heroCore(): Sink {
   const s = new Sink();
   const core = new Frame(s, CORE.at, CORE.lean).sub([0, 0, 0], [90, 0, 0]);
-  core.lathe([0, -0.2, 0], [[1.32, 0], [1.4, 0.06], [1.4, 0.24], [1.32, 0.34], [1.2, 0.34], [1.16, 0.46], [1.06, 0.5], [0.98, 0.44], [0.96, 0.1]], BR.bronze, { rot: [0, 22.5, 0], seg: 8, paints: { 0: BR.gold, 2: BR.gold, 3: BR.brass, 5: BR.gold, 6: BR.gold, 7: BR.dark } });
+  core.lathe([0, -0.2, 0], [[1.32, 0], [1.4, 0.06], [1.4, 0.24], [1.32, 0.34], [1.2, 0.34], [1.16, 0.46], [1.06, 0.5], [0.98, 0.44], [0.96, 0.1]], BR.bronze, { rot: [0, 22.5, 0], seg: 8, paints: { 0: BR.gold, 2: BR.gold, 3: BR.ivory, 5: BR.gold, 6: BR.gold, 7: BR.dark } });
   bolts(core, [0, 0.14, 0], 1.26, 4, 0.055, BR.gold, 45);
   // 안으로 감겨드는 조리개 날. 겹친 채로 심장을 죈다
   for (let i = 0; i < 9; i++) {
     const g = core.sub([0, 0.1, 0], [0, (i / 9) * 360, 0]);
-    g.extrude([[-0.36, 0.98], [0.3, 1.0], [0.44, 0.74], [0.3, 0.5], [0.02, 0.46], [-0.2, 0.62]], 0.05, [0, 0, 0], i % 3 ? BR.bronze : BR.brass, { rot: [-90 + 7, 0, 5], bevel: 0.015, edgePaint: BR.gold });
+    g.extrude([[-0.36, 0.98], [0.3, 1.0], [0.44, 0.74], [0.3, 0.5], [0.02, 0.46], [-0.2, 0.62]], 0.05, [0, 0, 0], i % 3 ? BR.bronze : BR.ivory, { rot: [-90 + 7, 0, 5], bevel: 0.015, edgePaint: BR.gold });
   }
   // 세 단으로 좁아지는 우물. 안쪽 단일수록 심장의 빛을 많이 받는다
   core.lathe([0, 0, 0], [[0.8, 0.26], [0.78, 0.12], [0.68, 0.1], [0.64, -0.04], [0.54, -0.06], [0.5, -0.2], [0.34, -0.28], [0, -0.3]], BR.dark, { seg: 28, paints: { 1: BR.trim, 3: BR.bronze, 5: BR.vein } });
@@ -48,7 +48,7 @@ export function chest(): Sink {
   // 앞판
   const front = (w: number, d: number, span: number, keel = 0.1): Knot[] => keeled(w, d, keel, { span, pow: 2.5, near: 18, crease: 0.07 });
   const g = f.shell({
-    thick: 0.16, paint: BR.brass, back: BR.dark, bevel: 0.06,
+    thick: 0.16, paint: BR.ivory, back: BR.dark, bevel: 0.06,
     stations: [{ y: 0.12, ring: front(1.42, 1.3, 84) }, { y: 0.8, ring: front(1.74, 1.62, 80, 0.12) }, { y: 1.7, ring: front(2.04, 1.76, 72, 0.12) }, { y: 2.5, ring: front(2.04, 1.58, 64, 0.12) }, { y: 3.02, ring: front(1.7, 1.12, 60) }],
     lo: [[0, 0.14], [0.26, 0.03], [0.5, 0, 1], [0.74, 0.03], [1, 0.14]], hi: [[0, 0.92], [0.24, 1], [0.38, 0.965], [0.5, 0.93, 1], [0.62, 0.965], [0.76, 1], [1, 0.92]],
     hem: { width: [0.17, 0.17, 0.2, 0.17], height: 0.075, paint: BR.trim },
@@ -61,14 +61,14 @@ export function chest(): Sink {
   sym(s, (k) => {
     // 어깨로 뻗는 덧판. 앞판 위에 비스듬히 겹쳐 날개처럼 선다
     k.shell({
-      at: [0, 0, 0.06], thick: 0.13, paint: BR.brass, back: BR.dark, bevel: 0.05,
+      at: [0, 0, 0.06], thick: 0.13, paint: BR.ivory, back: BR.dark, bevel: 0.05,
       stations: [{ y: 1.86, ring: [...arc(34, 52, 2.24, 1.96, { n: 3, pow: 2.5 }), [1.98, 1.28, 0.06], ...arc(66, 82, 2.24, 1.92, { n: 3, pow: 2.5 })] }, { y: 2.46, ring: [...arc(27, 48, 2.3, 1.94, { n: 3, pow: 2.5 }), [2.0, 1.3, 0.06], ...arc(64, 80, 2.26, 1.86, { n: 3, pow: 2.5 })] }, { y: 3.02, ring: [...arc(24, 46, 2.1, 1.6, { n: 3, pow: 2.5 }), [1.86, 1.1, 0.06], ...arc(62, 78, 2.08, 1.56, { n: 3, pow: 2.5 })] }, { y: 3.3, ring: [...arc(24, 46, 1.72, 1.16, { n: 3, pow: 2.5 }), [1.54, 0.8, 0.06], ...arc(62, 78, 1.72, 1.12, { n: 3, pow: 2.5 })] }],
       lo: [[0, 0.46], [0.3, 0.16], [0.56, 0, 1], [1, 0.2]], hem: { width: 0.13, height: 0.06, paint: BR.trim },
     });
     // 옆구리의 갈비. 숨 쉬듯 벌어지는 틈으로 속통이 보인다
     for (let i = 0; i < 4; i++) {
       const y = 0.22 + i * 0.36, w = 1.44 + i * 0.13;
-      k.shell({ at: [0, y, -0.04], rot: [0, 0, 7], thick: 0.09, plain: true, paint: i % 2 ? BR.bronze : BR.brass, bevel: 0.035, stations: [{ y: 0, ring: arc(62, 150, w + 0.1, 1.42 + i * 0.05, { n: 6, pow: 2.7 }) }, { y: 0.24, ring: arc(62, 150, w, 1.32 + i * 0.05, { n: 6, pow: 2.7 }) }], hem: { width: [0, 0, 0.06, 0], height: 0.035, paint: BR.trim } });
+      k.shell({ at: [0, y, -0.04], rot: [0, 0, 7], thick: 0.09, plain: true, paint: i % 2 ? BR.bronze : BR.ivory, bevel: 0.035, stations: [{ y: 0, ring: arc(62, 150, w + 0.1, 1.42 + i * 0.05, { n: 6, pow: 2.7 }) }, { y: 0.24, ring: arc(62, 150, w, 1.32 + i * 0.05, { n: 6, pow: 2.7 }) }], hem: { width: [0, 0, 0.06, 0], height: 0.035, paint: BR.trim } });
     }
     // 심장의 힘을 나르는 관. 속통에서 앞판 밑으로 나와 화로의 틀로 들어간다
     hose(k, [[0.84, 0.16, 0.56], [1.22, -0.1, 1.1], [1.38, 0.1, 1.52], [1.24, 0.34, 1.78], [0.98, 0.56, 1.72]], 0.13, undefined, { paint: BR.bronze });
@@ -85,11 +85,11 @@ export function chest(): Sink {
     stations: [{ y: 0, ring: arc(28, 332, 1.32, 1.12, { n: 13, pow: 2.3 }) }, { y: 0.5, ring: arc(28, 332, 1.3, 1.14, { n: 13, pow: 2.3 }) }, { y: 1.2, ring: arc(28, 332, 1.5, 1.42, { n: 13, pow: 2.3 }) }],
     hi: [[0, 0.3], [0.14, 0.5], [0.28, 0.66], [0.5, 1], [0.72, 0.66], [0.86, 0.5], [1, 0.3]],
     hem: { width: [0.13, 0.13, 0, 0.15], height: 0.065, paint: BR.trim },
-    marks: [0.38, 0.5, 0.62].map((c) => ({ s: [c - 0.042, c + 0.042] as const, t: [0.3, 0.74] as const, depth: 0.05, corner: 0.1, paint: BR.brass })),
+    marks: [0.38, 0.5, 0.62].map((c) => ({ s: [c - 0.042, c + 0.042] as const, t: [0.3, 0.74] as const, depth: 0.05, corner: 0.1, paint: BR.ivory })),
   });
   // 등판
   const back = f.shell({
-    thick: 0.15, paint: BR.brass, back: BR.dark, bevel: 0.06,
+    thick: 0.15, paint: BR.ivory, back: BR.dark, bevel: 0.06,
     stations: [{ y: 0.2, ring: arc(108, 252, 1.46, 1.2, { n: 8, pow: 2.7 }) }, { y: 1.2, ring: arc(110, 250, 1.94, 1.44, { n: 8, pow: 2.7 }) }, { y: 2.3, ring: arc(114, 246, 2.1, 1.5, { n: 8, pow: 2.7 }) }, { y: 3.0, ring: arc(116, 244, 1.76, 1.16, { n: 8, pow: 2.7 }) }],
     hem: { width: 0.15, height: 0.065, paint: BR.trim },
     marks: [0.3, 0.38, 0.46].flatMap((t) => [[0.08, 0.2], [0.8, 0.92]].map((k) => ({ s: k as [number, number], t: [t, t + 0.045] as const, depth: 'open' as const, corner: 0.06, paint: BR.bronze }))),
@@ -110,7 +110,7 @@ export function waist(): Sink {
   for (let i = 0; i < 6; i++) f.lathe([0, 0.12 + i * 0.22, -0.16], [[0.42, 0], [0.62, 0.03], [0.66, 0.08], [0.62, 0.14], [0.44, 0.17], [0.44, 0.22]], i % 2 ? BR.iron : BR.bronze, { seg: 20 });
   boot(f, [0, 0.1, 0.1], [0, 1.3, 0.1], 0.78, 0.74, 6);
   for (let i = 0; i < 3; i++) {
-    f.shell({ at: [0, 0.14 + i * 0.4, 0], rot: [-3, 0, 0], thick: 0.09, plain: true, paint: i === 1 ? BR.bronze : BR.brass, back: BR.dark, bevel: 0.035, stations: [{ y: -0.06, ring: keeled(1.14 + i * 0.05, 1.12 + i * 0.05, 0.12, { span: 58, near: 16, n: 3 }) }, { y: 0.44, ring: keeled(1.04 + i * 0.05, 0.98 + i * 0.05, 0.1, { span: 58, near: 16, n: 3 }) }], lo: [[0, 0.3], [0.5, 0, 1], [1, 0.3]], hem: { width: [0.06, 0.06, 0.09, 0], height: 0.04, paint: BR.trim } });
+    f.shell({ at: [0, 0.14 + i * 0.4, 0], rot: [-3, 0, 0], thick: 0.09, plain: true, paint: i === 1 ? BR.bronze : BR.ivory, back: BR.dark, bevel: 0.035, stations: [{ y: -0.06, ring: keeled(1.14 + i * 0.05, 1.12 + i * 0.05, 0.12, { span: 58, near: 16, n: 3 }) }, { y: 0.44, ring: keeled(1.04 + i * 0.05, 0.98 + i * 0.05, 0.1, { span: 58, near: 16, n: 3 }) }], lo: [[0, 0.3], [0.5, 0, 1], [1, 0.3]], hem: { width: [0.06, 0.06, 0.09, 0], height: 0.04, paint: BR.trim } });
   }
   sym(s, (k) => {
     // 엇갈려 버틴 유압 통. 허리를 비트는 것이 이것이다
@@ -132,7 +132,7 @@ export function hips(): Sink {
   });
   // 허리띠: 위아래로 테를 두른 넓은 고리
   const belt = f.shell({
-    closed: true, paint: BR.brass, bevel: 0.05, plain: true, caps: [BR.bronze, BR.pit],
+    closed: true, paint: BR.ivory, bevel: 0.05, plain: true, caps: [BR.bronze, BR.pit],
     stations: [{ y: 0.06, ring: oval(1.72, 1.34, 2.9, 16) }, { y: 0.38, ring: oval(1.68, 1.3, 2.9, 16) }, { y: 0.72, ring: oval(1.5, 1.16, 2.9, 16) }], hem: { width: [0, 0, 0.13, 0.12], height: 0.07, paint: BR.trim },
   });
   // 띠를 따라 도는 꺾인 새김
@@ -176,7 +176,7 @@ export function skirtSide(): Sink {
   const p = f.sub([0.46, 0, -0.06], [0, 90, 0]);
   for (let i = 3; i >= 0; i--) {
     const y = 0.34 - i * 0.66, k = 1.0 + i * 0.07;
-    drape(p, [0, y, 0.42 + i * 0.1], [-7 - i * 1.5, 0, 0], 1.26 * k, 0.72 * k, i === 3 ? 0.98 : 0.86, { flare: 1.08, span: 78, point: i === 3 ? 0.3 : 0.12, keel: 0.1, paint: i % 2 ? BR.bronze : BR.brass, plain: true, hem: [0.08, 0.08, 0.12, 0] });
+    drape(p, [0, y, 0.42 + i * 0.1], [-7 - i * 1.5, 0, 0], 1.26 * k, 0.72 * k, i === 3 ? 0.98 : 0.86, { flare: 1.08, span: 78, point: i === 3 ? 0.3 : 0.12, keel: 0.1, paint: i % 2 ? BR.bronze : BR.ivory, plain: true, hem: [0.08, 0.08, 0.12, 0] });
   }
   // 판의 뒤끝을 물고 선다. 더 앞이면 판이 입속을 가로지른다
   for (const [y, z] of [[-0.42, -1.4], [-1.16, -1.5]] as const) vent(f, [0.42, y, z], [76, 0, 4], 0.28, 0.44);
@@ -215,7 +215,7 @@ export function pack(): Sink {
     // 배부른 문짝. 맞닿는 가장자리가 두껍다
     const leaf = (r: number): Knot[] => arc(74, 170.5, r, r, { n: 7 });
     const door = k.shell({
-      at: [0, 0, z], thick: 0.17, paint: BR.brass, back: BR.iron, bevel: 0.055,
+      at: [0, 0, z], thick: 0.17, paint: BR.ivory, back: BR.iron, bevel: 0.055,
       stations: [{ y: -1.26, ring: leaf(0.86) }, { y: -0.82, ring: leaf(1.08) }, { y: 0, ring: leaf(1.17) }, { y: 0.82, ring: leaf(1.08) }, { y: 1.24, ring: leaf(0.86) }],
       lo: [[0, 0.06], [0.7, 0], [1, 0.07]], hi: [[0, 0.94], [0.7, 1], [1, 0.93]],
       hem: { width: [0, 0.17, 0.12, 0.12], height: 0.07, paint: BR.trim },
@@ -241,7 +241,7 @@ export function pack(): Sink {
     }
     hose(k, [[1.46, 1.2, -0.72], [1.46, 1.62, -0.76], [1.1, 1.86, -0.9], [0.5, 1.76, -0.96]], 0.12, undefined, { paint: BR.bronze });
     hose(k, [[1.5, -1.0, -0.7], [1.42, -1.42, -0.8], [1.06, -1.46, -0.94], [0.86, -1.1, -1.0]], 0.13);
-    fins(k, [1.02, 1.28, -0.2], oval(0.5, 0.34, 3.4), 5, 0.13, 0.06, BR.brass, BR.dark, 0.9);
+    fins(k, [1.02, 1.28, -0.2], oval(0.5, 0.34, 3.4), 5, 0.13, 0.06, BR.ivory, BR.dark, 0.9);
     vent(k, [0.72, -1.24, -0.98], [26, 0, 0], 0.6, 0.86);
   });
   // 밸브 손잡이와 압력계. 둘 다 왼쪽에 모았다. 손잡이는 문짝의 귀퉁이 위로 뜨고, 압력계는 후광의 크랭크 팔이 지나지 않는 압력통 뒷면에 붙는다
@@ -263,10 +263,10 @@ export function tail(): Sink {
   for (let i = 0; i < 6; i++) {
     const w = 0.52 - i * 0.056, y = -0.42 - i * 0.5;
     const g = f.sub([0.4, y, -0.1 - i * 0.03], [-4, 180, 0]);
-    g.shell({ thick: 0.09, plain: true, paint: i % 2 ? BR.bronze : BR.brass, back: BR.dark, bevel: 0.035, stations: [{ y: -0.58, ring: keeled(w * 1.12, 0.4, 0.12, { span: 88, near: 18, n: 3, dz: -0.2 }) }, { y: 0.02, ring: keeled(w * 0.9, 0.32, 0.08, { span: 88, near: 18, n: 3, dz: -0.2 }) }], lo: [[0, 0.3], [0.5, 0, 1], [1, 0.3]], hem: { width: [0.05, 0.05, 0.08, 0], height: 0.035, paint: BR.trim } });
+    g.shell({ thick: 0.09, plain: true, paint: i % 2 ? BR.bronze : BR.ivory, back: BR.dark, bevel: 0.035, stations: [{ y: -0.58, ring: keeled(w * 1.12, 0.4, 0.12, { span: 88, near: 18, n: 3, dz: -0.2 }) }, { y: 0.02, ring: keeled(w * 0.9, 0.32, 0.08, { span: 88, near: 18, n: 3, dz: -0.2 }) }], lo: [[0, 0.3], [0.5, 0, 1], [1, 0.3]], hem: { width: [0.05, 0.05, 0.08, 0], height: 0.035, paint: BR.trim } });
     f.lathe([0.4, y - 0.3, 0], [[0.12, -0.24], [0.2, -0.18], [0.2, 0.18], [0.12, 0.24]], BR.iron, { seg: 12 });
   }
-  for (const x of [1, -1]) f.sub([0.4, -3.02, -0.16], [0, 0, x * 38]).extrude([[-0.02, 0.1], [0.2, -0.1], [0.26, -0.62], [0.14, -0.92], [0.04, -0.5], [-0.12, -0.2]].map(([a, b]) => [a! * x, b!] as const), 0.06, [0, 0, 0], BR.brass, { rot: [0, 90, 0], bevel: 0.022, edgePaint: BR.trim });
+  for (const x of [1, -1]) f.sub([0.4, -3.02, -0.16], [0, 0, x * 38]).extrude([[-0.02, 0.1], [0.2, -0.1], [0.26, -0.62], [0.14, -0.92], [0.04, -0.5], [-0.12, -0.2]].map(([a, b]) => [a! * x, b!] as const), 0.06, [0, 0, 0], BR.ivory, { rot: [0, 90, 0], bevel: 0.022, edgePaint: BR.trim });
   f.shell({ closed: true, plain: true, paint: BR.trim, bevel: 0.04, at: [0.4, -3.36, -0.16], stations: [{ y: -0.78, ring: oval(0.07, 0.05, 2) }, { y: -0.3, ring: oval(0.3, 0.2, 2.6), crease: 0.04 }, { y: 0.06, ring: oval(0.2, 0.16, 2.6) }] });
   return s;
 }

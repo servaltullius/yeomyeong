@@ -6,6 +6,7 @@ import { SHOTS } from '../src/audio/cues';
 import { counsel } from '../src/game/ending';
 import { STAGES } from '../src/game/field';
 import { DAWN } from '../src/dawn';
+import { DAYBREAK } from '../src/daybreak';
 import { LORE } from '../src/lore';
 import { leaked, onlyTheirs } from '../tools/theirs';
 import { BONUS, ENEMY, GRADE, GRADES, LINE, LINES, MAIN, MOD, NAMES, SLOT, SLOTS, TRAIT } from '../src/parts/catalog';
@@ -18,16 +19,12 @@ function texts(of: unknown, at = ''): [string, string][] {
 /** 받침으로 끝나는 한글인가. */
 const closed = (name: string): boolean => (name.charCodeAt(name.length - 1) - 0xac00) % 28 > 0;
 
-describe.each([['배포본', DAWN], ['지금 쓰는 것', LORE]])('이름표: %s', (_, lore) => {
+describe.each([['배포본', DAWN], ['배포본의 영어', DAYBREAK], ['지금 쓰는 것', LORE]])('이름표: %s', (_, lore) => {
   it('빈 글이나 앞뒤에 남은 빈칸이 없다. 결과 화면의 한 줄만 비워도 된다', () => {
     for (const [at, text] of texts(lore)) {
       expect(text, at).toBe(text.trim());
       if (!/^ends\.\w+\.line$/.test(at)) expect(text, at).not.toBe('');
     }
-  });
-
-  it('상대의 이름은 받침으로 끝난다. 뒤에 이와 을을 붙여 쓴다', () => {
-    for (const foe of Object.values(lore.foes)) expect(closed(foe.name), foe.name).toBe(true);
   });
 
   it('부품 이름이 서로 겹치지 않는다', () => {
@@ -40,8 +37,14 @@ describe.each([['배포본', DAWN], ['지금 쓰는 것', LORE]])('이름표: %s
     expect(lore.tips.places[0]).toContain(drone.name.split(' ').at(-1));
     expect(lore.tips.places[1]).toContain(turret.name.split(' ').at(-1));
     expect(lore.tips.places[2]).toContain(bastion.name);
-    expect(lore.tips.duel).toContain('Shift로 피하고');
+    expect(lore.tips.duel).toMatch(/Shift.*R/);
     expect(lore.places[2].order).toContain(bastion.name);
+  });
+});
+
+describe.each([['배포본', DAWN], ['지금 쓰는 것', LORE]])('한국어 이름표: %s', (_, lore) => {
+  it('상대의 이름은 받침으로 끝난다. 뒤에 이와 을을 붙여 쓴다', () => {
+    for (const foe of Object.values(lore.foes)) expect(closed(foe.name), foe.name).toBe(true);
   });
 });
 
@@ -54,6 +57,10 @@ describe('황동 도시에 없는 말', () => {
 
   it('상대에게 쌓이는 것은 언제나 울림이라고 부른다', () => {
     expect(odd([...texts(DAWN), ...texts(LORE)], ['균형'])).toEqual([]);
+  });
+
+  it('영어 이름표에도 흔한 로봇 게임의 말이 없다', () => {
+    expect(texts(DAYBREAK).filter(([, text]) => /robot|drone|missile|mech\b|hangar|\bunit\b|reboot|stagger gauge/i.test(text))).toEqual([]);
   });
 
   it('소리 고르는 방도 같은 말을 쓴다', () => {
@@ -107,7 +114,7 @@ describe('이름표를 읽는 곳', () => {
     expect(counsel({ end: 'lose', passed: 1, run: { prized: false, got: { gained: [], broken: [], dropped: [], opened: null } } }).join(' ')).toContain(LORE.bay);
   });
 
-  it('첫 문서에 적힌 제목은 공개판의 것이다', () => {
-    expect(page).toContain(`<title>${DAWN.title}</title>`);
+  it('첫 문서에는 공개판의 제목이 두 말로 적혀 있다', () => {
+    expect(page).toContain(`<title>${DAYBREAK.title} (${DAWN.title})</title>`);
   });
 });

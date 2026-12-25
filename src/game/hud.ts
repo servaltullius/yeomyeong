@@ -1,9 +1,11 @@
 import type { Volume } from '../audio/volume';
 import { calm } from '../core/calm';
+import { Taught } from '../core/taught';
+import { tr } from '../core/tongue';
 import { object } from '../core/words';
 import { LORE } from '../lore';
-import { ENEMY, SLOT } from '../parts/catalog';
-import type { Part } from '../parts/part';
+import { ENEMY, GRADE, SLOT } from '../parts/catalog';
+import { name as called, type Part } from '../parts/part';
 import { Faders } from '../ui/faders';
 import type { Word } from '../ui/foundry';
 import { menu, type Act } from '../ui/menu';
@@ -11,7 +13,7 @@ import { LETTER, Orrery, type Leaf, type Page } from '../ui/orrery';
 import { hang, type Look } from '../ui/portrait';
 import { steady } from '../ui/press';
 import { Rift } from '../ui/rift';
-import { BRASS, DIM, Scope, fade } from '../ui/scope';
+import { BRASS, LIVE, NOTE, Scope, fade } from '../ui/scope';
 import type { Battle } from './battle';
 import { CALL, Dials, MEMO, SILL, taken } from './dials';
 import { ending, times, trace, type Result } from './ending';
@@ -22,14 +24,39 @@ import { NOTCH } from './ring';
 import { Sight, type Eyes } from './sight';
 import type { FoeKind, Trait } from './tune';
 
-/** 조작 안내. 처음에는 싸우는 데 꼭 필요한 것만, 나머지는 멈춤 화면에 적는다. */
-const KEYS = [['WASD', '이동'], ['Space', '상승'], ['Shift', '회피'], ['Shift 누르기', '돌격'], ['우클릭 누르기', '모아치기']] as const;
-const MORE = [['좌클릭', '왼팔 무기'], ['우클릭', '오른손 무기'], ['띠에 들 때 Shift', '승부수를 간파한다'], ['맞는 순간 우클릭', '다음 타격이 세진다'], ['회피 중 우클릭', '돌아 나가며 친다'], ['돌격 중 우클릭', '꿰뚫는다'], ['걷어찬 뒤 우클릭', '곧장 내리찍는다'], ['걷어찬 뒤 Space', '높이 솟는다'], ['위에서 우클릭', '내리꽂는다'], ['Q', '어깨 무기'], ['E', '등의 포'], ['F 누르기', '떨어진 부품 박기'], ['R', '수리'], ['Tab', '표적 붙잡기와 놓기'], ['휠', '옆 표적으로'], ['M', '음악 끄기와 켜기']] as const;
+type Key = readonly [key: string, what: string];
+/** 처음 몇 번의 출격에서 화면 아래에 적는 조작. 싸우는 데 꼭 필요한 것만 적는다. */
+const KEYS: readonly Key[] = tr(
+  [['WASD', '이동'], ['Space', '상승'], ['Shift', '회피'], ['Shift 누르기', '돌격'], ['우클릭 누르기', '모아치기']],
+  [['WASD', 'Move'], ['Space', 'Rise'], ['Shift', 'Dodge'], ['Hold Shift', 'Assault'], ['Hold right click', 'Charged strike']],
+);
+/** 시운전은 멈추지 않고 곧바로 나간다. */
+const LEAVE: Key = tr(['Esc', '공방으로'], ['Esc', 'Workshop']);
+/** 멈춤 화면의 조작표. 앞의 셋은 움직이기, 치기, 돌보기이고 마지막은 앞의 몸에서 이어지는 칼이다. 묶음끼리 띄워 적는다. */
+const CHART: readonly (readonly Key[])[] = tr(
+  [
+    [['WASD', '이동'], ['Space', '상승'], ['Shift', '회피. 꾹 누르면 돌격'], ['Tab, 휠', '표적 붙잡기, 옆 표적으로']],
+    [['좌클릭', '왼팔 무기'], ['우클릭', '오른손 무기. 꾹 누르면 모아치기'], ['Q, E', '어깨 무기, 등의 포']],
+    [['R', '수리'], ['F 누르기', '떨어진 부품 박기'], ['M', '음악 끄기와 켜기']],
+    [['띠에 들 때 Shift', '승부수를 간파한다'], ['맞는 순간 우클릭', '다음 타격이 세진다'], ['회피 중 우클릭', '돌아 나가며 친다'], ['돌격 중 우클릭', '꿰뚫는다'], ['걷어찬 뒤 우클릭', '곧장 내리찍는다'], ['걷어찬 뒤 Space', '높이 솟는다'], ['위에서 우클릭', '내리꽂는다']],
+  ],
+  [
+    [['WASD', 'Move'], ['Space', 'Rise'], ['Shift', 'Dodge. Hold to assault'], ['Tab, wheel', 'Lock on, next target']],
+    [['Left click', 'Left-arm gun'], ['Right click', 'Right hand. Hold to charge'], ['Q, E', 'Shoulder and back weapons']],
+    [['R', 'Repair'], ['Hold F', 'Fit a fallen part'], ['M', 'Music on or off']],
+    [['Shift in the band', 'Break a gambit'], ['Right click on a hit', 'The next strike lands harder'], ['Right click in a dodge', 'Circle out and strike'], ['Right click in an assault', 'Run it through'], ['Right click after a kick', 'Slam straight down'], ['Space after a kick', 'Rise high'], ['Right click from above', 'Plunge']],
+  ],
+);
 
 /** 처음 그 몸이 됐을 때 한 번만 일러 주는, 그때 누르면 나오는 것. */
-const HINTS = { stake: '붉은 원이 띠에 들 때 Shift를 누르면 상대가 무너진다', hit: '맞는 순간에 다시 우클릭하면 다음 타격이 세진다', tear: '떨어지기 전에 F를 누르고 있으면 낚아챈다', dash: '지금 우클릭하면 옆으로 돌아 친다', assault: '돌격하며 우클릭하면 꿰뚫는다', kick: '걷어찬 뒤 우클릭은 내리찍기, Space는 높이 솟기', high: '위에서 우클릭하면 내리꽂는다' } as const;
+const HINTS = tr(
+  { stake: '붉은 원이 띠에 들 때 Shift를 누르면 상대가 무너진다', hit: '맞는 순간에 다시 우클릭하면 다음 타격이 세진다', tear: '떨어지기 전에 F를 누르고 있으면 낚아챈다', dash: '지금 우클릭하면 옆으로 돌아 친다', assault: '돌격하며 우클릭하면 꿰뚫는다', kick: '걷어찬 뒤 우클릭은 내리찍기, Space는 높이 솟기', high: '위에서 우클릭하면 내리꽂는다' },
+  { stake: 'Press Shift when the red ring enters the band to stagger the enemy', hit: 'Right click again the moment you hit, and the next strike lands harder', tear: 'Hold F before it lands to snatch it', dash: 'Right click now to circle and strike', assault: 'Right click in an assault to run it through', kick: 'After a kick, right click slams down and Space rises high', high: 'Right click from above to plunge' },
+);
 /** 이보다 긴 말은 읽을 수 있게 더 오래 띄운다. */
-const SHORT = 9;
+const SHORT = tr<number>(9, 18);
+/** 멈춤 화면의 큰 글자. */
+const PAUSED = tr('멈춤', 'Pause');
 /** 새 장소의 이름을 띄우는 시간. */
 const BRIEF = 5;
 /** 띄운 것을 서둘러 거두는 데 드는 시간. */
@@ -47,7 +74,7 @@ const ECHOES = [[-15, 5, 0.42], [21, -8, 0.3]] as const;
 export const WORDS: readonly Word[] = [
   { text: LORE.title, size: LETTER.title, face: 'title', crack: LORE.cleft },
   { text: LORE.ends.lose.name, size: LETTER.page, crack: 0.67 },
-  ...['멈춤', LORE.ends.win.name, LORE.ends.quit.name].map((text): Word => ({ text, size: LETTER.page })),
+  ...[PAUSED, LORE.ends.win.name, LORE.ends.quit.name].map((text): Word => ({ text, size: LETTER.page })),
 ];
 /** 공방의 간판. */
 export const SIGNS = [['bay', LORE.bay, 60]] as const;
@@ -77,7 +104,7 @@ export class Hud {
   private readonly rift = new Rift();
   private readonly orrery: Orrery;
   private on = false;
-  private call = { text: '', left: 0, long: 1 };
+  private call = { text: '', more: '', left: 0, long: 1 };
   private memo = { text: '', left: 0 };
   /** 화면 아래의 안내가 지난번에 차지한 높이. */
   private base = 0;
@@ -85,7 +112,9 @@ export class Hud {
   /** 처음 몇 번은 무엇을 해야 하는지 말로도 알려 준다. */
   private lessons = 3;
   private warnings = 2;
-  private readonly taught = new Set<keyof typeof HINTS>();
+  private readonly taught = new Taught<keyof typeof HINTS>();
+  /** 처음 몇 번의 출격이라, 누를 키를 화면에 적는다. */
+  private green = true;
   /** 풀리지 않은 경고. 잠깐 뜬 안내가 지나가면 다시 이것을 적는다. */
   private woe = '';
   /** 이때까지는 자판으로 누른 것을 듣지 않는다. */
@@ -158,19 +187,19 @@ export class Hud {
 
   /** days는 그날을 되풀이한 횟수다. */
   title(acts: readonly Act[], days: number): void {
-    this.panel('title', `<h1 class="cast">${LORE.title}</h1><p class="date">${LORE.opening}${days > 0 ? `, ${days}번째` : ''}</p>`, acts, { heads: [LORE.title], small: LORE.notice });
+    this.panel('title', `<h1 class="cast">${LORE.title}</h1><p class="date">${LORE.opening}${days > 0 ? tr(`, ${days}번째`, `. Loop ${days}`) : ''}</p>`, acts, { heads: [LORE.title], small: LORE.notice });
   }
 
   /** 손가락뿐인 기기에서는 조종할 수 없다. 무거운 조립을 시작하기 전에 알린다. */
   handheld(go: () => void): void {
-    this.panel('notice', `<h2>${LORE.title}</h2><p>키보드와 마우스로 하는 게임입니다. PC의 Chrome이나 Edge에서 이 주소를 열어 주세요.</p>`, [{ label: '그래도 열기', run: go }]);
+    this.panel('notice', `<h2>${LORE.title}</h2><p>${tr('키보드와 마우스로 하는 게임입니다. PC의 Chrome이나 Edge에서 이 주소를 열어 주세요.', 'This game needs a keyboard and a mouse. Open this address in Chrome or Edge on a PC.')}</p>`, [{ label: tr('그래도 열기', 'Open anyway'), run: go }]);
   }
 
-  /** tune은 듣는 크기를 옮길 때마다 부른다. */
-  pause(acts: readonly Act[], volume: Volume, tune: (volume: Volume) => void): void {
+  /** order는 지금 할 일이고, 없으면 비운다. tune은 듣는 크기를 옮길 때마다 부른다. */
+  pause(acts: readonly Act[], order: string, volume: Volume, tune: (volume: Volume) => void): void {
     this.plate.classList.add('dim');
     this.faders = new Faders(volume, tune);
-    this.panel('pause', `<h2 class="cast">멈춤</h2><dl class="keys">${[...KEYS, ...MORE].map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('')}</dl>`, acts, { heads: ['멈춤'], small: '그만둬도 뜯은 부품은 가져갑니다', faders: this.faders });
+    this.panel('pause', `<h2 class="cast">${PAUSED}</h2>${order && `<p class="order">${order}</p>`}<div class="keys">${CHART.map((group) => `<dl>${group.map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('')}</dl>`).join('')}</div>`, acts, { heads: [PAUSED], small: tr('그만둬도 뜯은 부품은 가져갑니다', 'You keep the parts you tore off even if you quit'), faders: this.faders });
   }
 
   /** 멈춤 화면이 떠 있으면 거기 적힌 크기도 맞춘다. */
@@ -188,7 +217,7 @@ export class Hud {
   }
 
   fail(title: string, message: string, ...more: readonly Act[]): void {
-    this.panel('notice', `<h2>${title}</h2><p>${message}</p>`, [{ label: '다시 불러오기', run: () => location.reload() }, ...more]);
+    this.panel('notice', `<h2>${title}</h2><p>${message}</p>`, [{ label: tr('다시 불러오기', 'Reload'), run: () => location.reload() }, ...more]);
   }
 
   private panel(page: Page, html: string, acts: readonly Act[], { heads = [], small = '', record, at = [], faders }: Partial<Pick<Leaf, 'heads' | 'record'>> & { small?: string; at?: readonly number[]; faders?: Faders } = {}): void {
@@ -214,15 +243,22 @@ export class Hud {
     this.dials.fadeKeys(on);
   }
 
-  /** 방금 일어난 일을 크게 띄운다. */
-  say(text: string): void {
-    const long = text.length > SHORT ? 2.6 : 1.5;
-    this.call = { text, left: long, long };
+  /** 방금 일어난 일을 크게 띄운다. 한 번에 하나뿐이고, 새 말이 앞의 말을 밀어낸다. more는 그 밑에 작게 덧붙이는 한 줄이다. */
+  say(text: string, more = ''): void {
+    const long = more || text.length > SHORT ? 2.6 : 1.5;
+    this.call = { text, more, left: long, long };
   }
 
-  /** 뜯어낸 자리를 알린다. */
-  torn(slot: Part['slot'], clean: boolean): void {
-    this.say(clean ? `${object(SLOT[slot].name)} 온전히 뜯었다` : `${object(SLOT[slot].name)} 깨뜨려 뜯었다`);
+  /** 뜯어낸 자리와, 그래서 얻은 부품을 한자리에 알린다. */
+  loot(part: Part, clean: boolean): void {
+    const { name } = SLOT[part.slot];
+    this.say(clean ? tr(`${object(name)} 온전히 뜯었다`, `${name} torn clean off`) : tr(`${object(name)} 깨뜨려 뜯었다`, `${name} torn off, damaged`), `${called(part)}, ${GRADE[part.grade].name}`);
+  }
+
+  /** 큰 것을 부쉈다. 같은 순간에 떨어진 짐의 이름은 그 밑에 남긴다. */
+  fell(name: string): void {
+    const { more, left, long } = this.call;
+    this.say(tr(`${name} 격파`, `${name} destroyed`), left === long ? more : '');
   }
 
   /** 싸움을 막지 않는 짧은 안내. */
@@ -235,9 +271,14 @@ export class Hud {
     this.quiet = setTimeout(() => { this.alarm.textContent = this.woe; }, 6000);
   }
 
-  /** 지금 몸에서 이어지는 칼을 처음 한 번만 일러 준다. 다른 안내가 떠 있으면 다음으로 미룬다. */
+  /** 처음 몇 번의 출격에서만 필요한 안내. */
+  tip(text: string): void {
+    if (this.green) this.note(text);
+  }
+
+  /** 지금 몸에서 이어지는 칼을 처음 한 번만 일러 준다. 다른 안내가 떠 있으면 다음으로 미룬다. 익숙해진 뒤에는 멈춤 화면의 조작표가 대신한다. 승부수는 문을 다 뚫어야 만나므로, 몇 번째 출격이든 처음 볼 때 일러 준다. */
   teach(what: keyof typeof HINTS): void {
-    if (!this.on || this.taught.has(what) || (this.memo.left > 0 && what !== 'stake')) return;
+    if (!this.on || (!this.green && what !== 'stake') || this.taught.has(what) || (this.memo.left > 0 && what !== 'stake')) return;
     this.taught.add(what);
     this.note(HINTS[what]);
   }
@@ -249,10 +290,6 @@ export class Hud {
 
   private quiet: ReturnType<typeof setTimeout> | undefined;
   private faders: Faders | null = null;
-
-  loot(part: Part): void {
-    this.dials.loot(part);
-  }
 
   /** 특성이 힘을 냈다. */
   perk(trait: Trait): void {
@@ -272,16 +309,16 @@ export class Hud {
   danger(stake: boolean): void {
     // 소리 고르는 방의 싸움은 사람이 하는 것이 아니다
     if (!this.on) return;
-    if (this.lessons > 0 && !stake) {
+    if (this.green && this.lessons > 0 && !stake) {
       this.lessons--;
-      this.say('Shift로 피하기');
+      this.say(tr('Shift로 피하기', 'Shift to dodge'));
     }
     this.sight.ring.warn();
   }
 
   /** 쫓아오는 것이 여명을 물었다. */
   hunted(): void {
-    if (this.warnings <= 0 || !this.on) return;
+    if (this.warnings <= 0 || !this.on || !this.green) return;
     this.warnings--;
     this.say(LORE.calls.hunted);
   }
@@ -322,7 +359,7 @@ export class Hud {
     this.sight.ring.beat('mesh', NOTCH);
   }
 
-  /** 새 장소나 할 일을 잠깐 크게 띄운다. 할 일은 왼쪽 위에 남는다. 그동안 짧은 말은 비켜 있다. */
+  /** 새 장소나 할 일을 잠깐 크게 띄운다. 할 일은 멈춤 화면에도 적혀 있다. 그동안 짧은 말은 비켜 있다. */
   announce(name: string, text: string): void {
     this.brief = { name, text, left: BRIEF };
   }
@@ -343,11 +380,11 @@ export class Hud {
     return Math.max(this.rift.wide, this.orrery.rent);
   }
 
-  /** photo는 부품의 사진을 준다. */
-  reset(rival: FoeKind, danger: number, photo: (look: Look) => HTMLCanvasElement): void {
-    const foe = { name: ENEMY[rival].name, what: `${ENEMY[rival].what}, 위험 ${danger}` };
-    this.dials.reset(foe, KEYS, photo);
-    this.sight.reset();
+  /** photo는 부품의 사진을 준다. green이면 처음 몇 번의 출격이라 누를 키를 화면에 적는다. trial이면 멈춤 화면 없이 나가는 시운전이라 나가는 키도 내내 적어 둔다. */
+  reset(rival: FoeKind, photo: (look: Look) => HTMLCanvasElement, green: boolean, trial = false): void {
+    this.green = green;
+    this.dials.reset(ENEMY[rival].name, trial ? [...KEYS, LEAVE] : KEYS, photo, green);
+    this.sight.reset(green);
     this.rift.reset();
     this.call.left = this.memo.left = this.brief.left = this.base = 0;
     this.red.className = '';
@@ -360,11 +397,10 @@ export class Hud {
     const { wide } = this.rift;
     this.scope.begin();
     const { ring } = this.sight;
-    ring.lid = this.called ? CALL.low : SILL;
+    ring.lid = this.called ? CALL.low + (this.call.more ? CALL.more : 0) : SILL;
     ring.sill = this.base;
-    this.sight.draw(dt, battle, eyes, goal, wide);
-    // 할 일을 가운데에 크게 띄우는 동안에는 왼쪽 위에 겹쳐 적지 않는다
-    this.dials.draw(dt, battle, this.brief.left > 0 ? null : goal, eyes.staged);
+    this.sight.draw(dt, battle, eyes, goal, wide, this.dials.faced);
+    this.dials.draw(dt, battle, eyes.staged);
     this.expire(battle);
     this.base = Math.max(this.dials.guided, this.dials.offer(battle, this.telling), this.words(dt));
     for (const [x, y, alpha] of ECHOES) if (wide > 0.02) this.scope.echo(x * wide, y * wide, alpha * wide);
@@ -391,19 +427,22 @@ export class Hud {
     if (this.called) {
       const alpha = fade(call.left, 0.3);
       // 선이 가운데에서 벌어지며 말이 나온다
-      const wide = (c.measure(call.text, 29, true) / 2 + 40) * Math.min((call.long - call.left) / 0.12, 1);
+      const half = c.measure(call.text, 30, 'bold') / 2 + 40;
+      const wide = half * Math.min((call.long - call.left) / 0.12, 1);
+      c.shade(0, top + (CALL.top + CALL.low) / 2, half * 1.3, 40, 0.5 * alpha);
       for (const y of [top + CALL.top, top + CALL.low]) c.line([[-wide, y], [wide, y]], { width: 1.5, color: BRASS, alpha: alpha * 0.85 });
-      c.text(call.text, 0, top + (CALL.top + CALL.low) / 2 + 1, 29, { align: 'center', bold: true, alpha });
+      c.text(call.text, 0, top + (CALL.top + CALL.low) / 2 + 1, 30, { align: 'center', bold: true, alpha });
+      if (call.more) c.text(call.more, 0, top + CALL.low + 20, NOTE, { align: 'center', color: LIVE, alpha });
     }
     const high = this.telling ? this.whisper(memo.text, fade(memo.left)) : 0;
     if (brief.left > 0) {
       const alpha = Math.min(fade(brief.left, 0.5), fade(BRIEF - brief.left, 0.2));
-      const y = top + 230;
-      const wide = Math.max(c.measure(brief.name, 54), 420) / 2 + 40;
-      c.text(brief.name, 0, y, 54, { align: 'center', alpha });
-      c.line([[-wide, y + 38], [wide, y + 38]], { width: 1.5, color: BRASS, alpha });
-      for (const side of [-1, 1]) c.gem(side * wide, y + 38, 6, { color: BRASS, alpha });
-      c.wrap(brief.text, 25, 720).forEach((row, i) => c.text(row, 0, y + 66 + i * 33, 25, { align: 'center', alpha, color: DIM }));
+      const y = top + 200;
+      const wide = Math.max(c.measure(brief.name, 60, 'grand'), 420) / 2 + 40;
+      c.text(brief.name, 0, y, 60, { align: 'center', grand: true, alpha });
+      c.line([[-wide, y + 44], [wide, y + 44]], { width: 1.5, color: BRASS, alpha });
+      for (const side of [-1, 1]) c.gem(side * wide, y + 44, 6, { color: BRASS, alpha });
+      c.wrap(brief.text, 27, 820).forEach((row, i) => c.text(row, 0, y + 74 + i * 38, 27, { align: 'center', alpha }));
     }
     return high;
   }
@@ -414,11 +453,11 @@ export class Hud {
     const [hull, arms] = taken(c);
     const between = 2 * Math.min(-hull![2], arms![0]) - 40;
     const fits = between >= 420;
-    const rows = c.wrap(text, 24, Math.min(760, fits ? between : c.wide - 80));
+    const rows = c.wrap(text, 26, Math.min(840, fits ? between : c.wide - 80));
     const low = fits ? c.high / 2 - MEMO : Math.min(hull![1], arms![1]) - 30;
-    const y = low - (rows.length - 1) * 33;
-    c.shade(0, (y + low) / 2, Math.max(...rows.map((row) => c.measure(row, 24))) * 0.66 + 30, 34 + (low - y) * 0.7, 0.75 * alpha);
-    rows.forEach((row, i) => c.text(row, 0, y + i * 33, 24, { align: 'center', alpha }));
+    const y = low - (rows.length - 1) * 36;
+    c.shade(0, (y + low) / 2, Math.max(...rows.map((row) => c.measure(row, 26))) * 0.66 + 30, 34 + (low - y) * 0.7, 0.75 * alpha);
+    rows.forEach((row, i) => c.text(row, 0, y + i * 36, 26, { align: 'center', alpha }));
     return c.high / 2 - y + 24;
   }
 }

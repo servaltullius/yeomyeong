@@ -554,6 +554,7 @@ describe('쓰러뜨리면', () => {
     expect(g.of('tear')).toMatchObject([{ site: 'blade', clean }]);
     expect(g.of('tear')[0]!.part).toEqual(prize);
     expect(g.battle.drops.list.map((d) => d.part)).toEqual([prize]);
+    expect(g.battle.drops.list[0]!.owner).toBe(g.battle.kind);
     // 한 번 떨어진 것은 다시 떨어지지 않는다
     g.run(3);
     expect(g.count('tear')).toBe(1);

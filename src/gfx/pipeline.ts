@@ -11,7 +11,7 @@ import { SUN_DIR } from './world';
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const BLOOM_LEVELS = 6;
 export const MAX_WAVES = 4;
-/** 겹친 두 몸을 가른다. 서로의 빛과 그늘이 번지는 폭과, 앞선 몸의 윤곽에 걸리는 빛의 두께(m). */
+/** 겹친 두 몸을 가르고, 여명을 뒤의 배경에서도 떼어 놓는다. 빛과 그늘이 번지는 폭과, 앞선 몸의 윤곽에 걸리는 빛의 두께(m). */
 const HALO = 3;
 const RIM = 0.34;
 /** main의 알파에 적힌 번호를 푼다. armor.ts가 표본마다 1(그 밖), 2(여명), 17(상대)을 적고 MSAA가 넷을 평균 낸다. x 여명, y 상대가 덮은 몫. */
@@ -196,7 +196,7 @@ void main(){
     );
     this.mApply = mk(
       /* glsl */ `
-varying vec2 vUv; uniform sampler2D tColor, tAo, tHalo, tDepth; uniform vec3 uApart, uFoeLight; uniform vec2 uRim, uClip;
+varying vec2 vUv; uniform sampler2D tColor, tAo, tHalo, tDepth; uniform vec3 uApart, uFoeLight; uniform vec2 uRim, uClip; uniform float uHeart;
 ${WHO_GLSL}
 ${FREE_GLSL}
 float away(ivec2 at){ float z = texelFetch(tDepth, at, 0).x * 2. - 1.; return 2. * uClip.x * uClip.y / (uClip.y + uClip.x - z * (uClip.y - uClip.x)); }
@@ -205,29 +205,34 @@ void main(){
   float l = dot(c, vec3(.2126, .7152, .0722));
   float k = mix(ao * ao * .55 + ao * .45, 1., smoothstep(.7, 3., l));
   c *= mix(vec3(1.), vec3(k) * mix(vec3(1.), vec3(.94, .97, 1.05), 1. - k), .95);
-  vec2 body = who(raw.a);
+  vec2 body = who(raw.a), near = texture2D(tHalo, gl_FragCoord.xy / (8. * vec2(textureSize(tHalo, 0)))).xy;
   if (body.x + body.y > 0.) {
     // 맞닿은 둘레에서는 앞뒤가 어떻든 여명이 밝고 상대가 어둡다. 한쪽만 바뀌므로 엎치락뒤치락해도 깜빡이지 않는다
-    vec2 near = texture2D(tHalo, gl_FragCoord.xy / (8. * vec2(textureSize(tHalo, 0)))).xy; float dim = 1. - smoothstep(.3, 1.6, l);
+    float dim = 1. - smoothstep(.3, 1.6, l);
     float shade = body.y * sqrt(body.y) * smoothstep(.02, .45, near.x) * (1. - smoothstep(1.5, 5., l)) * uApart.x;
     float light = body.x * sqrt(body.x) * smoothstep(.02, .45, near.y) * dim * uApart.z;
     c = c * mix(vec3(1.), vec3(.36, .4, .48), shade) + vec3(.0125, .0165, .024) * shade; // 찬 눈안개가 옅게 섞인 그늘
-    c *= 1. + vec3(1., 1.1, 1.3) * light; // 제 색에 곱해 황동이 황동으로 남는다
-    // 뒤의 몸과 맞닿은 앞선 몸의 윤곽. 여명에는 해의 반대쪽 하늘이 위에서, 상대에는 제 불빛이 아래에서 걸린다
+    c *= 1. + vec3(1., 1.1, 1.3) * light; // 제 색에 곱해 상아빛이 상아빛으로 남는다
+    // 앞선 몸의 윤곽. 여명에는 해의 반대쪽 하늘이 위에서, 상대에는 제 불빛이 아래에서 걸린다. 여명은 뒤가 배경이어도 걸리되 상대 앞에서보다 여리다
     bool mine = body.x >= body.y; float touch = smoothstep(.04, .3, mine ? near.y : near.x) * dim * uApart.y;
-    if (touch > 0.) {
-      vec2 lean = mine ? uRim : -uRim; ivec2 end = textureSize(tColor, 0) - 1; float open = 0., z = away(here);
+    if (touch > 0. || (mine && dim > 0.)) {
+      vec2 lean = mine ? uRim : -uRim; ivec2 end = textureSize(tColor, 0) - 1; float open = 0., clear = 0., z = away(here);
       for (int i = 1; i <= 4; i++) {
-        ivec2 at = clamp(here + ivec2(round(lean * float(i) * .25)), ivec2(0), end); vec2 there = who(texelFetch(tColor, at, 0).a);
-        open += (mine ? there.y : there.x) * step(z - .3, away(at));
+        ivec2 at = clamp(here + ivec2(round(lean * float(i) * .25)), ivec2(0), end); vec2 there = who(texelFetch(tColor, at, 0).a); float far = away(at);
+        open += (mine ? there.y : there.x) * step(z - .3, far);
+        clear += (1. - there.x) * step(z + 1.5, far);
       }
-      float edge = pow(open * .25, 1.4) * touch * (mine ? body.x : body.y);
+      float edge = max(pow(open * .25, 1.4) * touch, mine ? pow(clear * .25, 1.2) * dim * uApart.y * .85 : 0.) * (mine ? body.x : body.y);
       c += (mine ? vec3(.036, .074, .12) + l * vec3(.75, 1., 1.25) : uFoeLight * (.35 + 1.6 * l) * .5) * edge;
     }
+  } else {
+    // 여명의 둘레에서는 뒤로 물러난 배경이 어둡고 차게 가라앉는다. 발이 닿은 땅과 여명 앞에 있는 것은 그대로다
+    float back = smoothstep(0., .5, near.x) * smoothstep(uHeart + 1., uHeart + 12., away(here));
+    c = mix(c, l * vec3(.8, .95, 1.2), back * .5) * (1. - back * .45);
   }
   gl_FragColor = vec4(max(c, 0.), 1.);
 }`,
-      { tColor: { value: null }, tAo: { value: null }, tHalo: { value: null }, tDepth: { value: null }, uApart: { value: this.fx.apart }, uFoeLight: { value: this.fx.foeLight }, uRim: { value: new Vector2() }, uClip: { value: new Vector2() } },
+      { tColor: { value: null }, tAo: { value: null }, tHalo: { value: null }, tDepth: { value: null }, uApart: { value: this.fx.apart }, uFoeLight: { value: this.fx.foeLight }, uRim: { value: new Vector2() }, uClip: { value: new Vector2() }, uHeart: { value: 0 } },
     );
     // 흐린 것이 몸 앞에 몇 겹으로 쌓여도 몸이 읽히게 걷어서 얹는다. 몸이 없는 자리는 모인 그대로다
     this.mVeil = mk(
@@ -493,7 +498,8 @@ void main(){
     this.mAoBlur.uniforms['uDir']!.value.set(0, 1 / this.aoA.height);
     this.pass(this.mAoBlur, this.aoA);
     // 여명까지의 깊이로 미터를 화면의 크기로 옮긴다
-    const metre = (camera.projectionMatrix.elements[5]! * 0.5) / Math.max(-this.at.copy(fx.heart).applyMatrix4(camera.matrixWorldInverse).z, 8);
+    const heart = -this.at.copy(fx.heart).applyMatrix4(camera.matrixWorldInverse).z;
+    const metre = (camera.projectionMatrix.elements[5]! * 0.5) / Math.max(heart, 8);
     const reach = Math.min(HALO * metre, 0.12);
     this.mShare.uniforms['tColor']!.value = this.main.texture;
     this.pass(this.mShare, this.haloA);
@@ -508,6 +514,7 @@ void main(){
     apply['tHalo']!.value = this.haloA.texture;
     apply['tDepth']!.value = depth;
     apply['uClip']!.value.set(camera.near, camera.far);
+    apply['uHeart']!.value = heart;
     // 해의 반대쪽 위. 해가 화면 가운데를 지나도 이어진다
     apply['uRim']!.value.set(-this.at.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse).x, 0.62).setLength(Math.min(RIM * metre, 0.02) * h);
     this.mApply.uniforms['tColor']!.value = this.main.texture;

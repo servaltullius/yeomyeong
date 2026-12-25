@@ -1,7 +1,8 @@
 // 유물을 달면 주조품과 한눈에 갈리는지, 갈아 칠한 넓이와 빛깔 차이로 본다. 뜯긴 자리와 든 무기가 제 몸과 같은 빛깔인지도 여기서 본다.
 import { Color, MeshBasicMaterial, type BufferAttribute, type BufferGeometry, type Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { repaint } from '../src/geo/repaint';
+import { CARRIES } from '../src/game/arms';
+import { repaint, type Swap } from '../src/geo/repaint';
 import { heroBlade, heroParts } from '../src/mech/hero';
 import { AFTER_BODY, afterParts } from '../src/mech/after';
 import { afterCore, afterJets } from '../src/mech/afterDrive';
@@ -13,7 +14,7 @@ import { muteBlade, muteForeArm, mutePauldron, muteShin, muteWing } from '../src
 import { muteCore, muteJets } from '../src/mech/muteDrive';
 import { PROTO } from '../src/mech/paints';
 import { Body, type BoneName, type PartSet } from '../src/mech/skeleton';
-import { BONES } from '../src/mech/wardrobe';
+import { BONES, hue } from '../src/mech/wardrobe';
 import { wounds } from '../src/mech/wounds';
 import { LINES, SLOTS, type Line, type Slot, type TearSlot } from '../src/parts/catalog';
 
@@ -103,6 +104,30 @@ describe('한 몸의 빛깔', () => {
   it.each((['mute', 'after'] as const).flatMap((kind) => TORN.map((slot) => [kind, slot] as const)))('%s의 %s을 뜯고 남은 것은 뜯기 전의 몸과 같은 빛깔이다', (kind, slot) => {
     const own = palette(Object.values(FOES[kind]));
     for (const [bone, left] of Object.entries(wounds(kind)[slot]) as [BoneName, BufferGeometry | null][]) if (left) expect([bone, strange([left], own) < 0.05]).toEqual([bone, true]);
+  });
+
+  /** 자리를 이루는 덩어리에 함께 실려 오는 무기까지 더한 것. */
+  const whole = (line: Line, slot: Slot): BufferGeometry[] => [...SHAPES[line][slot](), ...(CARRIES[slot] ? armShapes(CARRIES[slot], line, false) : [])];
+  const dyed = (shapes: readonly BufferGeometry[], coat: readonly Swap[] | null): BufferGeometry[] => shapes.map((g) => (coat ? repaint(g, coat) : g));
+
+  it.each((['mute', 'after'] as const).flatMap((kind) => SLOTS.map((slot) => [kind, slot] as const)))('%s에게서 뜯은 %s은 박기 전까지 뜯긴 몸의 빛깔이다', (kind, slot) => {
+    const own = palette(Object.values(FOES[kind]));
+    const shapes = whole(kind, slot);
+    expect(strange(dyed(shapes, hue({ slot, line: kind, grade: 'stock' }, kind)), own)).toBeLessThan(0.05);
+    // 짐으로 실려 온 것도 같은 계열이면 같은 빛깔이다
+    expect(hue({ slot, line: kind, grade: 'stock' }, null)).toBe(hue({ slot, line: kind, grade: 'stock' }, kind));
+    // 여명이 달면 빛깔이 바뀐다
+    expect(strange(shapes, own)).toBeGreaterThan(0.3);
+  });
+
+  it('여명의 부품은 세 번째 거신이 달고 있던 것만 그 몸빛을 띠고, 칼은 누구에게 꽂혀 있었든 제 빛깔이다', () => {
+    const own = palette(Object.values(FOES.after));
+    for (const slot of TORN) {
+      const part = { slot, line: 'dawn', grade: 'stock' } as const;
+      expect(strange(dyed(whole('dawn', slot), hue(part, 'after')), own), slot).toBeLessThan(0.05);
+      expect([hue(part, null), hue(part, 'mute')], slot).toEqual([null, null]);
+    }
+    expect([null, 'mute', 'after'].map((owner) => hue({ slot: 'blade', line: 'dawn', grade: 'proto' }, owner as 'mute' | 'after' | null))).toEqual([null, null, null]);
   });
 
   it.each([['mute', FOE_BODY], ['after', AFTER_BODY]] as const)('%s이 처음부터 든 무기도 몸과 같은 빛깔이다', (kind, proportions) => {

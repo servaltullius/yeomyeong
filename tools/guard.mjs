@@ -18,8 +18,8 @@ const pick = async (file) => (await runnerImport(join(ROOT, file), { configFile:
 /** 막을 이름과 글. 받은 그대로인 폴더에는 private이 없고, 막을 것도 없어 null이다. */
 async function banned() {
   if (!existsSync(join(ROOT, 'private'))) return null;
-  const [{ NAMES }, { default: own }, { DAWN }] = await Promise.all(['private/names.ts', 'private/lore.ts', 'src/dawn.ts'].map(pick));
-  return { names: NAMES, texts: onlyTheirs(own, DAWN), title: DAWN.title };
+  const [{ NAMES }, { default: own }, { DAWN }, { DAYBREAK }] = await Promise.all(['private/names.ts', 'private/lore.ts', 'src/dawn.ts', 'src/daybreak.ts'].map(pick));
+  return { names: NAMES, texts: onlyTheirs(own, [DAWN, DAYBREAK]), title: DAWN.title };
 }
 
 // vite는 파일을 읽으며 NODE_ENV를 development로 바꿔 놓는다. 그대로 두면 뒤이은 빌드가 물려받아 개발용이 된다

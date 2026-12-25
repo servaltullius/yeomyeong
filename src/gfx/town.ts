@@ -6,7 +6,7 @@ import { clamp, lerp, rng, smooth } from '../core/math';
 import { AXIS, DOORS, HOMES, OPENING, PLOTS, SLID, type Plot, type Skin } from '../game/field';
 import { carve, weld } from '../geo/carve';
 import { Heap, Sink, type Paint, type Vec3 } from '../geo/solid';
-import { AK, DEG, Frame, RU } from '../mech/brass';
+import { DEG, Frame, RU } from '../mech/brass';
 import { digging, quarried } from './quarry';
 import { Quilt, sews, type Sewn } from './quilt';
 import { RoofChart, type Chart } from './roofs';
@@ -19,7 +19,7 @@ const OCT = 1 - Math.SQRT1_2;
 /** 큰 벽의 몸. 모서리와 버팀벽(RU.stone)보다 어두워 덩어리가 무겁게 읽힌다. */
 const WALL: Paint = { color: 0x6e6a63, metal: 0, rough: 0.88 };
 /** 닫힌 문의 잔불. 붉은 심장과 같은 빛이 거의 꺼져 간다. */
-const EMBER: Paint = { ...AK.heart, color: 0x74160a, glow: 0.7 };
+const EMBER: Paint = { color: 0x74160a, metal: 0, rough: 0.3, glow: 0.7 };
 /** 재질이 테두리 무늬를 새기지 않는 자리까지의 거리. */
 const PLAIN = 0.16;
 /** 이보다 잘게 나누어 돌린 것은 둥근 것으로 본다. */

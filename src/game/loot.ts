@@ -1,9 +1,10 @@
-// 떨어진 부품의 모습. 상자나 표시가 아니라, 여명이 달게 될 모양 그대로 땅에 눕는다. 자리는 규칙(drops.ts)이 정한다.
+// 떨어진 부품의 모습. 상자나 표시가 아니라, 여명이 달게 될 모양 그대로 땅에 눕는다. 빛깔은 뜯긴 몸의 것이고, 박히는 순간 여명의 것이 된다. 자리는 규칙(drops.ts)이 정한다.
 import { Box3, Matrix4, Mesh, Object3D, Quaternion, Vector3, type BufferGeometry, type Material } from 'three';
 import { clamp, follow, rng, smooth } from '../core/math';
 import type { Part } from '../parts/part';
 import type { Assembly, Wardrobe } from '../mech/wardrobe';
 import type { Drop } from './drops';
+import type { FoeKind } from './tune';
 
 /** 덩어리 사이의 틈. */
 const GAP = 0.35;
@@ -66,7 +67,7 @@ export class Loot {
       this.piles.delete(id);
     }
     for (const d of drops) {
-      const pile = this.piles.get(d.part.id) ?? this.heap(d.part);
+      const pile = this.piles.get(d.part.id) ?? this.heap(d.part, d.owner);
       if (!this.piles.has(d.part.id)) {
         this.piles.set(d.part.id, pile);
         this.group.add(pile.root);
@@ -86,7 +87,7 @@ export class Loot {
       this.cargo = null;
     }
     if (!part) return;
-    this.cargo ??= this.heap(part);
+    this.cargo ??= this.heap(part, null);
     const { root } = this.cargo;
     root.visible = hull !== null;
     if (!hull) return;
@@ -135,11 +136,11 @@ export class Loot {
   }
 
   /** 부품을 이루는 덩어리들을 눕혀 나란히 놓는다. */
-  private heap(part: Part): Pile {
+  private heap(part: Part, owner: FoeKind | null): Pile {
     const random = rng(part.id * 7919 + 17);
     const root = new Object3D();
     let edge = 0;
-    const laid = this.wardrobe.assemble(part).map((a) => {
+    const laid = this.wardrobe.loose(part, owner).map((a) => {
       const box = bounds(a);
       const size = box.getSize(new Vector3());
       const turn = new Quaternion();

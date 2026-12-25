@@ -33,6 +33,12 @@ const LOOKS: Readonly<Record<RoundKind, Look | null>> = {
   crescent: null,
   scrap: { long: 0.01, wide: 0.12, glow: 0.3, heat: 0.4, body: 'chunk', big: 1.9 },
 };
+/** 여명의 팔 포가 쏜 것. 제가 쏜 줄기가 상대의 것과 배경의 등불 사이에서 한눈에 읽히게 더 길고 굵고 밝다. */
+const MINE: Readonly<Partial<Record<RoundKind, Look>>> = {
+  slug: { long: 0.046, wide: 0.24, glow: 1.25, heat: 1.15, body: 'arrow', big: 1.3 },
+  pellet: { long: 0.03, wide: 0.15, glow: 0.7, heat: 0.95, body: 'arrow', big: 0.8 },
+  bolt: { long: 0.042, wide: 0.3, glow: 1.6, heat: 1.2, body: 'arrow', big: 1.6 },
+};
 /** 음조로 쏜 것인가. 꿰뚫는 포와 여명의 어깨 포가 그렇다. 몸 대신 떨리는 빛줄기로 날아간다. */
 export const sung = (from: Round['from'], kind: RoundKind): boolean => kind === 'rail' || (kind === 'shell' && from === 'hero');
 /** 음조의 빛줄기 1미터에 든 떨림의 수. */
@@ -356,7 +362,7 @@ void main(){
     for (const r of rounds.live) {
       const c = color(r);
       const sings = sung(r.from, r.spec.kind);
-      const look = sings ? LOOKS.rail : LOOKS[r.spec.kind];
+      const look = sings ? LOOKS.rail : (r.from === 'hero' && MINE[r.spec.kind]) || LOOKS[r.spec.kind];
       if (!look) {
         if (arc >= ARCS) continue;
         const { girth, tall = girth } = r.spec;

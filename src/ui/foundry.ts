@@ -24,15 +24,15 @@ function stock(key: string, ware: Ware): void {
 function send(orders: readonly Order[], left: Set<string>): Promise<void> {
   return new Promise((done, fail) => {
     const worker = new Worker(new URL('./foundry.worker.ts', import.meta.url), { type: 'module' });
-    const end = (error?: string): void => {
+    const end = (error?: Error): void => {
       worker.terminate();
-      if (error === undefined) done();
-      else fail(new Error(error));
+      if (error) fail(error);
+      else done();
     };
     // 일꾼의 글을 받지 못하면 까닭 없는 사건이 온다
-    worker.addEventListener('error', (e) => end(e.message || '일꾼을 부르지 못했다'));
+    worker.addEventListener('error', (e) => end(new Error(e.message || '일꾼을 부르지 못했다')));
     worker.addEventListener('message', ({ data }: MessageEvent<{ key: string; ware: Ware } | { failed: string }>) => {
-      if ('failed' in data) return end(data.failed);
+      if ('failed' in data) return end(new Error(data.failed));
       stock(data.key, data.ware);
       left.delete(data.key);
       if (left.size === 0) end();
@@ -49,7 +49,7 @@ async function make(orders: readonly Order[]): Promise<void> {
     console.warn('일꾼이 굽지 못해 여기서 굽는다', error);
     const { pour } = await import('./moulds');
     document.fonts.add(await new FontFace(TITLE, `url(${title})`).load());
-    await document.fonts.load(`100px ${FAMILY}`, '여명 0');
+    await document.fonts.load(`600 100px ${FAMILY}`, '여명 0');
     for (const order of orders) if (left.has(order.key)) stock(order.key, await pour(order));
   }
 }
@@ -93,7 +93,7 @@ export function heat(words: readonly Word[], signs: readonly (readonly [key: str
   const sheet = (mould: Order['mould'], ...args: number[]): Order => ({ key: mould, mould, with: args, sheet: true });
   const piece = (mould: Order['mould'], ...args: number[]): Order => ({ key: mould, mould, with: args });
   return Promise.all([
-    make([...(['lintel', 'port', 'yoke', 'socket', 'hull', 'plaque', 'pointer'] as const).map((m) => piece(m)), ...JAWS.flatMap((mid) => (['jaw', 'rule'] as const).map((mould): Order => ({ key: `${mould}/${mid}`, mould, with: [mid] })))]),
+    make([...(['tape', 'crest', 'port', 'socket', 'hull', 'plaque', 'pointer'] as const).map((m) => piece(m)), ...JAWS.flatMap((mid) => (['jaw', 'rule'] as const).map((mould): Order => ({ key: `${mould}/${mid}`, mould, with: [mid] })))]),
     make([sheet('sill', wide), sheet('rail', high), sheet('card'), sheet('mark'), sheet('plate'), sheet('knob'), sheet('face'), ...signs.map(([key, text, size]): Order => ({ key, mould: 'letters', with: [text, size], sheet: true }))]),
     wheel(words.flatMap(({ text, size, face = '', crack = 0 }): Order[] => {
       const args = [text, size, face, crack];

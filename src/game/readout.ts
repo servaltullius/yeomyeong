@@ -1,5 +1,6 @@
 // 싸우는 동안 화면이 알려야 할 것을 규칙에서 뽑는다. 어디에 어떤 모양으로 보일지는 hud.ts가 정한다.
 import type { Vector3 } from 'three';
+import { tr } from '../core/tongue';
 import { LORE } from '../lore';
 import type { FoeMove } from '../mech/foeMotions';
 import { ENEMY, LINES, type TearSlot } from '../parts/catalog';
@@ -8,11 +9,12 @@ import { CANNONS, GUNS, PODS, SEAT } from './arms';
 import { BRINK, TIMELY, type Battle } from './battle';
 import { GRAFT } from './drops';
 import type { Fatal, Fault, Mount } from './events';
+import type { RoundKind } from './rounds';
 import type { FoeKind } from './tune';
 
 export type Arm = Mount | 'blade';
 /** 무기마다 쏘는 손. */
-export const HANDS: Readonly<Record<Arm, string>> = { gun: '좌클릭', blade: '우클릭', pod: 'Q', cannon: 'E' };
+export const HANDS: Readonly<Record<Arm, string>> = { gun: tr('좌클릭', 'L-click'), blade: tr('우클릭', 'R-click'), pod: 'Q', cannon: 'E' };
 
 /** 규칙 속의 내구 1을 화면에서는 AP 100으로 적는다. 스친 것과 크게 맞은 것이 자릿수로 갈린다. */
 export const AP = 100;
@@ -87,10 +89,11 @@ export function vitals({ hero, energy, heroShaken: shaken }: Battle): Vitals {
   };
 }
 
-/** 날아오는 것. 이름을 아는 것만 알린다. */
-export function incoming({ inbound }: Battle): { name: string; near: number; close: boolean; at: Vector3 } | null {
-  const called = inbound && inbound.left < SOON ? LORE.inbound[inbound.kind] : undefined;
-  return inbound && called ? { name: called, near: 1 - inbound.left / SOON, close: inbound.left < CLOSE, at: inbound.at } : null;
+/** 알릴 만큼 크게 날아오는 것들. 쏟아지는 총알은 알리지 않는다. */
+const HEAVY: ReadonlySet<RoundKind> = new Set<RoundKind>(['missile', 'torpedo', 'shell', 'crescent', 'scrap']);
+/** 곧 닿을 것. */
+export function incoming({ inbound }: Battle): { near: number; close: boolean; at: Vector3 } | null {
+  return inbound && inbound.left < SOON && HEAVY.has(inbound.kind) ? { near: 1 - inbound.left / SOON, close: inbound.left < CLOSE, at: inbound.at } : null;
 }
 
 /** 온 힘을 실은 한 방. */
@@ -107,29 +110,38 @@ export function stake(battle: Battle): Stake | null {
   return left === undefined ? null : { left, now: left < TIMELY, poised: battle.poised };
 }
 
-const BLOWS: Readonly<Record<FoeMove, string>> = {
+const BLOWS: Readonly<Record<FoeMove, string>> = tr({
   slam: '내려찍기', sweep: '휩쓸기', rush: '돌진', leap: '도약', hush: '침묵', swarm: '떼지어 쏘기', hurl: '황동 던지기', heave: '퍼올리기', backhand: '되돌려 치기', stomp: '발구르기', flail: '마구 휘두르기', verdict: '마지막 승부',
   twin: '두 번 베기', wheel: '돌려 베기', lance: '찌르기', dive: '내리꽂기', riposte: '되받아치기', storm: '폭풍', crescent: '칼바람', feint: '거짓 베기', spin: '휘돌아 베기', needle: '잇달아 찌르기', requiem: '마지막 승부',
-};
-const BITES: Readonly<Record<Exclude<Fatal, FoeMove | 'heart'>, string>> = {
+}, {
+  slam: 'slam', sweep: 'sweep', rush: 'charge', leap: 'leap', hush: 'hush', swarm: 'sphere volley', hurl: 'brass throw', heave: 'upswing', backhand: 'backhand', stomp: 'stomp', flail: 'flailing', verdict: 'last gambit',
+  twin: 'twin cut', wheel: 'wheeling cut', lance: 'thrust', dive: 'dive', riposte: 'riposte', storm: 'storm', crescent: 'blade wind', feint: 'feint', spin: 'spinning cut', needle: 'thrust flurry', requiem: 'last gambit',
+});
+const BITES: Readonly<Record<Exclude<Fatal, FoeMove | 'heart'>, string>> = tr({
   slug: '포탄', pellet: '산탄', bolt: '긴 화살', missile: LORE.seeker, torpedo: `큰 ${LORE.seeker}`, shell: '터지는 포', rail: '꿰뚫는 포', scrap: '쳐 날린 황동', ring: '땅을 타는 파동',
-};
+}, {
+  slug: 'a shell', pellet: 'buckshot', bolt: 'a great bolt', missile: `a ${LORE.seeker.toLowerCase()}`, torpedo: `a great ${LORE.seeker.toLowerCase()}`, shell: 'a bursting shell', rail: 'a piercing shot', scrap: 'flung brass', ring: 'a shockwave in the ground',
+});
 /** 이보다 이르게 튄 것만 일렀다고 알린다(초). 그보다 가까우면 방향이 틀린 것이다. */
 const HASTY = 0.05;
 
 /** 맞은 까닭을 다음에 고칠 수 있게 한마디로. */
 export function slip(fault: Fault): string {
-  if (fault === 'dry') return '추진이 바닥났다';
+  if (fault === 'dry') return tr('추진이 바닥났다', 'Out of thrust');
   const over = fault === null ? 0 : fault - TIMELY;
-  return over > HASTY ? `${over.toFixed(1)}초 일렀다` : '원이 닫힐 때 Shift';
+  return over > HASTY ? tr(`${over.toFixed(1)}초 일렀다`, `${over.toFixed(1)}s too early`) : tr('원이 닫힐 때 Shift', 'Shift as the ring closes');
 }
 
 /** 여명을 쓰러뜨린 것. 너무 일찍 튀었거나 튈 힘이 없어서 맞았으면 그것까지 알린다. */
 export function blame(kind: FoeKind, by: Fatal, fault: Fault): string {
-  if (by === 'heart') return '심장이 멎었다';
-  if (!(by in BLOWS)) return `${BITES[by as keyof typeof BITES]}에 쓰러졌다`;
+  if (by === 'heart') return tr('심장이 멎었다', 'The heart stopped');
+  if (!(by in BLOWS)) {
+    const bite = BITES[by as keyof typeof BITES];
+    return tr(`${bite}에 쓰러졌다`, `Felled by ${bite}`);
+  }
   const known = fault === 'dry' || (fault !== null && fault - TIMELY > HASTY);
-  return `${ENEMY[kind].name}의 ${BLOWS[by as FoeMove]}에 쓰러졌다${known ? `. ${slip(fault)}` : ''}`;
+  const [foe, blow] = [ENEMY[kind].name, BLOWS[by as FoeMove]];
+  return `${tr(`${foe}의 ${blow}에 쓰러졌다`, `Felled by ${foe}'s ${blow}`)}${known ? `. ${slip(fault)}` : ''}`;
 }
 
 /** 지금 선 쪽에서 가를 수 있는 이음매. */

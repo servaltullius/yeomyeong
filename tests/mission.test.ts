@@ -480,6 +480,28 @@ describe('잡졸', () => {
     expect(r.battle.prey).toBe(there);
   });
 
+  it('구역의 끝은 나가려고 할 때만 알리고, 싸우다 밀려 닿은 때는 알리지 않는다', () => {
+    const r = clearing(1, 0, 34);
+    const { battle, events } = r;
+    // 바깥 뜰의 남쪽 끝. 건물보다 끝이 먼저 막는다
+    r.hero.position.z = -750;
+    const back = (): number => {
+      events.length = 0;
+      wait(r, 1.5, () => ({ mz: -1, look: 0 }));
+      expect(battle.terrain.hold(r.hero.position.clone().setZ(r.hero.position.z - 1))).toBe(true);
+      return of(events, 'edge').length;
+    };
+    const there = battle.troops.deploy('turret', 34, -700, Math.PI);
+    there.cools.fill(1e6);
+    wait(r, 1.2, () => ({ look: 0 }));
+    expect(battle.prey).toBe(there);
+    expect(back()).toBe(0);
+    battle.troops.wound(there, { damage: 9999, impact: 0, at: there.at, dir: new Vector3(0, 0, 1), clean: false, open: 1 });
+    wait(r, 1);
+    expect(battle.prey).toBeNull();
+    expect(back()).toBeGreaterThan(0);
+  });
+
   it('부서진 것은 겨누지도 쏘지도 않고 목록에서 빠진다', () => {
     const r = clearing();
     const one = r.battle.troops.deploy('drone', 22, -640, Math.PI, 18);

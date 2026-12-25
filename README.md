@@ -1,6 +1,8 @@
 # 여명
 
-**[브라우저에서 바로 하기](https://servaltullius.github.io/yeomyeong/)** (PC의 Chrome이나 Edge, 키보드와 마우스)
+**[브라우저에서 바로 하기 / Play in your browser](https://servaltullius.github.io/yeomyeong/)** (PC의 Chrome이나 Edge, 키보드와 마우스)
+
+*Daybreak* is an action game about piloting a broken brass giant and tearing new parts off your enemies in the middle of the fight. Every picture is drawn by code, with no image or model files. It plays in Chrome or Edge on a PC, and it opens in English unless your browser prefers Korean. The first screen has a button to switch languages. The rest of this page is in Korean.
 
 부서진 황동 거신을 몰고 싸우며 흩어진 몸을 되찾는 액션 게임. 달력에서 사라진 하루, 사람 없이 기계만 남은 눈 덮인 황동 도시가 무대다. 그래픽은 그림 파일 없이 모두 코드로 그린다. 도시를 지키는 기계들을 뚫고 들어가 두 거신 가운데 하나와 맞붙고, 상대의 몸을 뜯어 그 자리에서 내 몸에 박는다. 황동 공방에서 사무자동화산업기사를 공부하는 기능은 재미를 완성한 다음에 붙인다. 시험 범위는 [출제기준 정리](docs/exam-scope.md)에 있다.
 
@@ -60,11 +62,16 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 | 설계도로 갈아입기 / 지금 차림을 적기 | 1 2 3 / Shift+1 2 3 |
 | 여명 돌려 보기 | 빈 곳을 누른 채 끌기 |
 | 상대의 오늘 차림 보기 / 시운전 | X / V |
+| 세부 수치 펴기와 접기 | C |
 | 돌파 / 결투 | T |
 | 상대 바꾸기 / 위험 단계 | F / Q E |
 | 출격 / 돌아가기 | R / Esc |
 
 모은 부품은 `save/hangar.json`에 남고 git에는 올리지 않는다. 부품은 떨어지는 순간 저장되어, 싸우다 창을 닫아도 남는다. 읽지 못하는 것이 섞여 있으면 살릴 수 있는 것만 읽고, 다음에 저장할 때 원래 파일을 `save/hangar.broken-….json`으로 남긴다. 게임을 두 창에서 열면 늦게 저장하려는 창은 저장하지 않고 화면에 알린다. 링크로 하는 판에서는 그 브라우저에만 남고, 방문 기록과 함께 사이트 데이터를 지우면 사라진다.
+
+화면의 말은 한국어와 영어 두 가지다. 처음에는 브라우저가 바라는 말로 열리고, 첫 화면의 'English'나 '한국어' 단추로 바꾼다. 바꾼 말은 그 브라우저에 남는다.
+
+누를 키와 짧은 배움말은 처음 세 번 출격할 때까지만 화면에 뜬다. 그 뒤에는 Esc로 멈춘 화면에서 지금 할 일과 조작표를 본다. 승부수를 읽는 법만은 처음 만났을 때 한 번 일러 준다.
 
 싸우다 Esc로 멈추면 왼쪽에 '소리 전체'와 '음악'의 크기를 고르는 줄이 있다. ↑↓로 그 줄까지 내려가고 ←→로 옮긴다. 멈춘 동안 음악이 작게 남아 있어 들으며 맞출 수 있다. 고른 크기는 그 브라우저에 남는다.
 
@@ -84,13 +91,15 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 
 ## 구조
 
-- `src/dawn.ts`: 화면에 나오는 이름과 이야기. 이름과 글은 여기서만 고친다. 다른 파일은 `src/lore.ts`의 `LORE`로 읽는다. 혼자 쓸 이름표를 git이 모르는 `private/lore.ts`에 두면 개발 서버만 그것을 쓰고, 배포본에는 들어가지 않는다
+- `src/dawn.ts`, `src/daybreak.ts`: 화면에 나오는 이름과 이야기의 한국어와 영어. 이름과 글은 여기서만 고친다. 다른 파일은 `src/lore.ts`의 `LORE`로 읽는다.
+- `src/core/tongue.ts`: 화면의 말. 나머지 글은 쓰는 자리에서 `tr('한국어', 'English')`로 두 말을 나란히 적는다. 소리 고르는 방의 설명만 `src/audio/gloss.ts`에 모여 있다.
+- `private/lore.ts`: 혼자 쓸 이름표. git이 모르는 이 파일에 `{ ko, en }`으로 두면 개발 서버만 그것을 쓰고, 배포본에는 들어가지 않는다
 - `src/geo`, `src/mech`: 코드로 깎는 거신. 굽은 장갑판(`shell.ts`), 황동 물감(`brass.ts`), 관절과 유압 통 같은 속 기계(`works.ts`), 자주 쓰는 판(`plates.ts`), 뼈대, 자세, 동작, 여명(`hero*.ts`), 묵언(`foe*.ts`, 동작은 `foeMotions.ts`), 잔광(`after*.ts`, 동작은 `afterMotions.ts`), 무기(`arms*.ts`), 잡졸(`troopers*.ts`), 관절을 따라 늘고 줄어드는 유압 피스톤(`struts.ts`). 모형을 짓는 문법은 [모형 짓기](docs/model.md)에 있다
 - `src/gfx`: 하늘(`sky.ts`), 둘러선 산(`peaks.ts`), 바닥 반사(`ground.ts`), 신의 광장(`stage.ts`)과 임무의 도시(`town.ts`), 카메라가 보는 지붕의 높이(`roofs.ts`), 그 너머에 앉고 선 거대한 상(`colossi.ts`), 이것들과 거신의 모양을 일꾼들에게 깎게 하고 받아 오는 창구(`quarry.ts`, 깎을 것은 `cuts.ts`에 적는다), 황동과 돌의 재질(`armor.ts`)과 그 위의 새김 도안(`decals.ts`), 후처리(`pipeline.ts`). 결을 미리 굽는 일과 기기에 맞춰 화질을 고르는 일은 [그림과 속도](docs/picture.md)에 있다
 - `src/fx`: 불꽃, 연기, 궤적, 방향별 분사(`flames.ts`), 떠다니는 재와 안개(`air.ts`), 떨어진 부품의 빛기둥(`beacon.ts`), 잔광이 지나간 자리의 잔상(`ghosts.ts`), 파편, 날아가는 총알과 구체와 파동(`tracers.ts`), 소리가 고리로 퍼지는 모습(`tones.ts`)
-- `src/audio`: 소리. 자리마다 첫 안은 거신의 무게(`originals/*_titan*`)이고, 크게 치거나 시간이 부러질 때는 더 큰 벌(`_big`, `_max`)을 튼다. 먼저 튀는 돌과 바람은 황동 거신의 소리(`recorded/*_brass*`)를 쓴다. 견줄 안으로 황동 거신의 소리, 전문가가 완성한 소리(`originals/`의 나머지), 앞서 녹음을 겹쳐 만든 소리(`recorded/`의 나머지), 계산으로 만든 소리(`materials.ts`)가 남아 있다. 파일은 `tapes.ts`가 부른 것만 읽고, 모두 `desk.ts`에서 합친다. `desk.ts`는 큰 것이 울릴 때 걸음과 분사와 포성이 비켜서게 한다. 음악은 `score.ts`가 장면마다 고르고 마디에 맞춰 넘기며, 듣는 크기는 `volume.ts`가 기억한다. 한 번 나는 소리(`cues.ts`)와 이어지는 소리(`beds.ts`)마다 안이 몇 가지씩 있고, `synth.ts`가 고른 안을 낸다. 배포본은 고르지 않았을 때 나는 소리를 먼저 받고, 음악은 그다음에 받는다(`front.ts`). 고른 것을 파일에 적는 일은 `vite.config.js`가 맡는다
+- `src/audio`: 소리. 자리마다 첫 안은 거신의 무게(`originals/*_titan*`)이고, 크게 치거나 시간이 부러질 때는 더 큰 벌(`_big`, `_max`)을 튼다. 먼저 튀는 돌과 바람은 황동 거신의 소리(`recorded/*_brass*`)를 쓴다. 견줄 안으로 황동 거신의 소리, 전문가가 완성한 소리(`originals/`의 나머지), 앞서 녹음을 겹쳐 만든 소리(`recorded/`의 나머지), 계산으로 만든 소리(`materials.ts`)가 남아 있다. 파일은 `tapes.ts`가 부른 것만 읽고, 모두 `desk.ts`에서 합친다. `desk.ts`는 큰 것이 울릴 때 걸음과 분사와 상대의 포성이 비켜서게 한다. 여명의 팔 포는 비켜서지 않는다. 음악은 `score.ts`가 장면마다 고르고 마디에 맞춰 넘기며, 듣는 크기는 `volume.ts`가 기억한다. 한 번 나는 소리(`cues.ts`)와 이어지는 소리(`beds.ts`)마다 안이 몇 가지씩 있고, `synth.ts`가 고른 안을 낸다. 배포본은 고르지 않았을 때 나는 소리를 먼저 받고, 음악은 그다음에 받는다(`front.ts`). 고른 것을 파일에 적는 일은 `vite.config.js`가 맡는다
 - `src/game/room.ts`: 소리 고르는 방
-- `src/ui`: 화면의 틀. 황동 물건의 모양(`fittings.ts`, `casts.ts`)을 두께와 빗면이 있는 주물로 굽고(`forge.ts`, 일꾼은 `foundry.worker.ts`), 그 위에서 움직이는 빛과 글을 긋는다(`scope.ts`). 시간이 갈라지는 연출은 `rift.ts`, 싸우지 않는 동안의 큰 고리는 `orrery.ts`, 고르는 단추는 `menu.ts`, 소리 크기를 옮기는 줄은 `faders.ts`에 있다. 글꼴은 `tools/face.py`(숫자와 영문, 제목)와 `tools/hangul.py`가 만든다
+- `src/ui`: 화면의 틀. 황동 물건의 모양(`fittings.ts`, `casts.ts`)을 두께와 빗면이 있는 주물로 굽고(`forge.ts`, 일꾼은 `foundry.worker.ts`), 그 위에서 움직이는 빛과 글을 긋는다(`scope.ts`). 시간이 갈라지는 연출은 `rift.ts`, 싸우지 않는 동안의 큰 고리는 `orrery.ts`, 고르는 단추는 `menu.ts`, 소리 크기를 옮기는 줄은 `faders.ts`에 있다. 글꼴은 `tools/letters.py`(읽는 글과 큰 제목)와 `tools/face.py`(게임 이름)가 만든다
 - `src/game/hud.ts`: 싸우는 동안의 화면. 붙박이 계기(`dials.ts`), 상대의 크기에 맞춰 벌어지는 조준 고리(`ring.ts`, 턱이 설 자리는 `caliper.ts`), 세계에 붙는 표시(`sight.ts`), 결과 화면에 적을 것(`ending.ts`)을 묶는다
 - `src/parts`: 부품의 종류와 확률(`catalog.ts`), 부품 하나를 굴리고 성능으로 바꾸는 규칙(`part.ts`), 무게와 전력(`build.ts`), 상대가 입고 나오는 차림(`rigging.ts`), 창고(`hangar.ts`), 저장(`store.ts`)
 - `src/game/seams.ts`, `drops.ts`, `relics.ts`: 이음매를 가르고, 떨어진 것을 박고, 유물의 값을 치르는 규칙
@@ -103,7 +112,7 @@ http://localhost:5190 이 열린다. 하드웨어 가속이 켜진 Chrome이나 
 - `src/game/show.ts`: 그 사건을 이펙트, 소리, 카메라로 바꾼다
 - `src/game/chase.ts`: 뒤따르는 카메라. 무작위로 흔들지 않고, 여명이 적을 가리지 않게 비켜선다. 건물에 막히거나 지붕 속에 들어가면 가린 건물을 걷어 낸다
 - `src/dev/lab.ts`: 개발 서버에서만 켜지는 확인 도구(`__dev.lab`). 자동 조종과 연속 장면 찍기. 소리의 크기를 재고 그림으로 보는 `ear.ts`(`__dev.ear`)도 있다. 소리를 고치면 `__dev.ear.match()`로 크기(`trim`)를 다시 맞추고, `__dev.ear.steps()`로 세질 때 갈아타는 녹음의 크기(`level`)를 확인한다
-- `src/game/pilots.ts`: 사람 대신 싸우는 조종사. 소리 고르는 방의 싸움과 난이도 시험이 쓴다
+- `src/game/pilots.ts`: 사람 대신 싸우는 조종사. 소리 고르는 방의 싸움과 난이도 시험, 영상 녹화가 쓴다. 임무에서는 사람처럼 고개를 돌려 표적을 화면에 넣고 붙잡으므로 카메라가 따라 돈다
 
 ## 소리 만들기
 
@@ -124,7 +133,7 @@ python sound/originals.py "$HOME\Downloads\Sonniss.com-GDC2023-GameAudioBundle2o
 지금 게임에서 나는 소리다. 몸통은 완성된 타격음이 맡고, 쇠와 돌의 결을 얇게 얹는다. `sound/titan/plan.py`에 자리마다 무엇을 어떻게 겹치는지 적혀 있고, `mix.py`가 겹친다. 재료는 세 가지다.
 
 - [일레븐랩스](https://elevenlabs.io/sound-effects-terms)의 `eleven_text_to_sound_v3`로 만든 효과음. 문장은 `sound/titan/prompts.json`에 있고, `plan.py`의 `raw('slam', 3)`은 `slam` 문장으로 네 개를 만든 것 가운데 세 번째다. 같은 문장으로 다시 만들어도 같은 소리가 나오지는 않는다. 약관이 낱개 소리 파일로 나누어 주는 것을 막으므로 `~/.sfx-skill/yeomyeong/raw`에 `slam_p1_s3.mp3`처럼 따로 둔다.
-- Sonniss의 무료 묶음에서 꺼낸 전문가 녹음 39개. `unpack.py`가 `~/.sfx-skill/yeomyeong/pro`에 넣는다.
+- Sonniss의 무료 묶음에서 꺼낸 전문가 녹음 38개. `unpack.py`가 `~/.sfx-skill/yeomyeong/pro`에 넣는다.
 - 아래에 나오는 황동 거신의 소리와 앞서 만든 소리(CC0).
 
 ```powershell
@@ -173,7 +182,9 @@ python sound/build.py drop_ mount_
 
 `src/audio/recorded`의 녹음은 모두 [FSD50K](https://zenodo.org/records/4060432)에서 CC0로 공개된 것이다. `build.py`와 `made.json`의 번호는 Freesound의 소리 번호다. 만든 뒤에는 `__dev.ear.match()`로 `cues.ts`의 크기(`trim`)를 다시 맞춘다. `__dev.ear.report()`의 '울림'은 때린 뒤에 남는 소리가 몇 개의 음에 몰린 정도로, 클수록 종처럼 띵 하고 울린다.
 
-### 다른 사람의 코드
+### 다른 사람의 글꼴과 코드
+
+읽는 글은 Noto Sans KR, 큰 제목은 Noto Serif KR에서 쓰는 글자만 남긴 것이다. 둘 다 SIL Open Font License 1.1이고, 배포본에는 `public/font-license.txt`로 그 고지를 함께 낸다.
 
 그리는 바탕은 [three.js](https://github.com/mrdoob/three.js)이고, 작게 그린 그림을 키우는 식(`src/gfx/upscale.ts`)은 AMD FidelityFX Super Resolution 1.0을 옮긴 것이다. 둘 다 MIT 허락이고, 배포본에는 `public/code-license.txt`로 그 고지를 함께 낸다. 묶을 때 주석이 지워지므로 이 파일을 빼지 않는다.
 

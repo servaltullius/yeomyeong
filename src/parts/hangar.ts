@@ -51,6 +51,9 @@ export function mark(text: string | null): string {
 
 const unhunted = (): Record<FoeKind, Hunt> => ({ mute: { day: 0, torn: [] }, after: { day: 0, torn: [] } });
 const unplanned = (): null[] => Array.from({ length: PLANS }, () => null);
+/** 이만큼 출격할 때까지는 배우는 동안이다. 그동안만 누를 키와 뜻풀이를 화면에 적는다. */
+export const GREEN = 3;
+
 export const fresh = (): Stock => ({ worn: { ...outfit(issued) }, shelf: [], reached: 1, danger: 1, next: 1, rival: 'mute', sortie: 'raid', hunts: unhunted(), plans: unplanned(), days: 0 });
 
 /** 만날 수 있는 상대. */

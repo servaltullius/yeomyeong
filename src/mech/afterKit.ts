@@ -2,12 +2,12 @@
 import { Euler, Matrix4, Vector3 } from 'three';
 import { oval, type Knot, type Mark, type Shell, type Station } from '../geo/shell';
 import type { Paint, Vec3 } from '../geo/solid';
-import { AK, BR, DEG, Frame } from './brass';
+import { BR, DEG, Frame } from './brass';
 import { AFTER as A, COAL } from './paints';
 import type { Kit } from './works';
 
 /** 녹이 벗겨져 드러난 묵은 구리. 겉판 밑의 둘째 층과 테에 쓴다. */
-export const COPPER: Paint = AK.bone;
+export const COPPER: Paint = A.copper;
 /** 잔광의 속 기계. 검은 쇠에 주석 막대, 구리 테를 두른다. */
 export const CHIME: Kit = { iron: BR.iron, rod: A.pale, trim: COPPER, cast: A.deep, dark: BR.dark };
 
@@ -177,7 +177,7 @@ export function piston(f: Frame, a: Vec3, b: Vec3, r: number, sleeve = 0.55): vo
 }
 
 /** 몸에 물리는 이음 고리. 잔광의 부품은 자리가 달라도 이 황동 고리 하나로 물린다. 축이 +y고, 안쪽으로 한 단 물러난 자리에 검은 홈이 돈다. */
-export function flange(f: Frame, at: Vec3, rot: Vec3, r: number, { bore = r * 0.6, turn = 0, paint = BR.brass }: { bore?: number; turn?: number; paint?: Paint } = {}): void {
+export function flange(f: Frame, at: Vec3, rot: Vec3, r: number, { bore = r * 0.6, turn = 0, paint = BR.ivory }: { bore?: number; turn?: number; paint?: Paint } = {}): void {
   const g = f.sub(at, rot);
   g.lathe([0, 0, 0], [[bore, -0.125], [r * 0.95, -0.125], [r, -0.08], [r, 0.02], [r * 0.95, 0.06], [r * 0.85, 0.06], [r * 0.84, -0.02], [r * 0.76, -0.02], [r * 0.75, 0.125], [bore, 0.125], [bore, -0.125]], paint, { seg: Math.round(14 + r * 14), paints: { 5: BR.dark, 6: BR.dark, 7: BR.dark, 9: BR.dark } });
   hexes(g, 0.125, (bore + r * 0.75) / 2, 6, 0.055, BR.trim, turn);

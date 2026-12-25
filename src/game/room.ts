@@ -1,6 +1,8 @@
 import { CUES, GROUPS, NONE, type Cue, type CueId, type Picks } from '../audio/catalog';
+import { gloss } from '../audio/gloss';
 import { aside, FORMER, lay, prior, type Ballot } from '../audio/picks';
 import { render, type Synth } from '../audio/synth';
+import { tr } from '../core/tongue';
 
 export interface RoomHost {
   synth: Synth | null;
@@ -17,6 +19,9 @@ const button = (cls: string, html: string, onClick: () => void): HTMLButtonEleme
   b.addEventListener('click', onClick);
   return b;
 };
+
+const PICK = tr('이걸로', 'Use this');
+const UNSAVED = tr('고른 소리를 저장하지 못했습니다.', 'Could not save your choice.');
 
 /** 파형 그림의 칸 수. */
 const BARS = 150;
@@ -45,7 +50,7 @@ export class Room {
   ) {
     this.root.className = 'room';
     this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-label', '효과음 고르기');
+    this.root.setAttribute('aria-label', tr('효과음 고르기', 'Choose sounds'));
     this.root.hidden = true;
     parent.append(this.root);
     window.addEventListener('keydown', (e) => this.key(e));
@@ -154,7 +159,7 @@ export class Room {
       console.warn(error);
       // 저장하지 못한 것을 고른 것처럼 두지 않는다
       host.synth?.chosen(cue.id);
-      this.say(`${cue.name}: 고른 소리를 저장하지 못했습니다. ${error instanceof Error ? error.message : ''}`);
+      this.say(`${gloss(cue.name)}: ${UNSAVED} ${error instanceof Error ? error.message : ''}`);
       this.mark();
       if (!this.host) this.note(this.trouble);
     });
@@ -192,7 +197,7 @@ export class Room {
         host.synth?.chosen(id);
         // 돌아가지 못했으면 돌아갈 곳을 다시 적어 둔다
         if (back) this.recall(back, ids);
-        this.say(`고른 소리를 저장하지 못했습니다. ${error instanceof Error ? error.message : ''}`);
+        this.say(`${UNSAVED} ${error instanceof Error ? error.message : ''}`);
         this.mark();
       });
     }
@@ -226,20 +231,20 @@ export class Room {
     const count = document.createElement('p');
     count.className = 'count';
     const nav = document.createElement('nav');
-    nav.setAttribute('aria-label', '소리 목록');
+    nav.setAttribute('aria-label', tr('소리 목록', 'Sounds'));
     for (const group of GROUPS) {
       const h = document.createElement('h3');
-      h.textContent = group.name;
+      h.textContent = gloss(group.name);
       nav.append(h);
       for (const c of group.cues) {
-        const b = button('cue', c.name, () => this.show(c));
+        const b = button('cue', gloss(c.name), () => this.show(c));
         b.dataset['cue'] = c.id;
         nav.append(b);
       }
     }
     side.append(count, nav);
     if (Object.keys(FORMER).length > 0) side.append(button('former', '', () => this.revert()));
-    side.append(button('leave', '<kbd>Esc</kbd>돌아가기', () => this.close()));
+    side.append(button('leave', `<kbd>Esc</kbd>${tr('돌아가기', 'Back')}`, () => this.close()));
     return side;
   }
 
@@ -249,41 +254,42 @@ export class Room {
     if (!host) return;
     this.turn++;
     this.heard = '';
-    main.innerHTML = `<header><h2>${cue.name}</h2><p>${cue.when}</p></header>`;
+    main.innerHTML = `<header><h2>${gloss(cue.name)}</h2><p>${gloss(cue.when)}</p></header>`;
     for (const [i, take] of cue.takes.entries()) {
       const row = document.createElement('div');
       row.className = 'take';
       row.dataset['take'] = take.id;
       const playable = host.synth?.playable(take) ?? false;
-      const hear = button('hear', `<kbd>${i + 1}</kbd><b>${take.name}${FORMER[cue.id] === take.id ? '<em>전에 고름</em>' : ''}</b><div class="wave" style="--long:${cue.kind === 'bed' ? cue.seconds : span(cue)}s"><canvas></canvas><i></i></div><span>${take.note}</span>`, () => this.listen(take.id));
-      hear.setAttribute('aria-label', `${take.name} 듣기. ${take.note}`);
-      const pick = button('pick', '이걸로', () => this.pick(take.id));
+      const [name, about] = [gloss(take.name), gloss(take.note)];
+      const hear = button('hear', `<kbd>${i + 1}</kbd><b>${name}${FORMER[cue.id] === take.id ? `<em>${tr('전에 고름', 'Chosen before')}</em>` : ''}</b><div class="wave" style="--long:${cue.kind === 'bed' ? cue.seconds : span(cue)}s"><canvas></canvas><i></i></div><span>${about}</span>`, () => this.listen(take.id));
+      hear.setAttribute('aria-label', tr(`${name} 듣기. ${about}`, `Play ${name}. ${about}`));
+      const pick = button('pick', PICK, () => this.pick(take.id));
       hear.disabled = !playable;
       row.append(hear, pick);
       main.append(row);
       if (host.synth && !playable) {
         const note = hear.querySelector('span')!;
-        note.textContent = '녹음을 읽고 있습니다';
+        note.textContent = tr('녹음을 읽고 있습니다', 'Reading the recording');
         pick.disabled = true;
-        const lost = host.synth.absent(take) ? '이 컴퓨터에 없어 다른 안이 대신 납니다. 만드는 법은 README에 있습니다' : '녹음 파일을 읽지 못했습니다. 게임을 다시 불러와 주세요';
+        const lost = host.synth.absent(take) ? tr('이 컴퓨터에 없어 다른 안이 대신 납니다. 만드는 법은 README에 있습니다', 'Not on this computer, so another option plays instead. The README explains how to make it') : tr('녹음 파일을 읽지 못했습니다. 게임을 다시 불러와 주세요', 'Could not read the recording. Please reload the game');
         void host.synth.ready(take).then((ok) => {
-          note.textContent = ok ? take.note : lost;
+          note.textContent = ok ? about : lost;
           hear.disabled = pick.disabled = !ok;
         });
       }
       void this.sketch(cue, take.id, hear.querySelector('canvas')!);
     }
     const foot = document.createElement('footer');
-    foot.append(button('none', '<kbd>0</kbd>다 별로예요', () => this.pick(NONE)));
+    foot.append(button('none', `<kbd>0</kbd>${tr('다 별로예요', 'None of these')}`, () => this.pick(NONE)));
     if (host.spar) foot.append(button('spar', '', () => this.spar()));
     main.append(foot);
     const say = document.createElement('p');
     say.className = 'say';
     say.setAttribute('role', 'status');
-    say.textContent = this.trouble || (host.synth ? '' : '소리 장치를 켤 수 없어 들려드리지 못합니다. 스피커를 연결한 뒤 다시 열어 주세요.');
+    say.textContent = this.trouble || (host.synth ? '' : tr('소리 장치를 켤 수 없어 들려드리지 못합니다. 스피커를 연결한 뒤 다시 열어 주세요.', 'No sound device could be started. Connect speakers and open this again.'));
     main.append(say);
     const help = document.createElement('small');
-    help.innerHTML = `<kbd>1</kbd>${cue.takes.length > 1 ? `~<kbd>${cue.takes.length}</kbd>` : ''} 듣기 <kbd>Enter</kbd> 고르기 <kbd>↑</kbd><kbd>↓</kbd> 다른 소리`;
+    help.innerHTML = `<kbd>1</kbd>${cue.takes.length > 1 ? `~<kbd>${cue.takes.length}</kbd>` : ''} ${tr('듣기', 'Play')} <kbd>Enter</kbd> ${tr('고르기', 'Choose')} <kbd>↑</kbd><kbd>↓</kbd> ${tr('다른 소리', 'Other sounds')}`;
     main.append(help);
     this.mark();
     root.querySelector('.cue.on')?.scrollIntoView({ block: 'nearest' });
@@ -305,7 +311,7 @@ export class Room {
       const on = picks[cue.id] === row.dataset['take'];
       row.classList.toggle('on', on);
       const b = row.querySelector<HTMLElement>('.pick')!;
-      b.textContent = on ? '골랐음' : '이걸로';
+      b.textContent = on ? tr('골랐음', 'Chosen') : PICK;
       b.setAttribute('aria-pressed', String(on));
     }
     const none = root.querySelector<HTMLElement>('.none')!;
@@ -313,12 +319,13 @@ export class Room {
     none.setAttribute('aria-pressed', String(picks[cue.id] === NONE));
     const spar = root.querySelector<HTMLElement>('.spar');
     if (spar) {
-      spar.innerHTML = `<kbd>F</kbd>${this.sparring ? '싸움 끄기' : '싸움 보며 듣기'}`;
+      spar.innerHTML = `<kbd>F</kbd>${this.sparring ? tr('싸움 끄기', 'Stop the fight') : tr('싸움 보며 듣기', 'Listen during a fight')}`;
       spar.setAttribute('aria-pressed', String(this.sparring));
     }
     const former = root.querySelector<HTMLElement>('.former');
-    if (former) former.textContent = !this.reverted ? '전에 고른 소리로' : aside() ? '되돌리기 전 소리로' : '처음 소리로';
-    root.querySelector('.count')!.textContent = `${CUES.length}개 중 ${CUES.filter((c) => picks[c.id]).length}개 정함`;
+    if (former) former.textContent = !this.reverted ? tr('전에 고른 소리로', 'Back to my earlier choices') : aside() ? tr('되돌리기 전 소리로', 'Back to before that') : tr('처음 소리로', 'Back to the defaults');
+    const chosen = CUES.filter((c) => picks[c.id]).length;
+    root.querySelector('.count')!.textContent = tr(`${CUES.length}개 중 ${chosen}개 정함`, `${chosen} of ${CUES.length} chosen`);
   }
 
   /** 소리의 모양을 그린다. 짧은지 긴지, 한 번인지 여러 번인지 보인다. */

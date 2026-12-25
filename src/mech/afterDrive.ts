@@ -76,9 +76,6 @@ export function windchest(root: Vec3): Sink {
   return s;
 }
 
-/** 막의 뒷자락. 뿌리보다 한 층 짙다. */
-const SHADE: Paint = { ...A.indigo, color: 0x40574c };
-
 /** 부챗살 하나: 벌어진 각도와 길이. 바깥으로 갈수록 벌어지며 짧아진다. */
 const RIBS = [[-8, 4.3], [4, 5.4], [16, 4.8], [28, 3.9], [41, 2.9]] as const;
 
@@ -109,7 +106,7 @@ export function fan(at: Vec3 = [0, 0, 0]): Sink {
         return { at: on((a + b) / 2, d, lift), rot: [0, 0, (a + b) / 2 + ((a + b) / 2 - 4) * 0.075 * d] as Vec3, ring: [-0.5, -0.26, 0, 0.26, 0.5].map((u) => [u * wide * 1.02, (0.25 - u * u) * wide * 0.7] as const) };
       }),
     });
-    sheet(end * 0.5, end, SHADE, 0.02, 0.2);
+    sheet(end * 0.5, end, A.shade, 0.02, 0.2);
     sheet(0.4, end * 0.62, A.indigo, -0.03, 0.14);
   });
   return s;

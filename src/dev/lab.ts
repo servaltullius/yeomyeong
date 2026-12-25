@@ -62,11 +62,11 @@ export class Lab {
     const { game } = this;
     const duel = reader(Math.random, 0.04);
     let raid: { of: unknown; pilot: Pilot } | null = null;
-    const pilot: Pilot = (battle, dt) => {
+    const pilot: Pilot = (battle, dt, look) => {
       const { mission } = game;
       if (!mission) return duel(battle, dt);
       if (raid?.of !== mission) raid = { of: mission, pilot: raider(() => mission, Math.random, 0.04) };
-      return raid.pilot(battle, dt);
+      return raid.pilot(battle, dt, look);
     };
     game.pilot = on ? pilot : null;
   }

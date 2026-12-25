@@ -5,9 +5,9 @@ import * as fittings from './fittings';
 const MOULDS = {
   jaw: fittings.jaw,
   rule: fittings.rule,
-  lintel: fittings.lintel,
+  tape: fittings.tape,
+  crest: fittings.crest,
   port: fittings.port,
-  yoke: fittings.yoke,
   socket: fittings.socket,
   hull: fittings.hull,
   plaque: fittings.plaque,

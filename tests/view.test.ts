@@ -666,6 +666,39 @@ describe('건물 사이의 카메라', () => {
     }, () => ({ mz: 1, look: 0 }));
   });
 
+  it.each([0, 1])('자동 조종은 %i번째 문을 넘은 구역에서도 고개를 돌려 겨눈 것을 화면에 담고, 휙 돌리지 않는다', async (passed) => {
+    const { raid } = await import('./raid');
+    const { raider } = await import('../src/game/pilots');
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    const r = raid({ seed: 2, danger: 8, passed });
+    const hands = raider(() => r.mission, rng(52), 0.04);
+    chase.terrain = r.battle.terrain;
+    chase.snap(0, r.hero.position);
+    let [all, shown, turned, fastest] = [0, 0, 0, 0];
+    for (let i = 0; i < 60 * 25 && !r.over(); i++) {
+      const want = hands(r.battle, 1 / 60, chase.yaw);
+      r.mission.step(r.battle.play(1 / 60, want, () => r.battle.freeze > 0));
+      const { prey, aim } = r.battle;
+      const held = prey && aim.held && prey.exposed ? prey.at.clone().setY(prey.level) : null;
+      const was = chase.yaw;
+      chase.update(1 / 60, r.hero.position, r.hero.velocity, held, held ? 0 : wrapAngle(chase.yaw - want.look!), 0, r.hero.pose.bo);
+      const turn = Math.abs(wrapAngle(chase.yaw - was));
+      turned += turn;
+      if (!held) fastest = Math.max(fastest, turn * 60);
+      camera.updateMatrixWorld();
+      if (!prey) continue;
+      const p = prey.core(new Vector3()).project(camera);
+      all++;
+      if (Math.max(Math.abs(p.x), Math.abs(p.y)) < 1 && p.z < 1) shown++;
+    }
+    expect(all).toBeGreaterThan(600);
+    expect(shown / all).toBeGreaterThan(0.85);
+    // 적어도 두 바퀴는 돈다. 앞만 보고 있으면 0이다
+    expect(turned).toBeGreaterThan(Math.PI * 4);
+    expect(fastest).toBeLessThan(2.3);
+  });
+
   it('트인 터에서는 아무것도 걷어 내지 않는다', () => {
     expect(hold(1, 1, false, 6).chase.veil).toBe(0);
   });

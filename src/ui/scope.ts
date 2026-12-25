@@ -13,19 +13,30 @@ const DARK = '#0b0f10';
 
 /** 화면의 크기를 재는 자. 어떤 창에서도 적어도 이만큼은 들어온다. */
 export const SPAN = { wide: 1600, high: 900 };
-/** 숫자와 영문은 직접 그린 좁고 키 큰 글꼴로, 한글은 그 폭에 맞춰 좁힌 본고딕으로 적는다. */
-export const FAMILY = '"Yeomyeong Tall", "Yeomyeong Hangul", sans-serif';
+/** 화면에 적는 글꼴. 한글, 숫자, 영문을 한 벌로 적는다. style.css의 --type과 같아야 한다. */
+export const FAMILY = '"Yeomyeong Sans", sans-serif';
+/** 장소의 이름처럼 크게 적는 글. 작게 쓰면 가는 획이 사라진다. */
+const HEADING = '"Yeomyeong Serif", "Yeomyeong Sans", serif';
+/** 가장 작은 글의 크기. 이보다 작게 적지 않는다. 1080p에서 26픽셀이라 소파에서 보거나 휴대폰으로 영상을 볼 때도 읽힌다. */
+export const NOTE = 22;
 /** 선 밑에 까는 어둠의 두께와 진하기. */
 const UNDER = { wide: 3.2, alpha: 0.5 };
+/** 글자의 테. 밝은 눈바닥과 불꽃 위에서도 읽히도록 선보다 두껍고 짙다. */
+const RIM = { wide: 5.2, alpha: 0.88 };
 
 export type Spot = readonly [x: number, y: number];
 export type Align = 'left' | 'center' | 'right';
 interface Ink { color?: string; alpha?: number }
 export interface Pen extends Ink { width?: number }
-interface Type extends Ink { align?: Align; bold?: boolean }
+interface Type extends Ink { align?: Align; bold?: boolean; /** 장소의 이름처럼 크게 띄우는 글. */ grand?: boolean }
 interface Lay { alpha?: number; /** 돌린 각도(라디안). */ turn?: number; size?: number; hub?: Spot }
-/** 가로로 좁힌 글자라 한 단계 굵은 것을 쓴다. */
-const WEIGHT = { plain: 600, bold: 800 };
+/** 움직이는 장면 위에 적으므로 여느 글보다 한 단계 굵다. */
+type Face = 'plain' | 'bold' | 'grand';
+const FACES: Readonly<Record<Face, (size: number) => string>> = {
+  plain: (size) => `700 ${size}px ${FAMILY}`,
+  bold: (size) => `900 ${size}px ${FAMILY}`,
+  grand: (size) => `900 ${size}px ${HEADING}`,
+};
 
 export const rad = (deg: number): number => (deg * Math.PI) / 180;
 export const clamp = (v: number): number => Math.min(Math.max(v, 0), 1);
@@ -49,7 +60,7 @@ export class Scope {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.g = canvas.getContext('2d')!;
     // 화면에 쓰기 전에 글꼴을 부른다. 아직 없으면 첫 싸움의 글이 다른 글꼴로 나온다
-    for (const weight of [WEIGHT.plain, WEIGHT.bold]) void document.fonts.load(`${weight} 20px ${FAMILY}`, '여명 0').then(() => this.widths.clear());
+    for (const face of Object.values(FACES)) void document.fonts.load(face(NOTE), '여명 0').then(() => this.widths.clear());
   }
 
   /** 지우고 창의 크기에 맞춘다. */
@@ -234,29 +245,30 @@ export class Scope {
   }
 
   /** 글. y는 글자의 가운데 높이다. 폭을 돌려준다. */
-  text(line: string, x: number, y: number, size: number, { color = LINE, align = 'left', alpha = 1, bold = false }: Type = {}): number {
+  text(line: string, x: number, y: number, size: number, { color = LINE, align = 'left', alpha = 1, bold = false, grand = false }: Type = {}): number {
     const { g } = this;
     if (alpha <= 0) return 0;
-    g.font = `${bold ? WEIGHT.bold : WEIGHT.plain} ${size}px ${FAMILY}`;
+    const face = grand ? 'grand' : bold ? 'bold' : 'plain';
+    g.font = FACES[face](size);
     g.textAlign = align;
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.lineWidth = UNDER.wide + 0.6;
+    g.lineWidth = RIM.wide;
     g.strokeStyle = DARK;
-    g.globalAlpha = alpha * 0.78 * this.veil;
+    g.globalAlpha = alpha * RIM.alpha * this.veil;
     g.strokeText(line, x, y);
     g.lineJoin = 'miter';
     g.globalAlpha = alpha * this.veil;
     g.fillStyle = color;
     g.fillText(line, x, y);
-    return this.long(line, size, bold);
+    return this.long(line, size, face);
   }
 
   /** 빛깔로 채운 쪽지. 가운데가 x다. 놓치면 안 되는 말에만 쓴다. */
   tag(line: string, x: number, y: number, size: number, color: string, alpha = 1): void {
     if (alpha <= 0) return;
     const { g } = this;
-    const [w, h] = [this.measure(line, size, true) + size * 1.1, size * 1.45];
+    const [w, h] = [this.measure(line, size, 'bold') + size * 1.1, size * 1.45];
     g.globalAlpha = alpha * 0.94 * this.veil;
     g.fillStyle = color;
     this.plate(x - w / 2, y - h / 2, w, h, h * 0.26);
@@ -281,15 +293,15 @@ export class Scope {
     g.restore();
   }
 
-  measure(line: string, size: number, bold = false): number {
-    this.g.font = `${bold ? WEIGHT.bold : WEIGHT.plain} ${size}px ${FAMILY}`;
-    return this.long(line, size, bold);
+  measure(line: string, size: number, face: Face = 'plain'): number {
+    this.g.font = FACES[face](size);
+    return this.long(line, size, face);
   }
 
-  /** 지금 글꼴로 쓴 글의 폭. 적어 둔 폭은 크기와 굵기로 찾는다. 붓에 물린 글꼴의 이름을 되읽으면 폭을 새로 재는 것만큼 걸린다. */
-  private long(line: string, size: number, bold: boolean): number {
+  /** 지금 글꼴로 쓴 글의 폭. 적어 둔 폭은 크기와 글꼴로 찾는다. 붓에 물린 글꼴의 이름을 되읽으면 폭을 새로 재는 것만큼 걸린다. */
+  private long(line: string, size: number, face: Face): number {
     const { g, widths } = this;
-    const key = `${size}|${bold}|${line}`;
+    const key = `${size}|${face}|${line}`;
     let width = widths.get(key);
     if (width === undefined) {
       if (widths.size >= WIDTHS) widths.clear();

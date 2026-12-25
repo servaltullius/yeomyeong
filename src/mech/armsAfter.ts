@@ -2,14 +2,14 @@
 import { oval, type Knot, type Shell } from '../geo/shell';
 import { Sink, type Paint, type Vec3 } from '../geo/solid';
 import { bracket, crown, cuff, DOWN, FORE, grip, husk, limb, perch, saddle, TUCK, turned, type GunSet, type Shape } from './armsKit';
-import { AK, BR, DEG, Frame } from './brass';
+import { BR, DEG, Frame } from './brass';
 import { CANNON, GUN_MUZZLE, podCell, POD_TOP } from './mounts';
 import { AFTER } from './paints';
 import { flank, sweep } from './plates';
 import { BRASS_KIT, ram, type Kit } from './works';
 
 /** 녹이 벗겨져 드러난 구리. 날의 테와 굴대에 쓴다. */
-const COPPER = AK.bone;
+const COPPER = AFTER.copper;
 const TIDE: Kit = { iron: AFTER.deep, rod: AFTER.pale, trim: COPPER, cast: AFTER.indigo, dark: BR.dark };
 
 /** 팽팽히 당긴 현. */

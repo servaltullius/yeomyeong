@@ -1,3 +1,4 @@
+import { tr } from '../core/tongue';
 import type { FoeKind, Trait, Tune } from '../game/tune';
 import { LORE } from '../lore';
 
@@ -22,9 +23,9 @@ export type Mod = (typeof MODS)[number];
 
 /** 개조마다의 이름과 하는 일, 주 능력치에 곱하는 값. 무게와 전력의 몫은 build.ts에 있다. */
 export const MOD: Record<Mod, { name: string; what: string; power: number }> = {
-  light: { name: '경량', what: '깎아 내 가볍게', power: 0.94 },
-  save: { name: '절전', what: '전력을 아끼게', power: 0.94 },
-  over: { name: '강화', what: '덧대어 무겁고 세게', power: 1.07 },
+  light: { name: tr('경량', 'Light'), what: tr('깎아 내 가볍게', 'Shaved down to weigh less'), power: 0.94 },
+  save: { name: tr('절전', 'Lean'), what: tr('전력을 아끼게', 'Uses less power'), power: 0.94 },
+  over: { name: tr('강화', 'Heavy'), what: tr('덧대어 무겁고 세게', 'Plated over, heavier and stronger'), power: 1.07 },
 };
 
 /** 부품이 올리는 수치. 앞의 일곱은 자리마다 하나씩 맡는 주 능력치다. */
@@ -43,13 +44,13 @@ export const SLOT: Record<Slot, { name: string; main: Main; trait: Trait }> = {
 
 /** 주 능력치의 이름과, 무엇이 달라지는지. */
 export const MAIN: Record<Main, { name: string; what: string }> = {
-  attack: { name: '공격', what: '연격 피해' },
+  attack: { name: tr('공격', 'Attack'), what: tr('연격 피해', 'Damage of chained strikes') },
   crush: { name: LORE.poise.name, what: LORE.poise.force },
-  armor: { name: '장갑', what: '받는 피해를 줄임' },
-  hull: { name: 'AP', what: '버티는 양' },
-  cannon: { name: '포격', what: '어깨 포 피해' },
-  drive: { name: '돌진', what: '걷어차기와, 돌격하며 쏘는 힘' },
-  output: { name: LORE.surge, what: '모아치기 피해' },
+  armor: { name: tr('장갑', 'Armor'), what: tr('받는 피해를 줄임', 'Cuts the damage you take') },
+  hull: { name: 'AP', what: tr('버티는 양', 'How much you can take') },
+  cannon: { name: tr('포격', 'Cannon'), what: tr('어깨 포 피해', 'Damage of the back cannon') },
+  drive: { name: tr('돌진', 'Drive'), what: tr('걷어차기와, 돌격하며 쏘는 힘', 'Kicks, and shots fired in an assault') },
+  output: { name: LORE.surge, what: tr('모아치기 피해', 'Damage of charged strikes') },
 };
 
 interface LineInfo {
@@ -104,18 +105,18 @@ interface BonusInfo {
 }
 
 export const BONUS: Record<Stat, BonusInfo> = {
-  attack: { name: '연격 피해', range: [3, 7] },
+  attack: { name: tr('연격 피해', 'Chain damage'), range: [3, 7] },
   crush: { name: LORE.poise.force, range: [3, 7] },
-  armor: { name: '장갑', range: [3, 7] },
+  armor: { name: tr('장갑', 'Armor'), range: [3, 7] },
   hull: { name: 'AP', range: [3, 7] },
-  cannon: { name: '어깨 포 피해', range: [4, 9] },
-  drive: { name: '돌진', range: [3, 7] },
-  output: { name: '모아치기 피해', range: [4, 9] },
-  charge: { name: '모으는 시간', range: [-4, -9] },
-  cool: { name: '회피 대기', range: [-4, -9] },
-  boost: { name: '분사 속도', range: [2, 6] },
-  haste: { name: '무기 빠르기', range: [2, 4] },
-  punish: { name: '무너진 적 피해', range: [5, 12] },
+  cannon: { name: tr('어깨 포 피해', 'Cannon damage'), range: [4, 9] },
+  drive: { name: tr('돌진', 'Drive'), range: [3, 7] },
+  output: { name: tr('모아치기 피해', 'Charge damage'), range: [4, 9] },
+  charge: { name: tr('모으는 시간', 'Charge time'), range: [-4, -9] },
+  cool: { name: tr('회피 대기', 'Dodge wait'), range: [-4, -9] },
+  boost: { name: tr('분사 속도', 'Thrust speed'), range: [2, 6] },
+  haste: { name: tr('무기 빠르기', 'Weapon speed'), range: [2, 4] },
+  punish: { name: tr('무너진 적 피해', 'Damage to staggered'), range: [5, 12] },
 };
 export const STATS = Object.keys(BONUS) as Stat[];
 

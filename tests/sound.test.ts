@@ -508,7 +508,7 @@ describe('소리 내기', () => {
     expect(peaks).toEqual([0.4, 0.8]);
   });
 
-  it('큰 것이 울리면 포성과 바닥의 소리가 비켜서고, 때리는 소리와 신호는 그대로다', () => {
+  it('큰 것이 울리면 떼로 나는 포성과 바닥의 소리가 비켜서고, 때리는 소리와 신호와 내 총소리는 그대로다', () => {
     const { desk } = fake(TAPES);
     const level = (lane: 'clear' | 'world' | 'crowd' | 'floor') => desk.way(lane).dry.gain.value;
     const pressed: Record<string, number> = {};
@@ -524,10 +524,10 @@ describe('소리 내기', () => {
     expect(Object.keys(pressed).sort()).toEqual(['crowd', 'floor']);
     expect(pressed['floor']!).toBeLessThan(pressed['crowd']!);
     expect(pressed['crowd']!).toBeLessThan(0.6);
-    // 떼로 나는 것만 그 길로 간다. 큰 폭발은 비켜서지 않는다
+    // 떼로 나는 것만 그 길로 간다. 큰 폭발과, 쏘고 있는지 귀로 알아야 하는 내 총은 비켜서지 않는다
     const lane = (cue: Shot, power: number) => (typeof cue.lane === 'function' ? cue.lane(power) : cue.lane ?? 'world');
-    expect([lane(SHOTS.gun, 1), lane(SHOTS.volley, 1), lane(SHOTS.blast, 1)]).toEqual(['crowd', 'crowd', 'crowd']);
-    expect([lane(SHOTS.blast, 1.6), lane(SHOTS.hit, 1), lane(SHOTS.cannon, 1)]).not.toContain('crowd');
+    expect([lane(SHOTS.volley, 1), lane(SHOTS.blast, 1)]).toEqual(['crowd', 'crowd']);
+    expect([lane(SHOTS.gun, 1), lane(SHOTS.blast, 1.6), lane(SHOTS.hit, 1), lane(SHOTS.cannon, 1)]).not.toContain('crowd');
   });
 
   it('loose가 0이면 틀 때마다 같은 빠르기다', () => {

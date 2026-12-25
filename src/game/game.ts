@@ -5,11 +5,13 @@ import type { Scene } from '../audio/score';
 import { Synth } from '../audio/synth';
 import { flip, gains, recallVolume, rememberVolume, type Volume } from '../audio/volume';
 import { calm } from '../core/calm';
-import { clamp, follow, lerp } from '../core/math';
+import { clamp, follow, lerp, wrapAngle } from '../core/math';
+import { speak, tr, type Tongue } from '../core/tongue';
+import { inner } from '../core/words';
 import type { View } from '../gfx/renderer';
 import { LORE } from '../lore';
 import { ENEMY, SLOTS, type Slot } from '../parts/catalog';
-import { advance, don, draft, dress, equip, felled, kept, owned, planned, refit, scar, stow, type Stock } from '../parts/hangar';
+import { GREEN, advance, don, draft, dress, equip, felled, kept, owned, planned, refit, scar, stow, type Stock } from '../parts/hangar';
 import { alike, threat, tune, worth, type Outfit, type Part } from '../parts/part';
 import { burden, rigging, type Rigging } from '../parts/rigging';
 import type { Store } from '../parts/store';
@@ -23,7 +25,7 @@ import { trace, type Result } from './ending';
 import { STAGES } from './field';
 import type { Hud } from './hud';
 import { Input } from './input';
-import { Mission, type Goal } from './mission';
+import { Mission } from './mission';
 import { reader, type Pilot } from './pilots';
 import { Room } from './room';
 import { Show } from './show';
@@ -81,8 +83,6 @@ const LAST = { near: 27, far: 60, side: 14, up: 10.5, lift: 27, ease: 3, fov: 44
 const FACING = { away: 30, rise: 1.25, fov: 50 };
 /** 결과의 글이 가리는 폭. 얻은 것을 늘어놓으면 더 넓다. */
 const RESULT_SHARE = { bare: 0.34, haul: 0.62 };
-/** 시운전 내내 왼쪽 위에 적어 둘 말. */
-const DRILL: Goal = { text: '시운전 중. Esc를 누르면 공방으로 돌아간다', count: null, to: null, target: null };
 /** 화면마다 내 태엽이 들리는 크기. 싸울 때는 멀리 깔린다. */
 const PURR: Record<Phase, number> = { title: 0.6, bay: 1, result: 0.4, play: 0.22, pause: 0, room: 0, broken: 0 };
 /** 출격하고 이만큼은 태엽이 또렷하다(초). */
@@ -172,7 +172,7 @@ export class Game {
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       this.tuneTo(flip(this.loudness));
-      hud.note(this.loudness.silent ? '음악을 껐습니다. M을 다시 누르면 켜집니다' : '음악을 켰습니다');
+      hud.note(this.loudness.silent ? tr('음악을 껐습니다. M을 다시 누르면 켜집니다', 'Music off. Press M again to turn it on') : tr('음악을 켰습니다', 'Music on'));
     });
     this.rang = listen(ui, '.room', (id) => this.synth?.play(id));
     // 브라우저는 처음 누르기 전까지 소리를 막는다. 첫 화면에서 아무 데나 눌러도 켜지게 한다
@@ -186,7 +186,7 @@ export class Game {
       this.synth?.mute(true);
       this.synth?.score.follow({ at: 'hush' });
       hud.show(false);
-      hud.fail('화면이 끊겼습니다', '그래픽 장치와 연결이 끊겼습니다. 떨어진 부품은 저장했으니, 다시 불러오면 처음부터 싸울 수 있습니다.');
+      hud.fail(tr('화면이 끊겼습니다', 'The picture was lost'), tr('그래픽 장치와 연결이 끊겼습니다. 떨어진 부품은 저장했으니, 다시 불러오면 처음부터 싸울 수 있습니다.', 'The graphics device disconnected. The parts that fell are saved, so you can reload and fight from the start.'));
     });
     this.lobby();
   }
@@ -213,15 +213,20 @@ export class Game {
   greet(): void {
     const gate = this.tally.gate(this.stock);
     this.hud.title([
-      ...(gate > 0 ? [{ label: `${gate}번째 문에서 출격`, run: () => this.start(gate) }, { label: '처음부터', run: () => this.start() }] : [{ label: '출격', run: () => this.start() }]),
+      ...(gate > 0 ? [{ label: tr(`${gate}번째 문에서 출격`, `Deploy at gate ${gate}`), run: () => this.start(gate) }, { label: tr('처음부터', 'Restart'), run: () => this.start() }] : [{ label: tr('출격', 'Deploy'), run: () => this.start() }]),
       this.toBay,
       // 효과음 고르기는 만드는 사람의 일이다. 배포본에서는 멈춤 화면에만 둔다
       ...(import.meta.env.DEV ? [this.toRoom] : []),
+      this.toOther,
     ], this.stock.days);
   }
 
+  /** 다른 말로 바꾼다. 그 말을 아는 사람이 찾으므로 그 말로 적는다. */
+  private readonly toOther: Act = { label: tr('English', '한국어'), run: () => {
+    if (!speak(tr<Tongue>('en', 'ko'))) this.hud.note(tr('브라우저가 저장을 막고 있어 언어를 바꾸지 못했습니다', 'The browser is blocking storage, so the language did not change'));
+  } };
   private readonly toBay: Act = { label: LORE.bay, run: () => this.enter() };
-  private readonly toRoom: Act = { label: '효과음 고르기', run: () => this.choose(false) };
+  private readonly toRoom: Act = { label: tr('효과음 고르기', 'Choose sounds'), run: () => this.choose(false) };
 
   /** 맞설 상대를 세운다. */
   private meet(kind: FoeKind): void {
@@ -430,7 +435,7 @@ export class Game {
     this.hud.close();
     this.meet(stock.rival);
     const raid = stock.sortie === 'raid' && !trial;
-    hud.reset(stock.rival, stock.danger, show.portraits.keep);
+    hud.reset(stock.rival, show.portraits.keep, trial || stock.days <= GREEN, trial);
     hud.show(true);
     hud.fadeKeys(false);
     this.met = { rival: stock.rival, danger: stock.danger };
@@ -453,8 +458,8 @@ export class Game {
       battle.terrain.roofs = this.view.town.roofs;
     } else {
       battle.engage();
-      if (trial) hud.announce('시운전', '상대는 맞기만 하고, 뜯긴 자리는 6초 뒤 다시 붙는다');
-      else hud.announce(LORE.arena, `${ENEMY[stock.rival].name}, ${ENEMY[stock.rival].what}`);
+      if (trial) hud.announce(tr('시운전', 'Test run'), tr('상대는 맞기만 하고, 뜯긴 자리는 6초 뒤 다시 붙는다', 'The enemy only takes hits, and torn parts come back after 6 seconds'));
+      else hud.announce(LORE.arena, tr(`${ENEMY[stock.rival].name}, ${ENEMY[stock.rival].what}`, `${ENEMY[stock.rival].name}, ${inner(ENEMY[stock.rival].what)}`));
     }
     chase.snap(0, show.hero.position);
     this.phase = 'play';
@@ -477,15 +482,15 @@ export class Game {
         this.audio ??= new AudioContext();
         this.synth = new Synth(this.audio, this.ballot.now);
         void this.synth.loaded.then((whole) => {
-          if (!whole) this.hud.note('녹음 파일 일부를 읽지 못해 다른 소리로 대신합니다');
+          if (!whole) this.hud.note(tr('녹음 파일 일부를 읽지 못해 다른 소리로 대신합니다', 'Some recordings could not be read, so other sounds stand in for them'));
         });
       }
-      this.audio?.resume().catch(() => this.hud.note('소리를 켜지 못했습니다'));
+      this.audio?.resume().catch(() => this.hud.note(tr('소리를 켜지 못했습니다', 'Could not turn the sound on')));
       this.synth.mute(false);
       this.hearken();
     } catch (error) {
       console.warn('소리를 켜지 못했다', error);
-      this.hud.note('소리를 켜지 못해 소리 없이 진행합니다');
+      this.hud.note(tr('소리를 켜지 못해 소리 없이 진행합니다', 'The sound could not start, so the game goes on without it'));
     }
   }
 
@@ -548,10 +553,10 @@ export class Game {
     };
     this.rang();
     this.hud.pause([
-      { label: '이어서 싸우기', run: resume },
-      { label: '그만두기', run: () => this.finish(this.verdict ?? 'quit') },
-      { label: '효과음 고르기', run: () => this.choose(true) },
-    ], this.loudness, (volume) => {
+      { label: tr('이어서 싸우기', 'Resume'), run: resume },
+      { label: tr('그만두기', 'Quit'), run: () => this.finish(this.verdict ?? 'quit') },
+      { label: tr('효과음 고르기', 'Choose sounds'), run: () => this.choose(true) },
+    ], this.mission?.goal.text ?? '', this.loudness, (volume) => {
       this.tuneTo(volume);
       this.chime('tick');
     });
@@ -605,8 +610,8 @@ export class Game {
     const { got } = run;
     const gate = tally.gate(stock);
     const again: Act = gate > 0
-      ? { label: '마지막 문에서 다시', key: 'R', run: () => this.start(gate) }
-      : { label: got.opened ? `위험 ${got.opened} ${ENEMY[rival].name}에게 출격` : '다시 싸우기', key: 'R', run: () => this.start() };
+      ? { label: tr('마지막 문에서 다시', 'Again from the last gate'), key: 'R', run: () => this.start(gate) }
+      : { label: got.opened ? tr(`위험 ${got.opened} ${ENEMY[rival].name}에게 출격`, `Face ${ENEMY[rival].name} at danger ${got.opened}`) : tr('다시 싸우기', 'Fight again'), key: 'R', run: () => this.start() };
     this.redo = again.run;
     // 더 좋은 것을 얻었으면 갈아 끼우러 가는 것이 먼저다. 다시 설 문이 있으면 그 문부터 권한다
     const rises = gate === 0 && got.gained.some((p) => !got.dropped.some((d) => d.id === p.id) && worth(p) > worth(worn[p.slot]));
@@ -615,7 +620,7 @@ export class Game {
     if (!alike(left, fused)) {
       const back = alike(worn, left);
       acts.push({
-        label: back ? '싸우다 박은 차림으로' : '나갈 때 차림으로',
+        label: back ? tr('싸우다 박은 차림으로', 'Wear the parts fitted in battle') : tr('나갈 때 차림으로', 'Wear what you left with'),
         run: () => {
           this.suit(dress(this.stock, planned(back ? fused : left)));
           this.report(end, run, fused);
@@ -656,7 +661,7 @@ export class Game {
     // 적이 무너져 터질 때까지는 마지막 장면을 보여 준다
     const free = (playing || spar) && battle.foe.mode !== 'fall';
     const pilot = spar ? this.sparrer : this.pilot;
-    const intent = free ? (pilot ? pilot(battle, dt) : typed) : IDLE;
+    const intent = free ? (pilot ? pilot(battle, dt, chase.yaw) : typed) : IDLE;
     const stepped = battle.play(dt, intent, (h) => {
       if (playing) this.mission?.step(h);
       show.afterStep(h, battle);
@@ -687,14 +692,16 @@ export class Game {
     chase.rounding = battle.veering;
     const { prey, aim } = battle;
     const held = prey && aim.held && prey.exposed ? prey.at.clone().setY(prey.level) : null;
-    chase.update(dt, heroAt, show.hero.velocity, held, lookX, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 52, 1.35));
+    // 조종사가 고개를 돌린 만큼 카메라도 돈다. 표적을 붙잡고 있으면 카메라가 스스로 따라간다
+    const turned = pilot && !held && intent.look !== null ? wrapAngle(chase.yaw - intent.look) : lookX;
+    chase.update(dt, heroAt, show.hero.velocity, held, turned, lookY, show.hero.pose.bo * Math.min(show.hero.velocity.length() / 52, 1.35));
     view.unveil(chase.sight, chase.veil, chase.shells, chase.perch);
     // 연출이 이번 프레임의 카메라로 자리를 잡게, 먼저 행렬을 맞춘다
     view.camera.updateMatrixWorld();
     if (this.phase === 'bay') this.bay.follow();
     show.purr = playing && this.clock - this.begunAt < WAKING ? 1 : PURR[spar ? 'play' : this.phase];
     show.frame(dt, stepped, battle);
-    hud.update(dt, battle, this.eyes, this.trial ? DRILL : (this.mission?.goal ?? null));
+    hud.update(dt, battle, this.eyes, this.mission?.goal ?? null);
     // 공방과 결과 화면에 걸 부품 사진과, 아직 덜 지은 도시를 틈틈이 만든다
     if (!playing) {
       show.portraits.step();
@@ -723,7 +730,7 @@ export class Game {
   private collect(e: BattleEvent): void {
     const { battle, tally } = this;
     if (this.trial) {
-      if (e.type === 'tear') this.hud.loot(e.part);
+      if (e.type === 'tear') this.hud.loot(e.part, e.clean);
       return;
     }
     if (e.type === 'tear') {
@@ -732,7 +739,7 @@ export class Game {
         this.gain(scar(this.stock, battle.kind, e.site), e.part, e.clean);
         tally.note('tear', e.part);
       }
-      this.hud.loot(e.part);
+      this.hud.loot(e.part, e.clean);
     } else if (e.type === 'fall' && e.who === 'foe') {
       const [stock, opened] = advance(felled(this.stock, battle.kind));
       this.gain(stock, battle.prize, battle.prize === battle.rig.blade);

@@ -1,7 +1,7 @@
 import { Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import { CARRIES } from '../game/arms';
 import { weld } from '../geo/carve';
-import { repaint } from '../geo/repaint';
+import { repaint, type Swap } from '../geo/repaint';
 import type { Sink } from '../geo/solid';
 import { digging, quarried } from '../gfx/quarry';
 import { LINES, SLOTS, type Line, type Slot, type TearSlot } from '../parts/catalog';
@@ -11,7 +11,7 @@ import { armAxis, armShapes, type Armory } from './armory';
 import { afterBlade, afterForeArm, afterPauldron, afterShin, afterWing } from './lineAfter';
 import { muteBlade, muteForeArm, mutePauldron, muteShin, muteWing } from './lineMute';
 import { muteCore, muteJets } from './muteDrive';
-import { PROTO } from './paints';
+import { PROTO, SHROUD, TARNISH } from './paints';
 import type { Body, BoneName } from './skeleton';
 
 /** 자리마다 바뀌는 뼈. 짝이 있으면 왼쪽이 먼저다. 칼은 뼈가 아니라 손에 든 덩어리다. */
@@ -77,9 +77,14 @@ export interface Assembly {
 /** 부품의 모양을 정하는 것. 등급은 유물인지만 본다. */
 type Look = Pick<Part, 'slot' | 'line' | 'grade'>;
 
+/** 여명이 달기 전의 부품에 남아 있는 빛깔. 계열을 따르지만, 여명의 부품도 세 번째 거신이 달고 있던 것이면 그 몸빛이다. 여명의 칼은 누구에게 꽂혀 있었든 제 빛깔이다. null이면 여명이 단 것과 같다. */
+export const hue = ({ slot, line }: Look, owner: Foreign | null): readonly Swap[] | null => (line === 'mute' ? TARNISH : line === 'after' || (owner === 'after' && slot !== 'blade') ? SHROUD : null);
+
 /** 단 부품에 맞춰 여명의 모습을 바꾼다. 모양은 한 번만 깎는다. */
 export class Wardrobe {
   private readonly made = new Map<string, readonly BufferGeometry[]>();
+  /** 임자의 빛깔로 칠한 덩어리. */
+  private readonly dyed = new Map<string, BufferGeometry>();
 
   constructor(
     private readonly body: Body,
@@ -144,6 +149,25 @@ export class Wardrobe {
     // 팔의 포는 왼팔에 붙어 있고, 어깨의 것은 따로 논다
     if (mount === 'gun') return body.map((a, i) => (i === 0 ? { ...a, shapes: [...a.shapes, ...arm] } : a));
     return [...body, { bone: this.armory[mount].root.parent!, shapes: arm, from: movers.at(-1)![1] }];
+  }
+
+  /** 뜯겨 나온 부품을 이루는 덩어리들. 박기 전까지는 달고 있던 거신(owner)의 빛깔이다. */
+  loose(part: Look, owner: Foreign | null): readonly Assembly[] {
+    const coat = hue(part, owner);
+    if (!coat) return this.assemble(part);
+    const relic = part.grade === 'proto';
+    return this.assemble({ ...part, grade: 'stock' }).map((a) => ({ ...a, shapes: a.shapes.map(({ geometry, at }) => ({ geometry: this.dye(geometry, coat, relic), at })) }));
+  }
+
+  private dye(from: BufferGeometry, coat: readonly Swap[], relic: boolean): BufferGeometry {
+    const key = `${from.uuid}${relic ? '-proto' : ''}`;
+    let made = this.dyed.get(key);
+    if (!made) {
+      made = repaint(from, coat);
+      if (relic) made = repaint(made, PROTO);
+      this.dyed.set(key, made);
+    }
+    return made;
   }
 
   /** 바뀐 자리들을 돌려준다. */

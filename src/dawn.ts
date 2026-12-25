@@ -109,7 +109,6 @@ export const DAWN: Lore = {
     mute: { arms: '왼팔 연발포', shoulders: '내려찍기와 퍼올리기', legs: '돌진과 발구르기', back: '떼지어 쏘기', jets: '도약', core: '침묵' },
     after: { arms: '왼팔 포', shoulders: '쫓아오는 구체', legs: '흘려 피하기', back: '칼바람', jets: '내리꽂기', core: '폭풍' },
   },
-  inbound: { missile: '구체 접근', torpedo: '큰 구체 접근', shell: '낮은 음 접근', crescent: '칼바람 접근', scrap: '황동 낙하' },
   troops: {
     drone: { name: '떠도는 구체' },
     walker: { name: '파수병' },

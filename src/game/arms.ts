@@ -1,4 +1,5 @@
 // 여명이 싣는 무기. 자리마다 계열이 다르면 다른 무기가 된다.
+import { tr } from '../core/tongue';
 import { LORE } from '../lore';
 import { COMBOS, type Attack } from '../mech/motions';
 import type { Line, Slot } from '../parts/catalog';
@@ -101,9 +102,9 @@ export interface LegSpec {
   firm: number;
 }
 export const LEGS: Readonly<Record<Line, LegSpec>> = {
-  dawn: { what: '땅과 하늘을 고르게 쓴다', climb: 1, drain: 1, firm: 1 },
-  mute: { what: '느리게 오르지만 좀처럼 균형을 잃지 않는다', climb: 0.85, drain: 1.12, firm: 1.36 },
-  after: { what: '빠르게 솟고 오래 떠 있다. 충격에는 약하다', climb: 1.16, drain: 0.8, firm: 0.86 },
+  dawn: { what: tr('땅과 하늘을 고르게 쓴다', 'Even on the ground and in the air'), climb: 1, drain: 1, firm: 1 },
+  mute: { what: tr('느리게 오르지만 좀처럼 균형을 잃지 않는다', 'Slow to climb, but hard to throw off balance'), climb: 0.85, drain: 1.12, firm: 1.36 },
+  after: { what: tr('빠르게 솟고 오래 떠 있다. 충격에는 약하다', 'Rises fast and stays up long. Weak to impact'), climb: 1.16, drain: 0.8, firm: 0.86 },
 };
 
 /** 칼 계열이 정하는 버릇. */
