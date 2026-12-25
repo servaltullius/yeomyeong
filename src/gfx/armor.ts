@@ -130,7 +130,7 @@ export function armorMaterial(opts: ArmorOptions): { material: MeshStandardMater
     roughness: 1,
     envMapIntensity: 1,
   });
-  // 여명과 나머지는 값만 다르고 셰이더는 같다. 갈래가 하나 늘 때마다 처음 켤 때 1초 넘게 더 걸린다
+  // 여명과 나머지는 값만 다르고 셰이더는 같다. 갈래 하나를 만드는 데 0.5~0.7초가 든다
   material.customProgramCacheKey = () => (site ? 'armor-site' : 'armor-body');
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, NOISE_UNIFORMS, METAL_UNIFORMS, SHADE_UNIFORMS, PRESS_UNIFORMS, site ? STONE_UNIFORMS : null);

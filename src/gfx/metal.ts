@@ -51,9 +51,12 @@ float billow(vec2 uv, vec2 n, float s){
 }
 `;
 
-/** 높이를 빚는다. x 높이(mm), y 거칠기의 잔 변화(-1~1), z 새로 긁혀 속이 드러난 곳, w 껍질이나 얼룩. */
-const CLAY_GLSL = /* glsl */ `
-uniform int uGrain; uniform float uSize;
+/**
+ * 높이를 빚는다. x 높이(mm), y 거칠기의 잔 변화(-1~1), z 새로 긁혀 속이 드러난 곳, w 껍질이나 얼룩.
+ * 결마다 셰이더를 따로 만든다. 셰이더 하나는 코어 하나로만 만들어지므로, 넷을 하나로 묶으면 처음 켤 때 이것 하나를 3초 넘게 기다린다.
+ */
+const clayOf = (grain: number): string => /* glsl */ `
+const int uGrain = ${grain}; uniform float uSize;
 ${NOISE_GLSL}
 ${TILED}
 /** 겹친 망치 자국. n은 짝수다(절반짜리 물결로 비틀기 때문이다). 한 번 칠 때마다 둥글게 눌리고, 겹친 곳은 더 낮은 쪽만 남는다. 치지 않은 곳은 편평하다. x 높이(mm), y 자국과 자국이 만난 능선. */
@@ -259,7 +262,7 @@ export class Metal {
   private readonly grain = { value: 0 };
   private readonly quad = new Mesh(new PlaneGeometry(2, 2));
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly shape: ShaderMaterial;
+  private readonly shapes: readonly ShaderMaterial[];
   private readonly slope: ShaderMaterial;
   private readonly years: ShaderMaterial;
 
@@ -271,12 +274,12 @@ export class Metal {
       new ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms: { ...NOISE_UNIFORMS, uGrain: this.grain, uSize: { value: SIZE }, ...more }, depthTest: false, depthWrite: false, blending: NoBlending });
     // 높이를 그리는 동안에는 높이를 읽지 않는다. 그리는 곳을 함께 읽으면 그림이 비어 버린다
     const read = { uClay: { value: this.clay.texture } };
-    this.shape = paint(CLAY_GLSL);
+    this.shapes = Array.from({ length: LAYERS }, (_, k) => paint(clayOf(k)));
     this.slope = paint(RELIEF_GLSL, read);
     this.years = paint(AGE_GLSL, read);
     this.quad.frustumCulled = false;
     renderer.setRenderTarget(this.clay);
-    for (const material of [this.shape, this.slope, this.years]) {
+    for (const material of [...this.shapes, this.slope, this.years]) {
       this.quad.material = material;
       renderer.compile(this.quad, this.camera);
     }
@@ -295,7 +298,7 @@ export class Metal {
     };
     for (let k = 0; k < LAYERS; k++) {
       this.grain.value = k;
-      draw(this.shape, clay);
+      draw(this.shapes[k]!, clay);
       // 밉맵은 마지막 층까지 채운 다음에 한 번만 만든다
       relief.texture.generateMipmaps = age.texture.generateMipmaps = k === LAYERS - 1;
       draw(this.slope, relief, k);
@@ -303,7 +306,7 @@ export class Metal {
     }
     renderer.setRenderTarget(null);
     renderer.autoClear = auto;
-    for (const material of [this.shape, this.slope, this.years]) material.dispose();
+    for (const material of [...this.shapes, this.slope, this.years]) material.dispose();
     quad.geometry.dispose();
     clay.dispose();
   }
