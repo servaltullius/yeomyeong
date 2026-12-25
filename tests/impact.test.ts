@@ -337,7 +337,7 @@ describe('잡졸이 받는 무게', () => {
       r.battle.troops.clear();
       const t = r.battle.troops.deploy(kind, 22, -620, 0, kind === 'drone' ? 18 : undefined);
       t.go('roam');
-      const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+      const squad = new Squad(new Object3D(), { material: new MeshBasicMaterial(), scrap: new MeshBasicMaterial() });
       squad.update(1 / 60, [t]);
       const { pitch, roll } = squad['lives'].get(t.id)!;
       squad.jar(t.core(new Vector3()), AHEAD, 1);

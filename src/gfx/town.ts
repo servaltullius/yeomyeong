@@ -3,8 +3,7 @@
 // 남쪽부터 황동 지붕의 공방이 모인 바깥 뜰, 높은 돌집과 다리가 선 버려진 거리, 넓고 엄숙한 의식의 뜰이다.
 import { BufferGeometry, Mesh, Object3D, ShapeUtils, Vector2, Vector3, type Material } from 'three';
 import { clamp, lerp, rng, smooth } from '../core/math';
-import { AXIS, DOORS, OPENING, PLOTS, type Plot, type Skin } from '../game/field';
-import type { Block } from '../game/terrain';
+import { AXIS, DOORS, HOMES, OPENING, PLOTS, SLID, type Plot, type Skin } from '../game/field';
 import { carve, weld } from '../geo/carve';
 import { Heap, Sink, type Paint, type Vec3 } from '../geo/solid';
 import { AK, DEG, Frame, RU } from '../mech/brass';
@@ -1643,9 +1642,6 @@ interface Door {
   open: boolean;
 }
 
-/** 건물과 문의 번호. 1부터 센다. */
-const HOMES: ReadonlyMap<Block, number> = new Map([...PLOTS, ...DOORS].map((p, i) => [p, i + 1]));
-
 /** 도시의 모양. */
 interface TownCut {
   readonly sewn: readonly Sewn[];
@@ -1703,8 +1699,6 @@ export class Town {
   readonly group = new Object3D();
   /** 카메라가 지붕에 들거나 가렸는지 보는 표. */
   readonly roofs = new RoofChart();
-  /** 건물과 문의 번호. 1부터 센다. */
-  readonly homes = HOMES;
   private doors: readonly Door[] = [];
   /** 처음에 열어 둘 문의 수. 문이 서기 전에 정해질 수도 있다. */
   private opened = 0;
@@ -1785,7 +1779,7 @@ export class Town {
 
   /** 문짝은 옆으로 미끄러져 벽 속으로 들어간다. */
   private pose(d: Door): void {
-    d.leaves.forEach((mesh, i) => (mesh.position.x = AXIS + (i ? 1 : -1) * d.half * 0.98 * smooth(d.k)));
+    d.leaves.forEach((mesh, i) => (mesh.position.x = AXIS + (i ? 1 : -1) * d.half * SLID * smooth(d.k)));
     d.shut.visible = !d.open;
     d.pass.visible = d.open;
   }

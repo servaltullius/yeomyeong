@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { rng, wrapAngle } from '../src/core/math';
 import type { Chase } from '../src/game/chase';
 import { reader } from '../src/game/pilots';
+import type { Block } from '../src/game/terrain';
 import { IDLE, make } from './ring';
 
 const motion = { matches: false };
@@ -207,6 +208,34 @@ describe('적을 잡은 카메라', () => {
     }
   });
 
+  it('마지막 일격은 어느 높이에서 때렸든 두 몸을 머리끝까지 담고, 내려서는 몸을 따라 다가선다', async () => {
+    const { Game } = await import('../src/game/game');
+    for (const aloft of ['hero', 'foe'] as const) for (const high of [0, 8, 16, 24]) for (const gap of [6, 14, 24, 36]) for (const from of [1, -1]) {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      const body = { hero: new Vector3(), foe: new Vector3(0, 0, gap) };
+      chase.snap(0, body.hero);
+      chase.update(1 / 60, body.hero, new Vector3(), body.foe, 0, 0, 0);
+      camera.position.x = 20 * from;
+      body[aloft].y = high;
+      const game = Object.assign(Object.create(Game.prototype) as object, { chase, view: { camera }, show: { hero: { position: body.hero }, foe: { position: body.foe } } });
+      Game.prototype['direct'].call(game as never, { type: 'fall', who: 'foe', by: 'slug' });
+      const run = (seconds: number): number => {
+        for (let i = 0; i < seconds * 60; i++) chase.update(1 / 60, body.hero, new Vector3(), null, 0, 0, 0);
+        camera.updateMatrixWorld();
+        return camera.position.distanceTo(body.foe);
+      };
+      const name = `${aloft} ${high}m 위, ${gap}m 앞, ${from > 0 ? '오른쪽' : '왼쪽'}`;
+      const far = run(1.6);
+      for (const [who, at] of Object.entries(body)) for (const [y, z] of [[0, -6], [0, 6], [19, -6], [19, 6]] as const) {
+        const seen = at.clone().add(new Vector3(0, y, z)).project(camera);
+        expect(Math.max(Math.abs(seen.x), Math.abs(seen.y)), `${name}, ${who}`).toBeLessThan(1);
+      }
+      body[aloft].y = 0;
+      if (high > 10 && gap < 20) expect(run(1.5), name).toBeLessThan(far - 4);
+    }
+  });
+
   it('지나쳐 벨 때 몸을 어느 쪽으로 돌려 지나가든, 여명이 카메라 코앞을 스치거나 화면 밖에 있지 않는다', async () => {
     const { Game } = await import('../src/game/game');
     // 붙어 있던 적에게는 칼을 든 뒤에 몸을 돌려 지나간다. yaw는 칼을 든 순간의 방향이다
@@ -233,7 +262,7 @@ describe('적을 잡은 카메라', () => {
 
   it('맞선 둘을 옆에서 볼 때 여명이 화면을 메우지 않고, 상대가 여명 뒤에 숨지 않는다', async () => {
     const { Game } = await import('../src/game/game');
-    for (const gap of [7, 10, 16, 24, 34, 50, 70]) {
+    for (const gap of [7, 10, 16, 24, 34, 50, 70]) for (const [up, high] of [['hero', 0], ['hero', 12], ['hero', 24], ['foe', 12], ['foe', 24]] as const) {
       for (const from of [1, -1]) {
         const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
         const chase = new ChaseClass(camera);
@@ -241,24 +270,48 @@ describe('적을 잡은 카메라', () => {
         chase.snap(0, a);
         chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
         camera.position.x = 20 * from;
+        (up === 'hero' ? a : b).y = high;
         const game = Object.assign(Object.create(Game.prototype) as object, { chase, view: { camera }, show: { hero: { position: a }, foe: { position: b } } });
         Game.prototype['beside'].call(game as never, { in: 0, hold: 1, out: 1 });
         chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
         camera.updateMatrixWorld();
         const seen = (p: Vector3): { x: number; half: number } => {
-          const at = p.clone().setY(10);
+          const at = p.clone().setY(p.y + 10);
           const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
           const x = at.clone().project(camera).x;
           return { x, half: Math.abs(at.addScaledVector(right, 4.5).project(camera).x - x) };
         };
         const [hero, foe] = [seen(a), seen(b)];
-        const name = `${gap}m ${from > 0 ? '오른쪽' : '왼쪽'}`;
-        expect(camera.position.distanceTo(new Vector3(0, 10, 0)), name).toBeGreaterThan(CLOSEST + 4);
+        const name = `${gap}m ${from > 0 ? '오른쪽' : '왼쪽'}, ${up} ${high}m 위`;
+        // 떠 있는 몸도 머리끝까지 담는다
+        for (const p of [a, b]) for (const y of [0, 19]) expect(Math.abs(p.clone().setY(p.y + y).project(camera).y), name).toBeLessThan(1);
+        expect(camera.position.distanceTo(a.clone().setY(a.y + 10)), name).toBeGreaterThan(CLOSEST + 4);
         for (const it of [hero, foe]) expect(Math.abs(it.x), name).toBeLessThan(0.95);
         // 바짝 붙은 몸은 어디서 보아도 조금은 겹친다
         expect(Math.abs(hero.x - foe.x), name).toBeGreaterThan((hero.half + foe.half) * (gap < 9 ? 0.7 : 0.95));
       }
     }
+  });
+
+  it('떠서 쓰러진 여명이 땅에 떨어지면, 물러섰던 시점도 뒤따라 다가선다', async () => {
+    const { Game } = await import('../src/game/game');
+    const away = (high: number, seconds: number): number => {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      const [a, b] = [new Vector3(0, high, 0), new Vector3(0, 0, 24)];
+      chase.snap(0, a);
+      chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
+      const game = Object.assign(Object.create(Game.prototype) as object, { chase, view: { camera }, show: { hero: { position: a }, foe: { position: b } } });
+      Game.prototype['beside'].call(game as never, { in: 0, hold: 9, out: 1 });
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        a.y = Math.max(0, high - 13 * t * t);
+        chase.update(1 / 60, a, new Vector3(), b, 0, 0, 0);
+      }
+      return camera.position.distanceTo(a);
+    };
+    const near = away(0, 3);
+    expect(away(24, 0.1)).toBeGreaterThan(near + 15);
+    expect(away(24, 3)).toBeLessThan(near + 1.5);
   });
 
   it('서로 뚫고 지나가며 싸워도 화면이 채찍처럼 돌지 않고, 덤비는 상대가 화면을 벗어나지 않는다', () => {
@@ -395,6 +448,98 @@ describe('건물 사이의 카메라', () => {
     // 지붕을 딛고 있으면 발밑이 사라지지 않게 둔다
     settle(new Vector3(0, 44, -30));
     expect(chase.shells).toEqual([]);
+  });
+
+  it('카메라가 벽을 뚫고 뒤로 빠져도 그 벽이 되살아나 앞을 덮지 않는다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const wall = { x: 0, z: -16, w: 88, d: 8, yaw: 0, low: 0, top: 32 };
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    chase.terrain = new Terrain({ blocks: [wall], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 200 }] });
+    const at = new Vector3(0, 0, -4);
+    chase.snap(0, at);
+    for (let i = 0; i < 240; i++) {
+      chase.update(1 / 60, at, new Vector3(), null, 0, 0, 0);
+      if (i > 60) expect(chase.shells.map((s) => [s.block, s.k > 0.9])).toEqual([[wall, true]]);
+    }
+    // 벽 속이 아니라 벽 뒤다
+    expect(chase.terrain.around(camera.position, 1.4)).toEqual([]);
+    expect(camera.position.z).toBeLessThan(-21.4);
+  });
+
+  it('여명은 보이고 붙잡은 표적만 가까운 벽에 가려도 그 벽을 걷는다. 표적이 등진 엄폐물은 남긴다', async () => {
+    const { Terrain } = await import('../src/game/terrain');
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    const [hero, foe] = [new Vector3(), new Vector3(0, 0, 70)];
+    const settle = (): void => { for (let i = 0; i < 120; i++) chase.update(1 / 60, hero, new Vector3(), foe, 0, 0, 0); };
+    chase.snap(0, hero);
+    settle();
+    /** 카메라에서 표적으로 가는 길의 k 자리에 선 기둥. */
+    const post = (k: number): Block => {
+      const at = camera.position.clone().lerp(foe, k);
+      return { x: at.x, z: at.z, w: 4, d: 4, yaw: 0, low: 0, top: 40 };
+    };
+    for (const [k, gone] of [[0.2, true], [0.85, false]] as const) {
+      const block = post(k);
+      const terrain = new Terrain({ blocks: [block], gates: [], rooms: [{ after: 0, how: 'disc', x: 0, z: 0, r: 200 }] });
+      chase.terrain = terrain;
+      settle();
+      expect(terrain.seen(chase.sight, camera.position)).toBe(true);
+      expect(terrain.seen(foe.clone().setY(10), camera.position)).toBe(false);
+      expect(chase.shells.map((s) => [s.block, s.k > 0.9])).toEqual(gone ? [[block, true]] : []);
+    }
+  });
+
+  it('광장 남쪽 길목에서 싸워도 그림으로만 선 문루와 둘레 벽이 화면을 덮지 않는다. 규칙은 그것을 모른다', async () => {
+    const { Terrain, inside } = await import('../src/game/terrain');
+    const { FIELD, HOMES, SCENERY } = await import('../src/game/field');
+    const { buildStage } = await import('../src/gfx/stage');
+    const { MAX_SHELLS } = await import('../src/gfx/armor');
+    const terrain = new Terrain(FIELD);
+    terrain.unlock(3);
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    chase.terrain = terrain;
+    const met = new Set<unknown>();
+    for (const x of [2, 12, 22, 32, 42]) for (const z of [-177, -162, -150, -138, -126, -114]) for (const turn of [0, 1, 2, 3, 4, 5]) {
+      const hero = new Vector3(x, 0, z);
+      const foe = hero.clone().add(new Vector3(Math.sin(turn * Math.PI / 3) * 18, 0, Math.cos(turn * Math.PI / 3) * 18));
+      chase.snap(turn, hero);
+      for (let i = 0; i < 180; i++) chase.update(1 / 60, hero, new Vector3(), foe, 0, 0, 0);
+      const cover = [...terrain.engulfing(camera.position, 1.4), ...terrain.screening(chase.sight, camera.position)];
+      // 벽 속에 든 문짝도 벽과 함께 비킨다
+      expect(cover.length).toBeLessThanOrEqual(MAX_SHELLS);
+      for (const b of cover) {
+        met.add(b);
+        expect(chase.shells.find((s) => s.block === b)?.k ?? 0, `${x} ${z} ${turn}`).toBeGreaterThan(0.9);
+      }
+    }
+    for (const b of SCENERY.gatehouses) expect(met).toContain(b);
+    const leaves = FIELD.scenery!.filter((b) => b.after === 3);
+    expect(leaves.some((b) => met.has(b))).toBe(true);
+    // 탄과 몸은 막히지 않는다
+    const [one] = SCENERY.gatehouses;
+    expect(terrain.clear(new Vector3(one!.x - 30, 9, one!.z), new Vector3(one!.x + 30, 9, one!.z))).toBe(true);
+    expect(terrain.blocks).not.toContain(one);
+    // 그린 것이 배치표의 자리에 서 있고, 번호가 적혀 있어 통째로 걷힌다
+    const filled = new Map<number, number>();
+    for (const mesh of buildStage(new MeshBasicMaterial()).children as Mesh[]) {
+      const [at, seed] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('aSeed')];
+      for (let i = 0; i < at.count; i++) {
+        const home = Math.floor(seed.getX(i));
+        if (home <= 0) continue;
+        const b = [...HOMES].find(([, n]) => n === home)![0];
+        const [u, v] = inside(b, at.getX(i), at.getZ(i));
+        filled.set(home, Math.max(filled.get(home) ?? 0, Math.abs(v) - b.d / 2));
+        if (Math.abs(u) < b.w / 2 && Math.abs(v) < b.d / 2) filled.set(-home, Math.max(filled.get(-home) ?? 0, at.getY(i)));
+      }
+    }
+    for (const b of FIELD.scenery!.filter((one) => !one.after)) {
+      const home = HOMES.get(b)!;
+      expect(filled.get(home)).toBeLessThan(9);
+      expect(filled.get(-home)).toBeGreaterThan(b.top - 6);
+    }
   });
 
   it('건물은 한 장면 만에 사라지거나 나타나지 않는다', async () => {
@@ -538,7 +683,7 @@ describe('잡졸의 다리', () => {
     r.battle.troops.clear();
     r.battle.hero.hp = r.battle.hero.max = 1e6;
     r.battle.troops.deploy(kind, 22, -620, Math.PI);
-    const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+    const squad = new Squad(new Object3D(), { material: new MeshBasicMaterial(), scrap: new MeshBasicMaterial() });
     let steps = 0;
     squad.onStep = () => steps++;
     const at = (limb: string, i: number): Vector3 => {
@@ -586,7 +731,7 @@ describe('균형을 잃은 문지기', () => {
     r.mission.step = () => {};
     r.battle.troops.clear();
     const t = r.battle.troops.deploy(kind, 22, -620, Math.PI);
-    const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+    const squad = new Squad(new Object3D(), { material: new MeshBasicMaterial(), scrap: new MeshBasicMaterial() });
     const meshes = squad['meshes'] as unknown as Record<string, InstancedMesh>;
     const body = kind === 'walker' ? 'walkerBody' : 'bastionHull';
     const lowest = (): number => {
@@ -620,7 +765,7 @@ describe('잡졸의 등장과 잔해', () => {
       r.battle.troops.clear();
       const t = r.battle.troops.deploy(kind, 34, -662, Math.PI, kind === 'drone' ? 18 : undefined);
       t.cools.fill(1e6);
-      const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+      const squad = new Squad(new Object3D(), { material: new MeshBasicMaterial(), scrap: new MeshBasicMaterial() });
       const step = (): void => squad.update(r.battle.play(1 / 60, IDLE, () => r.battle.freeze > 0), r.battle.troops.list);
       for (let i = 0; i < 90; i++) step();
       t.cools[arm] = 0;
@@ -698,7 +843,7 @@ describe('잡졸의 등장과 잔해', () => {
       r.mission.step = () => {};
       r.hero.position.set(22, 0, -720);
       r.battle.troops.clear();
-      const squad = new Squad(new Object3D(), new MeshBasicMaterial());
+      const squad = new Squad(new Object3D(), { material: new MeshBasicMaterial(), scrap: new MeshBasicMaterial() });
       const down: string[] = [];
       squad.onLand = (_, kind) => down.push(kind);
       // 장이 넘어가는 때와 내려서는 때가 어긋나게 한다
@@ -722,21 +867,23 @@ describe('잡졸의 등장과 잔해', () => {
     expect(debris.wrecks.length).toBe(0);
   });
 
-  it('몸에서 벗겨진 부품은 준 겉으로 날아가고, 몸에 남은 것의 겉은 그대로다', async () => {
+  it('몸에서 벗겨진 부품은 준 겉으로, 따로 주지 않으면 조각의 겉으로 날아가고, 몸에 남은 것의 겉은 그대로다', async () => {
     const { Debris } = await import('../src/fx/debris');
-    const [worn, plain] = [new MeshBasicMaterial(), new MeshBasicMaterial()];
-    const debris = new Debris(new Object3D(), new MeshBasicMaterial(), [new Color(), new Color()] as never);
+    const [worn, plain, scrap] = [new MeshBasicMaterial(), new MeshBasicMaterial(), new MeshBasicMaterial()];
+    const debris = new Debris(new Object3D(), scrap, [new Color(), new Color()] as never);
     const part = new Mesh(new BoxGeometry(1, 1, 1), worn);
     debris.toss(part, new Vector3(0, 5, 0), new Vector3(), 0, plain);
     debris.toss(part, new Vector3(0, 5, 0), new Vector3());
-    expect(debris.wrecks.map((w) => (w.object.children[0] as Mesh).material)).toEqual([plain, worn]);
+    const [given, own] = debris.wrecks.map((w) => (w.object.children[0] as Mesh).material);
+    expect(given).toBe(plain);
+    expect(own).toBe(scrap);
     expect(part.material).toBe(worn);
   });
 });
 
 describe('도시의 그림', () => {
   it('그린 점마다 제 건물의 번호가 적혀 있어, 맞붙은 이웃을 두고 한 채만 걷을 수 있다', async () => {
-    const { DOORS, PLOTS } = await import('../src/game/field');
+    const { DOORS, HOMES, PLOTS } = await import('../src/game/field');
     const { inside } = await import('../src/game/terrain');
     const { Town } = await import('../src/gfx/town');
     const town = new Town(new MeshBasicMaterial());
@@ -755,7 +902,7 @@ describe('도시의 그림', () => {
       }
     }
     expect(drawn.size).toBe(all.length);
-    expect(all.every((p, i) => town.homes.get(p) === i + 1)).toBe(true);
+    expect(all.every((p, i) => HOMES.get(p) === i + 1)).toBe(true);
     // 기중기의 두 다리를 잇는 가새가 제 자리에서 가장 멀리 나온다
     expect(far).toBeLessThan(9);
   });

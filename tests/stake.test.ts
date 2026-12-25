@@ -657,6 +657,36 @@ describe('고비의 계기', () => {
     expect(put).toEqual([]);
   });
 
+  it('잇달아 맞으면 잃은 AP를 더해 적되, 그사이 되찾은 몫은 뺀다', () => {
+    const { battle } = meet();
+    const put: string[] = [];
+    const c = new Proxy({ wide: 1600, high: 900, veil: 1, measure: () => 60, wrap: (text: string) => [text] } as Record<string, unknown>, {
+      get: (own, key: string) => own[key] ?? (key === 'text' ? (text: string) => { put.push(text); return 20; } : () => 0),
+    }) as unknown as Scope;
+    const dials = new Dials(c, new Ring(c));
+    dials.reset({ name: '상대', what: '거신' }, [], () => null);
+    const full = battle.hero.hp;
+    /** AP를 이만큼으로 바꾸고 초만큼 흘린 뒤 적힌 피해. */
+    const after = (hp: number, seconds = 1 / 60): string | undefined => {
+      battle.hero.hp = hp;
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        put.length = 0;
+        dials.draw(1 / 60, battle, null);
+      }
+      return put.find((text) => /^-\d/.test(text));
+    };
+    expect(after(full, 1)).toBeUndefined();
+    expect(after(full - 30, 0.5)).toBe('-3000');
+    expect(after(full - 50, 0.5)).toBe('-5000');
+    expect(after(full - 10, 0.5)).toBe('-1000');
+    expect(after(full - 40, 0.5)).toBe('-4000');
+    // 다 되찾으면 지우고, 다음에 맞은 것부터 새로 센다
+    expect(after(full, 0.1)).toBeUndefined();
+    expect(after(full - 20)).toBe('-2000');
+    expect(after(full - 20, 1.5)).toBeUndefined();
+    expect(after(full - 25)).toBe('-500');
+  });
+
   it('뜯을 자리의 이름과 설명은 자리가 화면 어디에 있어도 잘리지 않는다', () => {
     const eye = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
     eye.updateMatrixWorld();
@@ -883,7 +913,7 @@ describe('고비의 계기', () => {
     for (const [at, most] of [[left, 800], [right, 800], [top, 450], [low, 450]] as const) expect(Math.abs(at)).toBeLessThanOrEqual(most);
   });
 
-  it('승부수를 재는 동안에는 떨어진 부품의 팻말을 내지 않고, 박고 있는 부품의 줄은 남긴다', () => {
+  it('승부수를 재는 동안과 쓰러뜨린 상대를 보여 주는 동안에는 떨어진 부품의 팻말을 내지 않고, 박고 있는 부품의 줄은 남긴다', () => {
     const g = meet({ kind: 'mute', gap: 60 });
     const { battle, hero } = g;
     battle.drops.launch(made('blade', 'mute'), true, hero.position.clone().setY(2), hero.position.clone().add(new Vector3(0, 0, 3)));
@@ -900,13 +930,13 @@ describe('고비의 계기', () => {
       }),
     });
     const sight = new Sight(c as unknown as Scope);
-    const shown = (round: number, away = false): Record<string, number> => {
+    const shown = (round: number, away = false, staged = 0): Record<string, number> => {
       seen.clear();
       eye.position.copy(hero.position).add(new Vector3(0, 8, away ? 40 : -20));
       eye.lookAt(hero.position.clone().add(new Vector3(0, 8, away ? 80 : 20)));
       eye.updateMatrixWorld();
       sight.ring['caliper'].round = round;
-      sight.draw(1 / 60, battle, { camera: eye, seam: () => new Vector3(), seat: () => hero.position.clone().setY(9), body: () => new Object3D(), blade: () => new Object3D(), staged: 0 }, null, 0);
+      sight.draw(1 / 60, battle, { camera: eye, seam: () => new Vector3(), seat: () => hero.position.clone().setY(9), body: () => new Object3D(), blade: () => new Object3D(), staged }, null, 0);
       return Object.fromEntries(seen);
     };
     expect(shown(0)).toEqual({ 이름: 1 });
@@ -915,6 +945,14 @@ describe('고비의 계기', () => {
     expect(battle.hero.graft).toMatchObject({ on: true });
     // 누른 정도를 알리는 것은 이 줄뿐이다. 부품이 화면 밖에 있어도 그쪽에서 이어진다
     for (const away of [false, true]) for (const round of [0, 1]) expect(shown(round, away), `${round} ${away}`).toEqual({ 줄: 1 });
+    // 쓰러뜨린 상대를 다 보여 주고 나면 팻말이 돌아온다
+    battle.hero.graft = null;
+    battle.foe.mode = 'fall';
+    for (let i = 0; i < 60; i++) shown(0, false, 1);
+    expect(shown(0, false, 1).이름).toBeLessThan(0.01);
+    battle.foe.mode = 'gone';
+    for (let i = 0; i < 60; i++) shown(0);
+    expect(shown(0).이름).toBeGreaterThan(0.99);
   });
 
   it('여명의 몸에 얹힌 턱은 옅어지고, 비켜나면 돌아온다', () => {

@@ -1,6 +1,7 @@
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Object3D, Vector3, type PerspectiveCamera } from 'three';
 import { rng } from '../core/math';
 import { NOISE_GLSL } from '../gfx/noise';
+import { VEIL } from '../gfx/veil';
 import { SKY_GLSL } from '../gfx/world';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
@@ -160,6 +161,7 @@ void main(){
     banks.renderOrder = 1;
     drifts.renderOrder = 2;
     flakes.renderOrder = 5;
+    for (const m of [banks, drifts]) m.layers.set(VEIL);
     for (const m of [banks, drifts, flakes]) {
       m.frustumCulled = false;
       this.group.add(m);

@@ -58,7 +58,7 @@ const SKYLIT = { hero: 2.2, other: 1.7, site: 1 };
 
 export const MAX_CUTS = 10;
 /** 한꺼번에 걷어 낼 수 있는 건물의 수. 카메라가 옆 건물로 넘어가는 동안 앞의 것이 서서히 돌아온다. */
-export const MAX_SHELLS = 3;
+export const MAX_SHELLS = 5;
 
 /**
  * 카메라와 여명 사이를 막아선 것에 둥근 창을 낸다. 기둥처럼 가는 것에는 늘 몸 앞에만, 벽에는 막힌 만큼 넓게 낸다.
@@ -69,6 +69,8 @@ const VEIL = /* glsl */ `if (uSight.w >= 0.) {
   float far = length(ray), along = dot(away, ray / far), wide = length(away - ray / far * along) / max(along, .01);
   // 여명에게 다가갈수록 창이 좁아져, 등 뒤의 벽은 남는다
   float ahead = 1. - smoothstep(far - 4.5, far - 2.5, along), lens = mix(.14, .76, uSight.w) * ahead;
+  // 벽 뒤로 빠진 카메라의 코앞에 걸린 돌무더기는 창의 테두리에 잘려 조각으로 남는다. 가까울수록 창을 넓혀 화면 밖으로 민다
+  float close = uSight.w * (1. - smoothstep(4., 11., along)); lens += close * 4.;
   // 딛고 선 지붕의 바닥은 남긴다. 그 위에 솟은 것만 걷는다
   if (vHome > .5 && abs(uPerch.x - vHome) < .5 && vWorldP.y < uPerch.y + .3) lens = 0.;
   // 통째로 걷는 건물은 각으로 재어 등 뒤까지 연다. 카메라 곁에 선 벽은 시선에서 옆이나 뒤쪽에 있다
@@ -76,7 +78,7 @@ const VEIL = /* glsl */ `if (uSight.w >= 0.) {
   for (int i = 0; i < ${MAX_SHELLS}; i++) if (vHome > .5 && abs(uShell[i].x - vHome) < .5) open = max(open, uShell[i].y * 3.3);
   if (wide < lens || turn < open) discard;
   // 창이 좁아지는 깊이에는 테를 두르지 않는다. 시선과 나란한 벽에서는 테가 화소보다 가늘어져 점선으로 부서진다
-  gLens = max(step(.01, lens) * step(.999, ahead) * (1. - smoothstep(0., .006, wide - lens)), step(.01, open) * (1. - smoothstep(0., .006, turn - open)));
+  gLens = max(step(.01, lens) * step(.999, ahead) * step(close, .001) * (1. - smoothstep(0., .006, wide - lens)), step(.01, open) * (1. - smoothstep(0., .006, turn - open)));
 }`;
 
 /** 도시의 돌벽. 구워 둔 돌덩이 넉 줄 가운데 하나를 층마다 골라 옆으로 밀고 뒤집는다. 이음매가 줄눈 속에 숨어 되풀이가 보이지 않는다. */
@@ -104,8 +106,11 @@ const SNOWED = /* glsl */ `  gBank = gSnow; // 두께가 있는 눈. 틈에 걸�
   // 땅의 눈과 같은 바람을 맞는다. 윗면의 면 좌표는 x와 -z다
   if (upward > .7 && gSnow > .02) { const mat2 wind = mat2(.83, .56, -.56, .83); vec2 flat2 = vec2(sign(vSeed), -1.); vec4 blown = stone(DRIFT, wind * (face * flat2), 16., wind * (faceX * flat2), wind * (faceY * flat2)); gTilt += (slopeOf(blown, .8) * wind) * flat2 * gSnow * .8; }`;
 
-/** 황동과 돌. 판의 테두리를 따라 도는 홈과 못, 두드린 결, 녹청, 쌓인 눈을 조각의 면 좌표로 그린다. */
-export function armorMaterial(opts: ArmorOptions): { material: MeshStandardMaterial; uniforms: ArmorUniforms } {
+/**
+ * 황동과 돌. 판의 테두리를 따라 도는 홈과 못, 두드린 결, 녹청, 쌓인 눈을 조각의 면 좌표로 그린다.
+ * scrap은 몸에서 떨어져 나간 조각의 겉이다. 빛깔은 같지만 더는 누구의 몸도 아니라고 적어, 화면 처리가 잔해를 살아 있는 상대로 여기지 않는다.
+ */
+export function armorMaterial(opts: ArmorOptions): { material: MeshStandardMaterial; scrap: MeshStandardMaterial; uniforms: ArmorUniforms } {
   const uniforms: ArmorUniforms = {
     uTime: { value: 0 },
     uGlow: { value: 1 },
@@ -133,7 +138,7 @@ export function armorMaterial(opts: ArmorOptions): { material: MeshStandardMater
   // 여명과 나머지는 값만 다르고 셰이더는 같다. 갈래 하나를 만드는 데 0.5~0.7초가 든다
   material.customProgramCacheKey = () => (site ? 'armor-site' : 'armor-body');
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, NOISE_UNIFORMS, METAL_UNIFORMS, SHADE_UNIFORMS, PRESS_UNIFORMS, site ? STONE_UNIFORMS : null);
+    Object.assign(shader.uniforms, uniforms, NOISE_UNIFORMS, METAL_UNIFORMS, SHADE_UNIFORMS, PRESS_UNIFORMS, site ? STONE_UNIFORMS : { uLoose: { value: 0 } });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -160,7 +165,7 @@ vWorldP = (modelMatrix * inWorld).xyz; vWorldN = mat3(modelMatrix) * outward;`,
         '#include <common>',
         /* glsl */ `#include <common>
 varying vec4 vSurf; varying vec3 vFace; flat varying float vSeed; varying vec3 vLocal; varying vec3 vWorldP; varying vec3 vWorldN;
-uniform float uTime, uGlow, uHit, uWear, uSnow${site ? '' : ', uOwn, uBack, uSky, uChar'};
+uniform float uTime, uGlow, uHit, uWear, uSnow${site ? '' : ', uOwn, uLoose, uBack, uSky, uChar'};
 uniform vec4 uCutAt[${MAX_CUTS}], uCutPlane[${MAX_CUTS}]${site ? ', uSight' : ''};${site ? ` uniform vec2 uShell[${MAX_SHELLS}], uPerch; uniform sampler2D uDecals; flat varying float vHome;` : ''}
 float gMolten; vec3 gCutGlow;
 ${NOISE_GLSL}${site ? READ_GLSL : ''}
@@ -371,7 +376,7 @@ ${site ? '' : 'radiance *= uSky; iblIrradiance *= uSky;'}`)
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = pressed(gl_FragColor.rgb);')
       .replace('#include <opaque_fragment>', /* glsl */ `#include <opaque_fragment>
 ${site ? '' : `// 누구의 몸인지 알파에 적는다: 1 그 밖, 2 여명, 17 상대. pipeline.ts의 WHO_GLSL이 푼다
-gl_FragColor.a = uOwn > .5 ? 2. : uOwn < -.5 ? 17. : 1.;`}`)
+gl_FragColor.a = uLoose > .5 ? 1. : uOwn > .5 ? 2. : uOwn < -.5 ? 17. : 1.;`}`)
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
@@ -409,5 +414,12 @@ ${site ? '' : '// 해를 등지고 나아가는 동안 카메라가 보는 등�
 }`,
       );
   };
-  return { material, uniforms };
+  // 셰이더와 값은 몸과 함께 쓰고 번호만 뗀다
+  const scrap = material.clone();
+  scrap.customProgramCacheKey = material.customProgramCacheKey;
+  scrap.onBeforeCompile = (shader, renderer) => {
+    material.onBeforeCompile(shader, renderer);
+    shader.uniforms['uLoose'] = { value: 1 };
+  };
+  return { material, scrap, uniforms };
 }

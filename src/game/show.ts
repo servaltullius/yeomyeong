@@ -362,7 +362,7 @@ export class Show {
       debris.onImpact = thud;
       debris.floor = (at) => this.floor(at);
     };
-    this.squad = new Squad(scene, this.raidArmor.material);
+    this.squad = new Squad(scene, this.raidArmor);
     wire(this.squad.debris);
     this.squad.onStep = (at, weight) => this.trudge(at, weight);
     this.squad.onLand = (at, kind) => this.arrive(at, kind);

@@ -122,7 +122,9 @@ export class Squad {
   private list: readonly Troop[] = [];
   private readonly tint = new Color();
 
-  constructor(scene: Object3D, private readonly material: Material) {
+  /** material은 살아 있는 몸, scrap은 부서져 흩어진 조각의 겉이다. */
+  constructor(scene: Object3D, private readonly armor: { material: Material; scrap: Material }) {
+    const { material, scrap } = armor;
     this.geometry = quarried('limbs') ?? cutLimbs();
     this.meshes = Object.fromEntries(LIMBS.map((l) => {
       const mesh = herd(this.geometry[l], material, MOST[l]);
@@ -133,7 +135,7 @@ export class Squad {
       scene.add(mesh);
       return [l, mesh];
     })) as unknown as Record<Limb, InstancedMesh>;
-    this.debris = new Debris(scene, material, [GUARD.shell, GUARD.under]);
+    this.debris = new Debris(scene, scrap, [GUARD.shell, GUARD.under]);
   }
 
   clear(): void {
@@ -165,7 +167,7 @@ export class Squad {
     for (const { m } of life.drawn) middle.add(v().setFromMatrixPosition(m));
     middle.divideScalar(Math.max(life.drawn.length, 1));
     for (const { limb: l, m } of life.drawn) {
-      const part = new Mesh(this.geometry[l], this.material);
+      const part = new Mesh(this.geometry[l], this.armor.scrap);
       part.matrixAutoUpdate = false;
       part.matrix.copy(m);
       const away = v().setFromMatrixPosition(m).sub(middle).setY(0).normalize();

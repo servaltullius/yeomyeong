@@ -103,15 +103,15 @@ export class Sight {
     this.c.veil = 1;
     const aimers = this.scatter(battle, camera, goal);
     this.errand(battle, camera, goal);
+    const { prey } = battle;
+    const seen = prey?.exposed ? this.find(prey.core(new Vector3()), camera) : null;
+    // 쓰러뜨린 것을 보여 주는 동안에는 겨눌 것이 없는 조준 고리와 부품의 팻말을 거둔다
+    this.rest += ((seen ? 0 : eyes.staged) - this.rest) * follow(8, dt);
     // 승부수를 재는 동안 띄우는 글은 누를 때를 알리는 하나다
-    this.c.veil = 1 - this.ring.round;
+    this.c.veil = 1 - Math.max(this.ring.round, this.rest);
     this.drops(battle, eyes);
     this.c.veil = 1;
     this.sinking(battle, eyes);
-    const { prey } = battle;
-    const seen = prey?.exposed ? this.find(prey.core(new Vector3()), camera) : null;
-    // 쓰러뜨린 것을 보여 주는 동안에는 겨눌 것이 없는 조준 고리를 거둔다
-    this.rest += ((seen ? 0 : eyes.staged) - this.rest) * follow(8, dt);
     this.c.veil = 1 - this.rest;
     const target = seen?.inside ? seen.at : null;
     this.ring.draw(dt, battle, target, this.outline(battle, target ? prey : null, eyes), target ? this.limbs(battle, eyes) : [], aimers, wide);

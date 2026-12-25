@@ -4,6 +4,7 @@ import { weld } from '../geo/carve';
 import { Sink, type Paint } from '../geo/solid';
 import { herd } from '../gfx/herd';
 import { NOISE_GLSL } from '../gfx/noise';
+import { VEIL } from '../gfx/veil';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 type Rgb = readonly [number, number, number];
@@ -249,6 +250,7 @@ void main(){
     ));
     mesh.frustumCulled = false;
     mesh.renderOrder = 4;
+    mesh.layers.set(VEIL);
     return { mesh, geometry, pos, side, info, tint };
   }
 

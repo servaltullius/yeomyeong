@@ -7,6 +7,7 @@ import { PRESS_GLSL, PRESS_UNIFORMS } from './press';
 import { SHADE_UNIFORMS } from './still';
 import { STONE_UNIFORMS } from './stone';
 import { READ_GLSL, SIZE, SPAN } from './stone.glsl';
+import { VEIL } from './veil';
 import { SUN_DIR } from './world';
 
 /** 해의 방향을 땅에 눕힌 것(xy)과, 한 걸음마다 올라가는 높이(z). */
@@ -54,6 +55,8 @@ export class Ground {
   private scar = 0;
 
   constructor() {
+    // 물에는 걷지 않은 채로 비친다
+    this.mirror.layers.enable(VEIL);
     this.target = new WebGLRenderTarget(1, 1, {
       type: HalfFloatType, samples: 2, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
     });

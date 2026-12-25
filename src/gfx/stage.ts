@@ -3,6 +3,8 @@
 // 광장의 둘레는 열두 모다. 한 변마다 생김새와 높이가 다르고, 해가 드는 쪽은 낮춰 빛이 바닥까지 들어온다.
 import { BufferGeometry, Object3D, Vector3, type Material } from 'three';
 import { clamp, lerp, rng } from '../core/math';
+import { HOMES, RING, RING_TURN, SCENERY } from '../game/field';
+import type { Block } from '../game/terrain';
 import { carve } from '../geo/carve';
 import { Heap, Sink, type BoxSpec, type Paint, type Vec3 } from '../geo/solid';
 import { DEG, Frame, RU } from '../mech/brass';
@@ -12,10 +14,6 @@ import { Quilt, sews, type Sewn } from './quilt';
 type Random = () => number;
 type Uv = readonly [number, number];
 
-/** 가운데에서 둘레 벽까지. 카메라가 134까지 물러나므로 그 안에는 무릎보다 높은 것을 두지 않는다. */
-const RING = 142;
-/** 원형 문을 마주 보는 큰 계단의 방향. 여기서 30도마다 한 변이다. */
-const AXIS = -7;
 const HALF = Math.SQRT1_2;
 /** 정팔각이 되게 귀를 자르는 비율. */
 const OCT = 1 - HALF;
@@ -52,6 +50,17 @@ class Yard {
   readonly sink = new Sink();
   private readonly heap = new Heap();
   private pieces = 0;
+  private readonly lots: { home: number; from: readonly [number, number]; to: readonly [number, number] }[] = [];
+
+  /** 지금까지 놓은 점의 수. */
+  get size(): readonly [number, number] {
+    return [this.sink.vertexCount, this.heap.size];
+  }
+
+  /** since 뒤에 놓은 것이 몇 번 덩어리의 것인지 적는다. */
+  claim(home: number, since: readonly [number, number]): void {
+    this.lots.push({ home, from: since, to: this.size });
+  }
 
   /** 조각마다 다른 난수. */
   next(): number {
@@ -72,7 +81,10 @@ class Yard {
   }
 
   toGeometry(): BufferGeometry {
-    return Heap.geometry(this.sink.heap, this.heap);
+    // 난수의 정수 부분이 덩어리의 번호다. 0이면 걷지 않는다
+    const heaps = [this.sink.heap, this.heap] as const;
+    for (const { home, from, to } of this.lots) for (const [k, heap] of heaps.entries()) heap.reseed(from[k]!, to[k]!, (seed) => home + Math.min(seed, 0.9999));
+    return Heap.geometry(...heaps);
   }
 }
 
@@ -989,7 +1001,13 @@ export function buildStage(material: Material): Object3D {
 /** 광장의 둘레. 낮은 해가 던진 그림자가 바닥까지 닿는다. */
 function plaza(yard: Yard, rnd: Random, vents: Vec3[]): void {
   const post = posts(yard, true);
-  const side = (k: number): Spot => post(AXIS + k * 30, RING);
+  const side = (k: number): Spot => post(RING_TURN + k * 30, RING);
+  /** b의 자리에 짓고 그 번호를 적는다. 카메라가 이 속으로 물러나면 통째로 걷는다. */
+  const stand = (b: Block, build: () => void): void => {
+    const before = yard.size;
+    build();
+    yard.claim(HOMES.get(b)!, before);
+  };
 
   // 바닥에 묻은 등. 넓은 바닥에서 빠르기를 읽게 해 주는 눈금이다
   for (const r of [54, 104]) {
@@ -1079,19 +1097,22 @@ function plaza(yard: Yard, rnd: Random, vents: Vec3[]): void {
   for (const k of [-1, 1]) pillar(gate, [2.5 + k * 19.6, 0, 1], 28, 4.8, k > 0 ? 'lamp' : 'dark', rnd);
 
   // 큰 관이 버팀벽을 넘으며 도는 벽
-  const pipes = side(5);
-  const [, shelf] = rampart(pipes, -18, 37, [{ h: 13, back: 0 }, { h: 8, back: 6 }], 17, true);
-  crumble(pipes, -18, -34, 15, 4, 13, rnd);
-  scree(pipes, [-28, 0, 0], 9, 5, 14, 3.6, rnd);
-  for (const x of [35, 17, -1]) fin(pipes, [x, 0, 0.2], 5.4, 16.6, 4.4);
-  for (const x of [26, 8]) { door(pipes, [x, shelf!.y, shelf!.z - 0.2]); slit(pipes, [x + 5, shelf!.y + 2.4, shelf!.z - 0.4], 0.8, 3, false); }
-  rail(pipes, [-17, 13, -1.4], [36, 13, -1.4]);
-  main(pipes, [[34.6, 4.4, 1.8], [21, 4.4, 1.8], [21, 4.4, 5.7], [13, 4.4, 5.7], [13, 4.4, 1.8], [3, 4.4, 1.8], [3, 4.4, 5.7], [-5, 4.4, 5.7], [-5, 4.4, 1.8], [-12, 4.4, 1.8], [-12, 17, 1.8], [-12, 17, -6]], 1.6);
-  for (const x of [26, 8]) vent(pipes, [x, 9, 0.2], 1.1, vents);
+  stand(SCENERY.pipes, () => {
+    const pipes = side(5);
+    const [, shelf] = rampart(pipes, -18, 37, [{ h: 13, back: 0 }, { h: 8, back: 6 }], 17, true);
+    crumble(pipes, -18, -34, 15, 4, 13, rnd);
+    scree(pipes, [-28, 0, 0], 9, 5, 14, 3.6, rnd);
+    for (const x of [35, 17, -1]) fin(pipes, [x, 0, 0.2], 5.4, 16.6, 4.4);
+    for (const x of [26, 8]) { door(pipes, [x, shelf!.y, shelf!.z - 0.2]); slit(pipes, [x + 5, shelf!.y + 2.4, shelf!.z - 0.4], 0.8, 3, false); }
+    rail(pipes, [-17, 13, -1.4], [36, 13, -1.4]);
+    main(pipes, [[34.6, 4.4, 1.8], [21, 4.4, 1.8], [21, 4.4, 5.7], [13, 4.4, 5.7], [13, 4.4, 1.8], [3, 4.4, 1.8], [3, 4.4, 5.7], [-5, 4.4, 5.7], [-5, 4.4, 1.8], [-12, 4.4, 1.8], [-12, 17, 1.8], [-12, 17, -6]], 1.6);
+    for (const x of [26, 8]) vent(pipes, [x, 9, 0.2], 1.1, vents);
+  });
 
   // 임무 전장으로 트인 남쪽의 부러진 홍예문
-  for (const [x, h, k] of [[-25, 38, 1], [69, 31, -1]] as const) {
-    const f = new Spot(yard, [x, 0, -141.4], [0, 0, 0], true);
+  for (const [i, b] of SCENERY.gatehouses.entries()) stand(b, () => {
+    const [h, k] = [b.top, i ? -1 : 1];
+    const f = new Spot(yard, [b.x, 0, b.z], [0, 0, 0], true);
     mass(f, [21, h * 0.5, 10.6], [0, 0, 0], WALL, { inset: 1, corner: 1.8, panel: { inset: 2.6, depth: 0.7 } });
     crown(f, 18.8, 8.8, [0, h * 0.5, 0], 1.3, 2.2, 1.8);
     mass(f, [15, h * 0.4, 8.6], [0, h * 0.5 + 2.2, 0], WALL, { inset: 0.8, corner: 1.6 });
@@ -1123,26 +1144,28 @@ function plaza(yard: Yard, rnd: Random, vents: Vec3[]): void {
       if (far > 7) f.box([far - 6, high - low + 0.2, 6.6], [(k * (far + 6)) / 2, (high + low) / 2, 0], WALL, { bevel: 0.25 });
     }
     f.box([8, 5.6, 6.4], [k * 11.6, 1.4, 2.4], RU.stone, { rot: [9, 24 * k, 14], bevel: 0.35, cut: [[1, 0.6, 0.3, 0.82]] });
-  }
+  });
 
   // 사람의 계단이 지그재그로 오르는 벽
-  const climb = side(7);
-  const [, walk, roof] = rampart(climb, -37, 5, [{ h: 14, back: 0 }, { h: 9, back: 7 }], 13, true);
-  rampart(climb, 5, 22, [{ h: 14, back: 0 }, { h: 5, back: 2.4 }], 6.8, true);
-  for (const x of [-35, 12, 21]) fin(climb, [x, 0, 0.2], 6, 18, 5);
-  for (const [x0, y0, x1, y1, z] of [[8, 0, -14, 7, 3.4], [-14, 7, 6, 14, 1.1]] as const) {
-    const n = 24;
-    const run = (x1 - x0) / n;
-    for (let i = 0; i < n; i++) climb.slab([Math.abs(run), lerp(y0, y1, (i + 1) / n), 2.4], [x0 + run * (i + 0.5), lerp(y0, y1, (i + 1) / n) / 2, z], RU.stone);
-    rail(climb, [x0, y0, z + 1.1], [x1, y1, z + 1.1], 2.6);
-  }
-  mass(climb, [4.4, 7, 4.8], [-16.2, 0, 2.2], RU.stone, { inset: 0.1 });
-  rail(climb, [-18.2, 7, 4.4], [-14.2, 7, 4.4], 2);
-  portico(climb, -31, -1, 4, [roof!.y, roof!.z - 3], 14, [2], rnd);
-  for (const x of [-26, -4]) door(climb, [x, walk!.y, walk!.z - 0.2], x !== -4);
-  rail(climb, [-36, 14, -1.4], [21, 14, -1.4]);
-  main(climb, [[20.4, 3.4, 1.5], [16.6, 3.4, 1.5], [16.6, 15.6, 1.5], [16.6, 15.6, -4]], 1.3);
-  vent(climb, [-24, 6, 0.2], 1.2, vents);
+  stand(SCENERY.climb, () => {
+    const climb = side(7);
+    const [, walk, roof] = rampart(climb, -37, 5, [{ h: 14, back: 0 }, { h: 9, back: 7 }], 13, true);
+    rampart(climb, 5, 22, [{ h: 14, back: 0 }, { h: 5, back: 2.4 }], 6.8, true);
+    for (const x of [-35, 12, 21]) fin(climb, [x, 0, 0.2], 6, 18, 5);
+    for (const [x0, y0, x1, y1, z] of [[8, 0, -14, 7, 3.4], [-14, 7, 6, 14, 1.1]] as const) {
+      const n = 24;
+      const run = (x1 - x0) / n;
+      for (let i = 0; i < n; i++) climb.slab([Math.abs(run), lerp(y0, y1, (i + 1) / n), 2.4], [x0 + run * (i + 0.5), lerp(y0, y1, (i + 1) / n) / 2, z], RU.stone);
+      rail(climb, [x0, y0, z + 1.1], [x1, y1, z + 1.1], 2.6);
+    }
+    mass(climb, [4.4, 7, 4.8], [-16.2, 0, 2.2], RU.stone, { inset: 0.1 });
+    rail(climb, [-18.2, 7, 4.4], [-14.2, 7, 4.4], 2);
+    portico(climb, -31, -1, 4, [roof!.y, roof!.z - 3], 14, [2], rnd);
+    for (const x of [-26, -4]) door(climb, [x, walk!.y, walk!.z - 0.2], x !== -4);
+    rail(climb, [-36, 14, -1.4], [21, 14, -1.4]);
+    main(climb, [[20.4, 3.4, 1.5], [16.6, 3.4, 1.5], [16.6, 15.6, 1.5], [16.6, 15.6, -4]], 1.3);
+    vent(climb, [-24, 6, 0.2], 1.2, vents);
+  });
 
   // 그늘진 벽. 등불과 증기가 여기에 모여 있다
   const shade = side(8);

@@ -24,12 +24,19 @@ export type Room = { readonly after: number } & (
   | { readonly how: 'disc'; readonly x: number; readonly z: number; readonly r: number }
 );
 
+/** 그림으로만 선 덩어리. after를 적으면 문이 그만큼 열린 뒤부터 선다. */
+export interface Scene extends Block {
+  readonly after?: number;
+}
+
 /** 싸움터 하나의 지형. */
 export interface Layout {
   readonly blocks: readonly Block[];
   /** 차례로 열리는 문. */
   readonly gates: readonly Block[];
   readonly rooms: readonly Room[];
+  /** 갈 수 없는 곳에 그림으로만 선 덩어리. 규칙은 보지 않고 카메라만 막힌다. */
+  readonly scenery?: readonly Scene[];
 }
 
 /** 판정 위로 솟은 지붕의 그림. 부딪히지는 않고 시야만 가린다. */
@@ -163,6 +170,8 @@ export const open = (r: number): Layout => ({ blocks: [], gates: [], rooms: [{ a
 export class Terrain {
   private unlocked = 0;
   private solid: readonly Block[];
+  /** 눈앞을 가릴 수 있는 덩어리들. 부딪히는 것에 그림으로만 선 것을 더했다. */
+  private shown: readonly Block[];
   private rooms: readonly Room[];
   private readonly known = new Map<string, Routes>();
   /** 카메라가 보는 지붕. 규칙은 쓰지 않는다. */
@@ -170,6 +179,7 @@ export class Terrain {
 
   constructor(readonly layout: Layout) {
     this.solid = [...layout.blocks, ...layout.gates];
+    this.shown = this.standing();
     this.rooms = layout.rooms.filter((r) => r.after === 0);
   }
 
@@ -188,6 +198,7 @@ export class Terrain {
     if (count <= this.unlocked) return;
     this.unlocked = Math.min(count, this.layout.gates.length);
     this.solid = [...this.layout.blocks, ...this.layout.gates.slice(this.unlocked)];
+    this.shown = this.standing();
     this.rooms = this.layout.rooms.filter((r) => r.after <= this.unlocked);
     this.known.clear();
   }
@@ -244,11 +255,24 @@ export class Terrain {
 
   /** 선분이 처음 닿는 덩어리. fat만큼 굵은 것이 지나간다고 본다. */
   strike(from: Vector3, to: Vector3, fat = 0): Touch | null {
+    return this.first(this.solid, from, to, fat);
+  }
+
+  private standing(): readonly Block[] {
+    return [...this.solid, ...(this.layout.scenery ?? []).filter((b) => (b.after ?? 0) <= this.unlocked)];
+  }
+
+  /** 굵기가 fat인 카메라가 from에서 to로 물러날 때 처음 닿는 덩어리. 그림으로만 선 것에도 막힌다. */
+  bump(from: Vector3, to: Vector3, fat: number): Touch | null {
+    return this.first(this.shown, from, to, fat);
+  }
+
+  private first(among: readonly Block[], from: Vector3, to: Vector3, fat: number): Touch | null {
     let first: Touch | null = null;
     const mx = (from.x + to.x) / 2;
     const mz = (from.z + to.z) / 2;
     const half = Math.hypot(to.x - from.x, to.z - from.z) / 2 + fat;
-    for (const b of this.solid) {
+    for (const b of among) {
       if (!this.near(b, mx, mz, half)) continue;
       // 겉에서 fat보다 가까운 곳에서 떠나면 이미 부풀린 덩어리의 안이다. 그때는 가운데 줄이 닿는지 본다
       const touch = cross(b, from, to, fat) ?? (fat > 0 ? cross(b, from, to, 0) : null);
@@ -265,25 +289,42 @@ export class Terrain {
 
   /** at을 품은 덩어리들. 판정 위로 솟은 지붕까지 치고, fat만큼 부풀려서 본다. */
   around(at: Vector3, fat = 0): Block[] {
-    return this.solid.filter((b) => at.y > b.low - fat && this.near(b, at.x, at.z, fat) && side(b, at.x, at.z).gap < fat && at.y < Math.max(b.top, this.roofs?.at(b, at.x, at.z, fat) ?? 0) + fat);
+    return this.within(this.solid, at, fat);
   }
 
-  /** 두 자리 사이가 눈으로 보기에도 트여 있나. 솟은 지붕에 가린 것도 막힌 것으로 친다. */
+  /** 카메라가 들어가 버린 덩어리들. 그림으로만 선 것도 친다. */
+  engulfing(at: Vector3, fat: number): Block[] {
+    return this.within(this.shown, at, fat);
+  }
+
+  private within(among: readonly Block[], at: Vector3, fat: number): Block[] {
+    return among.filter((b) => at.y > b.low - fat && this.near(b, at.x, at.z, fat) && side(b, at.x, at.z).gap < fat && at.y < Math.max(b.top, this.roofs?.at(b, at.x, at.z, fat) ?? 0) + fat);
+  }
+
+  /** 두 자리 사이가 눈으로 보기에도 트여 있나. */
   seen(from: Vector3, to: Vector3): boolean {
-    if (!this.clear(from, to)) return false;
-    const { roofs } = this;
-    if (!roofs) return true;
+    return !this.shown.some((b) => this.screens(b, from, to));
+  }
+
+  /** 두 자리 사이를 눈으로 보기에 가린 덩어리들. */
+  screening(from: Vector3, to: Vector3): Block[] {
+    return this.shown.filter((b) => this.screens(b, from, to));
+  }
+
+  /** b가 두 자리 사이를 가렸나. 솟은 지붕에 가린 것도 막힌 것으로 친다. */
+  private screens(b: Block, from: Vector3, to: Vector3): boolean {
     const long = from.distanceTo(to);
+    if (!this.near(b, (from.x + to.x) / 2, (from.z + to.z) / 2, long / 2)) return false;
+    if (cross(b, from, to, 0)) return true;
+    const { roofs } = this;
+    if (!roofs || Math.max(from.y, to.y) <= b.top) return false;
     const count = Math.ceil(long / GLANCE);
     const p = new Vector3();
-    for (const b of this.solid) {
-      if (Math.max(from.y, to.y) <= b.top || !this.near(b, (from.x + to.x) / 2, (from.z + to.z) / 2, long / 2)) continue;
-      for (let i = 1; i < count; i++) {
-        p.lerpVectors(from, to, i / count);
-        if (p.y > b.top && side(b, p.x, p.z).gap < 0 && p.y < roofs.at(b, p.x, p.z, 0)) return false;
-      }
+    for (let i = 1; i < count; i++) {
+      p.lerpVectors(from, to, i / count);
+      if (p.y > b.top && side(b, p.x, p.z).gap < 0 && p.y < roofs.at(b, p.x, p.z, 0)) return true;
     }
-    return true;
+    return false;
   }
 
   /** 굵기가 fat인 몸이 from에서 to로 갈 때 b가 막아서나. 벽에 기대선 이에게 갈 때 그 벽은 사이를 막은 것이 아니므로 가운데 줄이 닿는지만 본다. */

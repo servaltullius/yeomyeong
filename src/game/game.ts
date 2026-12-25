@@ -72,6 +72,13 @@ const STAGE_Z = -14;
 const COVER = { angle: Math.PI + 0.42, away: 29, up: 2.8, look: new Vector3(7.4, 9.6, 0), fov: 45 };
 /** 결과 화면에서 돌아온 몸을 비추는 자리. 여명의 앞쪽에서 가까이 본다. 벽에 가린 각도는 건너뛴다. */
 const RETURN = { angles: [0.6, -0.6, 1.2, -1.2, 2, -2, 2.7], berth: 13, away: 30, up: 3.4, look: 8.6, fallen: 4.5, fov: 42 };
+/**
+ * 마지막 일격을 옆에서 보는 자리. near와 far 사이에서, 두 몸이 다 담길 만큼 물러선다.
+ * side와 up은 두 몸의 한가운데에서 화면의 끝까지 남길 폭과 높이(m)이고, 높이 차는 lift까지만 담는다. ease는 내려서는 몸을 따라 내려오는 빠르기다.
+ */
+const LAST = { near: 27, far: 60, side: 14, up: 10.5, lift: 27, ease: 3, fov: 44 };
+/** 맞선 둘을 땅바닥에서 볼 때 여명에게서 물러서는 거리(m). 한쪽이 떠 있으면 높이 차 1m마다 rise만큼 더 물러선다. */
+const FACING = { away: 30, rise: 1.25, fov: 50 };
 /** 결과의 글이 가리는 폭. 얻은 것을 늘어놓으면 더 넓다. */
 const RESULT_SHARE = { bare: 0.34, haul: 0.62 };
 /** 시운전 내내 왼쪽 위에 적어 둘 말. */
@@ -795,9 +802,18 @@ export class Game {
       const both = foe.position.distanceTo(hero.position) < 46;
       // 달리던 여명은 쓰러뜨린 뒤에도 미끄러지므로 둘 사이를 그때그때 다시 잰다
       const apart = () => (both ? hero.position.clone().sub(foe.position).setY(0).clampLength(0, 56) : d.clone().multiplyScalar(-13));
-      const wide = () => Math.max(27, apart().length() * 1.05);
       const mid = () => foe.position.clone().addScaledVector(apart(), 0.5);
-      this.chase.play({ at: () => mid().addScaledVector(side, wide()).addScaledVector(d, -9).setY(foe.position.y + 3), look: () => mid().setY(foe.position.y + 8.5), fov: 44, wait: 0.42, in: 0.7, hold: 3.1, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
+      // 뛰어올라 때렸으면 떠 있는 몸까지 담는다
+      const low = () => (both ? Math.min(foe.position.y, hero.position.y) : foe.position.y);
+      const gap = () => (both ? Math.min(Math.abs(foe.position.y - hero.position.y), LAST.lift) : 0);
+      let high = gap();
+      const half = Math.tan((LAST.fov * Math.PI) / 360);
+      const wide = () => clamp(Math.max((apart().length() / 2 + LAST.side) / (half * this.view.camera.aspect), (high / 2 + LAST.up) / half), LAST.near, LAST.far);
+      const at = (dt: number): Vector3 => {
+        high += (gap() - high) * follow(LAST.ease, dt);
+        return mid().addScaledVector(side, wide()).addScaledVector(d, -9).setY(low() + 3);
+      };
+      this.chase.play({ at, look: () => mid().setY(low() + 8.5 + high / 2), fov: LAST.fov, wait: 0.42, in: 0.7, hold: 3.1, out: 1.2, drift: d.clone().multiplyScalar(1.1), yields: true });
     }
   }
 
@@ -811,10 +827,18 @@ export class Game {
     d.normalize();
     const side = new Vector3(d.z, 0, -d.x);
     if (this.view.camera.position.clone().sub(a).dot(side) < 0) side.negate();
-    // 어디에 서든 여명에게서 같은 거리(28m)를 지킨다
+    const low = (): number => Math.min(a.y, b.y);
+    const tall = (): number => Math.min(Math.abs(a.y - b.y), LAST.lift);
     const along = lerp(gap * 0.4, -24, far);
-    const at = a.clone().addScaledVector(d, along).addScaledVector(side, Math.sqrt(28 * 28 - along * along)).setY(a.y + 2);
-    this.chase.play({ at, look: () => a.clone().lerp(b, 0.55).setY(lerp(a.y, b.y, 0.55) + 10), fov: 50, drift: d.multiplyScalar(0.9), ...timing });
+    const foot = a.clone().addScaledVector(d, along);
+    let high = tall();
+    // 어디에 서든 여명에게서 같은 거리를 지킨다. 한쪽이 떠 있으면 그 몸까지 담기게 더 물러서고, 내려서면 다시 다가선다
+    const at = (dt: number): Vector3 => {
+      high += (tall() - high) * follow(LAST.ease, dt);
+      const away = FACING.away + high * FACING.rise;
+      return foot.clone().addScaledVector(side, Math.sqrt(away * away - along * along)).setY(low() + 2);
+    };
+    this.chase.play({ at, look: () => a.clone().lerp(b, 0.55).setY(low() + 10 + high / 2), fov: FACING.fov, drift: d.clone().multiplyScalar(0.9), ...timing });
   }
 
   /** 여명의 어깨 너머로 큰 적이 떨어질 자리를 본다. */

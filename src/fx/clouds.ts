@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import { billow } from '../gfx/billow';
 import { NOISE_GLSL } from '../gfx/noise';
+import { VEIL } from '../gfx/veil';
 import { fxMaterial, SOFT_GLSL, SpriteRing, WHITE_GLSL, type DepthUniforms } from './shared';
 
 const KIND = { dust: 0, steam: 1, snow: 2, mist: 3, fire: 4, flash: 5 } as const;
@@ -113,6 +114,7 @@ void main(){
     );
     this.ring = new SpriteRing(capacity, ['aA', 'aB', 'aC', 'aD'], material, 4);
     this.mesh = this.ring.mesh;
+    this.mesh.layers.set(VEIL);
   }
 
   update(now: number): void {

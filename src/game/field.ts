@@ -1,7 +1,7 @@
 // 임무 전장의 표. 건물의 자리와 부대의 자리를 한곳에 적고, 규칙과 그림이 함께 읽는다.
 // 남쪽 끝(z가 작은 쪽)의 바깥 뜰에서 북쪽의 신의 광장(원점)으로 나아간다.
 import { LORE } from '../lore';
-import type { Block, Layout, Room } from './terrain';
+import type { Block, Layout, Room, Scene } from './terrain';
 import type { TroopKind } from './troops';
 
 /** 길의 가운데. 광장을 두른 벽이 트인 자리에 맞춘다. */
@@ -80,6 +80,30 @@ export const PLOTS: readonly Plot[] = [
 export const OPENING = 1.7;
 
 export const DOORS: readonly Plot[] = GATES.map(({ z, half, top }) => at('gate', 0, z, half * 2, 5, top - 9));
+/** 문이 열리면 문짝마다 제 너비의 이만큼을 옆으로 미끄러져 벽 속에 든다. */
+export const SLID = 0.98;
+/** 벽 속에 든 문짝. 벽을 걷으면 드러나므로 함께 걷는다. */
+const LEAVES: readonly (Scene & { readonly door: Plot })[] = DOORS.flatMap((door, i) => [-1, 1].map((side) => ({ door, after: i + 1, x: AXIS + (side * door.w * (SLID + 0.5)) / 2, z: door.z, w: door.w / 2, d: door.d, yaw: 0, low: 0, top: door.top })));
+
+/** 광장의 가운데에서 둘레 벽까지. 카메라가 134까지 물러나므로 그 안에는 무릎보다 높은 것을 두지 않는다. */
+export const RING = 142;
+/** 광장 둘레의 첫 변이 바라보는 방향(도). 여기서 30도마다 한 변이다. */
+export const RING_TURN = -7;
+
+/** 광장 둘레의 k번째 변에 선 벽. 변의 가운데를 0으로 한 가로 자리 x0에서 x1까지, 광장 쪽 면에서 deep만큼 두껍다. */
+const rampart = (k: number, x0: number, x1: number, deep: number, top: number): Block => {
+  const phi = ((RING_TURN + k * 30) * Math.PI) / 180;
+  const [s, c, mid, back] = [Math.sin(phi), Math.cos(phi), (x0 + x1) / 2, RING + deep / 2];
+  return { x: s * back - c * mid, z: c * back + s * mid, w: x1 - x0, d: deep, yaw: phi + Math.PI, low: 0, top };
+};
+const gatehouse = (x: number, top: number): Block => ({ x, z: -141.4, w: 21, d: 12, yaw: 0, low: 0, top });
+
+/**
+ * 광장 남쪽 길목의 양옆. 부러진 홍예를 받치던 문루 두 채와 그 바깥의 둘레 벽이다.
+ * 길 밖이라 몸도 탄도 닿지 않지만, 길목에서 싸우면 카메라가 이 속으로 물러난다. 나머지 둘레는 카메라가 광장 안에만 머물러 닿지 않는다.
+ */
+export const SCENERY = { gatehouses: [gatehouse(-25, 38), gatehouse(69, 31)], pipes: rampart(5, -34, 37, 17, 21), climb: rampart(7, -37, 22, 13, 23) } as const;
+const STANDING: readonly Block[] = [...SCENERY.gatehouses, SCENERY.pipes, SCENERY.climb];
 
 const rect = (after: number, half: number, z0: number, z1: number): Room => ({ after, how: 'rect', x0: AXIS - half, x1: AXIS + half, z0, z1 });
 
@@ -92,7 +116,13 @@ export const FIELD: Layout = {
     rect(2, 19, -346, -326), rect(2, 76, -330, -174),
     rect(3, 21, -178, -60), { after: 3, how: 'disc', x: 0, z: 0, r: 100 },
   ],
+  scenery: [...STANDING, ...LEAVES],
 };
+
+const NUMBERS = new Map<Block, number>([...PLOTS, ...DOORS, ...STANDING].map((p, i) => [p, i + 1]));
+for (const leaf of LEAVES) NUMBERS.set(leaf, NUMBERS.get(leaf.door)!);
+/** 건물과 문의 번호. 1부터 센다. 그린 점마다 적어 두어, 맞붙은 이웃을 남기고 한 채만 걷는다. 열린 문짝은 제 문의 번호를 쓴다. */
+export const HOMES: ReadonlyMap<Block, number> = NUMBERS;
 
 /** 부대 하나. 가로 자리는 길의 가운데를 0으로 한다. y를 적지 않으면 그 자리의 가장 높은 면에 선다. */
 export interface Unit {

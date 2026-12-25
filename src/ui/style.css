@@ -251,7 +251,7 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 .cargo > small { color: var(--dim); }
 
 /* 재는 틀 */
-.board { right: 2.5rem; top: 1.5rem; width: 26rem; max-height: calc(100% - 9.5rem); overflow-y: auto; scrollbar-width: none; border-width: 1.75rem; padding: .25rem .5rem; }
+.board { right: 2.5rem; top: 1.5rem; width: 28rem; max-height: calc(100% - 8.75rem); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--brass) transparent; border-width: 1.75rem; padding: .25rem .5rem; }
 .fact { margin-bottom: .9rem; line-height: 1.4; }
 .fact p { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.5rem; font-weight: 800; }
 .fact p small { font-weight: 600; color: var(--dim); }
@@ -272,7 +272,7 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 .feels { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; margin-top: .6rem; padding-top: .4rem; border-top: 1px solid var(--rule); }
 .feels span { flex: 1; color: var(--dim); }
 .gauges { display: flex; justify-content: space-around; margin-top: .6rem; }
-.gauge { width: 9.75rem; text-align: center; font-size: 1.125rem; line-height: 1.25; }
+.gauge { width: 9rem; text-align: center; font-size: 1.125rem; line-height: 1.25; }
 .gauge svg { display: block; width: 100%; aspect-ratio: 1; background: var(--cast-face) center / 100% no-repeat; }
 .gauge path { fill: none; }
 .gauge .brim { stroke: var(--red); stroke-width: 5; opacity: .85; }
@@ -288,7 +288,7 @@ kbd { font: inherit; font-size: 1.0625rem; line-height: 1.5rem; min-width: 1.6re
 .gauge p + p { margin-top: 0; color: var(--dim); }
 .gauge .woe { color: var(--rose); }
 .traits { display: grid; gap: .5rem; margin-top: .75rem; font-size: 1.125rem; line-height: 1.35; color: var(--dim); }
-.traits b { display: block; font-weight: 800; color: var(--line); }
+.traits b { margin-right: .6rem; font-weight: 800; color: var(--line); }
 .traits em { margin-left: .5rem; }
 .traits .dim b { color: var(--dim); }
 .burnt { margin-top: .6rem; font-size: 1.125rem; line-height: 1.35; color: var(--rose); }

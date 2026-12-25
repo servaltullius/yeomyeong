@@ -7,8 +7,8 @@ import type { Block, Terrain } from './terrain';
 
 /** 연출로 잠깐 바꾸는 시점. */
 export interface Shot {
-  /** 서 있을 곳과 바라볼 곳. 함수면 움직이는 것을 따라간다. */
-  at: Vector3 | (() => Vector3);
+  /** 서 있을 곳과 바라볼 곳. 함수면 움직이는 것을 따라간다. dt는 앞 장에서 흐른 시간으로, 한 박자 늦게 따라갈 때 쓴다. */
+  at: Vector3 | ((dt: number) => Vector3);
   look: Vector3 | (() => Vector3);
   fov: number;
   /** 옮겨 가기 전에 지금 보는 자리에서 버티는 시간. 다른 연출 시점으로 보고 있었으면 그 시점에서 이어 옮겨 간다. */
@@ -299,7 +299,7 @@ export class Chase {
     /** 평소 시점이 남아 있는 몫. */
     let own = 1;
     const cast = (s: Shot, t: number, k: number): void => {
-      const from = (typeof s.at === 'function' ? s.at() : s.at).clone();
+      const from = (typeof s.at === 'function' ? s.at(dt) : s.at).clone();
       if (s.drift) from.addScaledVector(s.drift, t);
       // 멀리 돌아와야 하면 물러나는 첫 장에서 끊는다
       if (own === 1 && s.yields && k < 1 && t > s.in + s.hold && this.staged > UNSEEN && Math.abs(around(hero, from, p)) > SWEEP) {
@@ -332,7 +332,7 @@ export class Chase {
     const hidden = this.terrain !== null && !this.terrain.seen(this.sight, p);
     this.veil += ((hidden ? 1 : 0) - this.veil) * follow(hidden ? 16 : 6, dt);
     if (this.veil < 0.01) this.veil = 0;
-    this.enclose(dt, p, hero);
+    this.enclose(dt, p, hero, foe);
     c.position.copy(p);
     c.up.copy(UP);
     c.lookAt(q);
@@ -365,26 +365,36 @@ export class Chase {
     q.lerp(this.brunt, this.bearing * BEAR.look);
   }
 
-  /** 카메라가 건물 속에 있으면 그 건물을 걷고, 나오면 되돌린다. */
-  private enclose(dt: number, at: Vector3, hero: Vector3): void {
+  /** 카메라가 든 건물과 두 몸을 가린 건물을 통째로 걷고, 비키면 되돌린다. 벽을 뚫고 뒤로 빠진 카메라 앞에 그 벽이 되살아나지 않는다. */
+  private enclose(dt: number, at: Vector3, hero: Vector3, foe: Vector3 | null): void {
     const { terrain, shells } = this;
     // 여명도 함께 든 건물과, 여명이 딛고 선 지붕은 걷지 않는다. 발밑이 사라진다
     const under = terrain?.beneath(hero.x, hero.z, hero.y, HERO_RADIUS) ?? [];
     this.perch = under[0] ?? null;
-    const own = [...(terrain?.around(this.sight, BULK) ?? []), ...under];
-    const inside = (terrain?.around(at, BULK) ?? []).filter((b) => !own.includes(b));
-    for (const block of inside) if (shells.length < MAX_SHELLS && !shells.some((s) => s.block === block)) shells.push({ block, k: 0 });
+    const own = [...(terrain?.engulfing(this.sight, BULK) ?? []), ...under];
+    const gone = terrain ? [...terrain.engulfing(at, BULK), ...terrain.screening(this.sight, at), ...this.before(terrain, at, foe)].filter((b) => !own.includes(b)) : [];
+    for (const block of gone) if (shells.length < MAX_SHELLS && !shells.some((s) => s.block === block)) shells.push({ block, k: 0 });
     for (const s of shells) {
-      const on = inside.includes(s.block);
+      const on = gone.includes(s.block);
       s.k += ((on ? 1 : 0) - s.k) * follow(on ? 16 : 6, dt);
     }
-    for (let i = shells.length - 1; i >= 0; i--) if (shells[i]!.k < 0.01 && !inside.includes(shells[i]!.block)) shells.splice(i, 1);
+    for (let i = shells.length - 1; i >= 0; i--) if (shells[i]!.k < 0.01 && !gone.includes(shells[i]!.block)) shells.splice(i, 1);
+  }
+
+  /** 붙잡은 표적을 가린 건물. 여명보다 카메라에 가까운 것만 친다. 표적이 등진 엄폐물은 걷지 않는다. */
+  private before(terrain: Terrain, at: Vector3, foe: Vector3 | null): Block[] {
+    if (!foe) return [];
+    const [ray, away] = [this.sight.clone().sub(at), new Vector3(foe.x, foe.y + EYE, foe.z).sub(at)];
+    const deep = ray.length() - HERO_RADIUS;
+    const along = away.dot(ray.normalize());
+    if (along <= 0 || deep <= 0) return [];
+    return terrain.screening(at.clone().addScaledVector(away, Math.min(deep / along, 1)), at);
   }
 
   /** 여명과 카메라 사이에 건물이 끼면 여명 쪽으로 당긴다. 여명이 카메라 쪽으로 튀어도 CLOSEST보다 가까워지지 않는다. */
   private unblocked(dt: number, hero: Vector3): Vector3 {
     const eye = new Vector3(hero.x, hero.y + EYE, hero.z);
-    const touch = this.terrain?.strike(eye, this.at, BULK);
+    const touch = this.terrain?.bump(eye, this.at, BULK);
     const want = touch ? Math.min(Math.max(touch.s, CLOSEST / Math.max(eye.distanceTo(this.at), CLOSEST)), 1) : 1;
     this.pull += (want - this.pull) * follow(want < this.pull ? 18 : 2.6, dt);
     const p = eye.clone().lerp(this.at, this.pull);

@@ -15,6 +15,7 @@ import { castDepth, installShade, SHADE_UNIFORMS, Still } from './still';
 import { Town } from './town';
 import { installFog, SUN_COLOR, SUN_DIR } from './world';
 import type { Shell } from '../game/chase';
+import { HOMES } from '../game/field';
 import type { Block } from '../game/terrain';
 
 /** 그림자가 덮는 폭의 절반. 두 기체가 멀어지면 칸을 띄워 넓힌다. */
@@ -246,11 +247,11 @@ export class View {
   /** 카메라와 at 사이를 막아선 시설을 k만큼 걷어 낸다. shells는 카메라가 들어가 버려 통째로 걷을 건물들이고, perch는 여명이 딛고 있어 바닥을 남길 건물이다. */
   unveil(at: Vector3, k: number, shells: readonly Shell[] = [], perch: Block | null = null): void {
     const { uSight, uShell, uPerch } = this.stage;
-    uPerch.value.set((perch && this.town.homes.get(perch)) ?? 0, perch?.top ?? 0);
+    uPerch.value.set((perch && HOMES.get(perch)) ?? 0, perch?.top ?? 0);
     uSight.value.set(at.x, at.y, at.z, k);
     uShell.value.forEach((spot, i) => {
       const shell = shells[i];
-      spot.set((shell && this.town.homes.get(shell.block)) ?? 0, shell?.k ?? 0);
+      spot.set((shell && HOMES.get(shell.block)) ?? 0, shell?.k ?? 0);
     });
   }
 

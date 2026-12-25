@@ -79,7 +79,7 @@ export class Dials {
   private readonly names = new Map<Arm, { text: string; left: number }>();
   private hull = trail();
   private theirs = trail();
-  /** 방금 잃은 AP. 잇달아 맞으면 더해 적는다. */
+  /** 방금 잃은 AP. 잇달아 맞으면 더하고 되찾은 몫은 빼어, 막대에 붉게 남은 길이와 맞춘다. */
   private pain = { sum: 0, left: 0 };
   private last = 0;
   /** 앞 장면의 최대 내구. 부품을 박아 이것이 바뀌며 AP가 준 것은 맞은 것이 아니다. */
@@ -164,7 +164,10 @@ export class Dials {
     const x1 = x0 + HULL.long;
     const y = c.high / 2 - BODY.lift;
     const { max } = battle.hero;
-    if (this.last > v.left && this.most === max) this.pain = { sum: (this.pain.left > 0 ? this.pain.sum : 0) + this.last - v.left, left: 1.4 };
+    const { pain } = this;
+    const lost = this.most === max ? this.last - v.left : 0;
+    if (lost > 0) this.pain = { sum: (pain.left > 0 ? pain.sum : 0) + lost, left: 1.4 };
+    else if ((pain.sum += lost) <= 0) pain.left = 0;
     this.last = v.left;
     this.most = max;
     this.pain.left -= dt;

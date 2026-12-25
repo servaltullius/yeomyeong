@@ -2,6 +2,7 @@ import { BufferAttribute, Color, Euler, InstancedBufferAttribute, InstancedBuffe
 import { follow, rng } from '../core/math';
 import type { Vec3 } from '../geo/solid';
 import { NOISE_GLSL } from '../gfx/noise';
+import { VEIL } from '../gfx/veil';
 import { fxMaterial, SOFT_GLSL, WHITE_GLSL, type DepthUniforms } from './shared';
 
 /** 한 구멍에서 이어 나오는 증기 덩이의 수. */
@@ -141,6 +142,7 @@ void main(){
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       mesh.renderOrder = 7;
+      mesh.layers.set(VEIL);
       this.meshes.push(mesh);
     }
     this.jets.push({ bone, local, meshes, power, channel, radius, length, thick });

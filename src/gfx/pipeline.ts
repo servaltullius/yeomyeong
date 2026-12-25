@@ -1,10 +1,11 @@
 import {
-  DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4,
+  AddEquation, CustomBlending, DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, PlaneGeometry, RGBAFormat, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4,
   WebGLRenderTarget, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
 import { HASH_GLSL } from './noise';
 import { FREE_GLSL, PRESS_UNIFORMS } from './press';
 import { Upscaler } from './upscale';
+import { VEIL, VEIL_GLSL } from './veil';
 import { SUN_DIR } from './world';
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -88,6 +89,8 @@ export class Pipeline {
   private readonly ortho = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private main!: WebGLRenderTarget;
   private lit!: WebGLRenderTarget;
+  /** 뒤를 흐리는 것만 모은 한 장. */
+  private veil!: WebGLRenderTarget;
   private aoA!: WebGLRenderTarget;
   private aoB!: WebGLRenderTarget;
   private haloA!: WebGLRenderTarget;
@@ -104,6 +107,7 @@ export class Pipeline {
   private readonly mHalo: ShaderMaterial;
   private readonly at = new Vector3();
   private readonly mApply: ShaderMaterial;
+  private readonly mVeil: ShaderMaterial;
   private readonly mDown: ShaderMaterial;
   private readonly mUp: ShaderMaterial;
   private readonly mStreak: ShaderMaterial;
@@ -225,6 +229,20 @@ void main(){
 }`,
       { tColor: { value: null }, tAo: { value: null }, tHalo: { value: null }, tDepth: { value: null }, uApart: { value: this.fx.apart }, uFoeLight: { value: this.fx.foeLight }, uRim: { value: new Vector2() }, uClip: { value: new Vector2() } },
     );
+    // 흐린 것이 몸 앞에 몇 겹으로 쌓여도 몸이 읽히게 걷어서 얹는다. 몸이 없는 자리는 모인 그대로다
+    this.mVeil = mk(
+      /* glsl */ `
+uniform sampler2D tVeil, tWho, tHalo;
+${WHO_GLSL}
+${VEIL_GLSL}
+void main(){
+  ivec2 here = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(tVeil, here, 0); if (c.a + c.r + c.g + c.b <= 0.) discard;
+  vec2 own = who(texelFetch(tWho, here, 0).a), near = texture2D(tHalo, gl_FragCoord.xy / (8. * vec2(textureSize(tHalo, 0)))).xy;
+  gl_FragColor = parted(c, max(min(own.x + own.y, 1.), hem(near.x + near.y)));
+}`,
+      { tVeil: { value: null }, tWho: { value: null }, tHalo: { value: null } },
+    );
+    Object.assign(this.mVeil, { transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor });
     this.mDown = mk(
       /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uPx; uniform float uFirst;
@@ -365,7 +383,7 @@ void main(){
     if (this.small) this.upscaler.resize(w, h, Math.floor(width), Math.floor(height));
     else this.upscaler.idle();
     this.mFinal.uniforms['uGrain']!.value = this.small ? 0 : GRAIN;
-    for (const t of [this.main, this.lit, this.aoA, this.aoB, this.haloA, this.haloB, this.rays, this.raysB, this.streak, this.streakB, ...this.down, ...this.up]) {
+    for (const t of [this.main, this.lit, this.veil, this.aoA, this.aoB, this.haloA, this.haloB, this.rays, this.raysB, this.streak, this.streakB, ...this.down, ...this.up]) {
       t?.depthTexture?.dispose();
       t?.dispose();
     }
@@ -375,6 +393,7 @@ void main(){
     depth.magFilter = NearestFilter;
     this.main = new WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, depthTexture: depth, samples });
     this.lit = new WebGLRenderTarget(w, h, opts);
+    this.veil = new WebGLRenderTarget(w, h, opts);
     const hw = Math.ceil(w / 2);
     const hh = Math.ceil(h / 2);
     this.aoA = new WebGLRenderTarget(hw, hh, opts);
@@ -409,7 +428,7 @@ void main(){
     renderer.compile(scene, camera);
     renderer.setRenderTarget(this.lit);
     renderer.compile(fxScene, camera);
-    for (const material of [this.mAo, this.mAoBlur, this.mShare, this.mHalo, this.mApply, this.mDown, this.mUp, this.mStreak, this.mRays, this.mSmear]) {
+    for (const material of [this.mAo, this.mAoBlur, this.mShare, this.mHalo, this.mApply, this.mVeil, this.mDown, this.mUp, this.mStreak, this.mRays, this.mSmear]) {
       quad.material = material;
       renderer.compile(quad, this.ortho);
     }
@@ -422,6 +441,25 @@ void main(){
     this.quad.material = material;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.quad, this.ortho);
+  }
+
+  /** 뒤를 흐리는 것을 따로 한 장에 모아, 두 몸이 읽히게 걷어서 얹는다. 불꽃과 궤적은 그 위에 그린다. */
+  private mist(fxScene: Scene, camera: PerspectiveCamera): void {
+    const { renderer } = this;
+    const { mask } = camera.layers;
+    const alpha = renderer.getClearAlpha();
+    renderer.setRenderTarget(this.veil);
+    renderer.setClearAlpha(0);
+    renderer.clear(true, false, false);
+    renderer.setClearAlpha(alpha);
+    camera.layers.set(VEIL);
+    renderer.render(fxScene, camera);
+    camera.layers.mask = mask;
+    const { uniforms } = this.mVeil;
+    uniforms['tVeil']!.value = this.veil.texture;
+    uniforms['tWho']!.value = this.main.texture;
+    uniforms['tHalo']!.value = this.haloA.texture;
+    this.pass(this.mVeil, this.lit);
   }
 
   render(scene: Scene, fxScene: Scene, camera: PerspectiveCamera, time: number): void {
@@ -476,6 +514,7 @@ void main(){
     this.mApply.uniforms['tAo']!.value = this.aoA.texture;
     this.pass(this.mApply, this.lit);
 
+    this.mist(fxScene, camera);
     renderer.setRenderTarget(this.lit);
     renderer.render(fxScene, camera);
 

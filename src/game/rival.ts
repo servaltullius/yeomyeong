@@ -184,7 +184,7 @@ export class Rival {
   constructor(readonly kind: FoeKind, scene: Object3D, fx: Object3D, shared: DepthUniforms, private readonly wardrobe: Wardrobe) {
     const look = (this.look = LOOKS[kind]);
     this.armor = armorMaterial(look.armor);
-    const { material } = this.armor;
+    const { material, scrap } = this.armor;
     this.body = new Body(look.body, look.parts(), material);
     const rig = new Rig(this.body, look.rig);
     const weapon = new Mesh(weld(look.weapon()), material);
@@ -207,7 +207,7 @@ export class Rival {
     this.jets = new Flames(shared, new Color(...look.flame));
     look.jets(this.jets, this.body, rig);
     this.trail = new Trail(shared, new Color(...look.trail.color), look.trail.life);
-    this.debris = new Debris(scene, material, look.chips);
+    this.debris = new Debris(scene, scrap, look.chips);
     this.ghosts = look.ghost ? new Ghosts(shared, [...this.body.meshes, weapon, ...this.arms.meshes], new Color(...look.ghost)) : null;
     scene.add(this.body.group);
     fx.add(this.trail.mesh, ...this.jets.meshes);

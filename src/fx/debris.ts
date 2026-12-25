@@ -72,7 +72,8 @@ export class Debris {
   private readonly pieces: Piece[] = [];
   private head = 0;
 
-  constructor(private readonly scene: Object3D, material: Material, paints: readonly Paint[]) {
+  /** material은 떨어져 나간 조각의 겉이다. 뜯긴 부위도 떨어지는 순간부터 이것을 입는다. */
+  constructor(private readonly scene: Object3D, private readonly material: Material, paints: readonly Paint[]) {
     this.kinds = shards(paints).map((s) => {
       const mesh = herd(weld(s.toGeometry()), material, COUNT / KINDS);
       mesh.castShadow = true;
@@ -105,7 +106,7 @@ export class Debris {
   }
 
   /** 부위와 같은 것을 하나 만들어 날린다. 원래의 것은 그대로 둔다. material은 겉이 달라질 때만 준다. */
-  toss(part: Mesh, v: Vector3, spin: Vector3, burn = 0, material = part.material): void {
+  toss(part: Mesh, v: Vector3, spin: Vector3, burn = 0, material = this.material): void {
     part.updateWorldMatrix(true, false);
     if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere();
     const sphere = part.geometry.boundingSphere!;
