@@ -37,6 +37,8 @@ const TAUT = 0.975;
 const TIPTOE = 46;
 /** 심은 발이 적어 둔 발끝 방향과 발목 각을 따라가는 빠르기. */
 const PIVOT = 22;
+/** 떠 있던 발이 옮겨 딛지 않고 그 자리에 내려앉는 빠르기. */
+const TOUCHDOWN = 18;
 /**
  * 몸을 받치는 발이 몸무게보다 ahead(m) 넘게 앞에 남으면 발을 들어 몸 밑의 under(m)에 다시 딛는다. 두면 발끝에 매달려 뒤로 넘어가는 몸이 되고, 땅에 붙인 채 끌면 미끄러진다.
  * torso는 상체를 숙인 쪽으로 무게가 옮겨 가는 길이(m), seconds는 옮겨 딛는 시간, height는 드는 높이(m)와 옮기는 거리에 따라 더 드는 비율.
@@ -386,7 +388,13 @@ export class Actor {
       const f = this.feet[side];
       const w = this.want(side);
       errors[side] = Math.hypot(w.x - f.x, w.z - f.z) + Math.abs(wrapAngle(w.yaw - f.yaw)) * 1.6;
-      if (!f.stepping) continue;
+      if (!f.stepping) {
+        // 공중의 높이와 발목 각을 지닌 채 내려왔다. 걸음을 떼지 않아도 발바닥이 땅에 닿아야 한다
+        const k = follow(TOUCHDOWN, dt);
+        f.y = Math.min(f.y, lerp(f.y, w.y, k));
+        f.pitch = lerp(f.pitch, 0, k);
+        continue;
+      }
       f.t += dt / f.duration;
       const k = smooth(Math.min(f.t, 1));
       const lead = f.duration * (1 - Math.min(f.t, 1)) + 0.12;

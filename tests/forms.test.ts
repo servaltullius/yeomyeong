@@ -461,3 +461,17 @@ describe('두 몸의 사이', () => {
     expect(Math.min(...pushed.heavy)).toBeGreaterThan(3.5);
   });
 });
+
+describe('내려앉기', () => {
+  const soles = (a: Actor): number[] => (['footL', 'footR'] as const).flatMap((name) => TREAD.map((z) => a.spot(name, [0, -SOLE, z], new Vector3()).y));
+
+  it.each([0.3, 0.6, 1, 1.6])('%f초 떠오르다 제자리에 내려앉으면 두 발의 뒤꿈치와 발끝이 모두 땅에 닿는다', (seconds) => {
+    const r = facing('dawn', 60);
+    r.run(seconds, () => ({ rise: true }));
+    expect(r.hero.flying).toBe(true);
+    r.run(5, () => ({}), () => !r.hero.flying);
+    r.run(1);
+    expect(r.hero.flying).toBe(false);
+    for (const y of soles(r.hero)) expect(Math.abs(y - r.hero.position.y)).toBeLessThan(DOWN);
+  });
+});
