@@ -25,7 +25,7 @@ import { LORE } from '../lore';
 import { Actor } from '../mech/actor';
 import { Armory } from '../mech/armory';
 import { BR } from '../mech/brass';
-import { bendBy, type Beat } from '../mech/flinch';
+import { bendBy, dragBy, HEART, type Beat, type Bend } from '../mech/flinch';
 import { BLADE, HERO_BODY, HERO_RIG, heroBlade, heroParts } from '../mech/hero';
 import { CANNON } from '../mech/mounts';
 import { Rig } from '../mech/pose';
@@ -169,14 +169,14 @@ interface Dent extends Beat {
   bear?: readonly [power: number, hold: number];
 }
 const DENT: Record<Strike | 'kick' | 'shell' | 'rail' | 'torpedo', Dent> = {
-  rise: { weight: 1, snap: 0.05, back: 0.34 },
-  sweep: { weight: 1.25, snap: 0.05, back: 0.4 },
-  veer: { weight: 1.2, snap: 0.05, back: 0.38 },
-  thrust: { weight: 1.7, snap: 0.05, back: 0.5, bear: [0.24, 0.16] },
-  crash: { weight: 2, snap: 0.06, back: 0.6, bear: [0.4, 0.24] },
-  plunge: { weight: 2.2, snap: 0.06, back: 0.66, bear: [0.46, 0.28] },
-  flash: { weight: 2.3, snap: 0.07, back: 0.75, bear: [0.5, 0.34] },
-  kick: { weight: 2.1, snap: 0.06, back: 0.62, bear: [0.4, 0.22] },
+  rise: { weight: 1, snap: 0.05, back: 0.54 },
+  sweep: { weight: 1.25, snap: 0.05, back: 0.62 },
+  veer: { weight: 1.2, snap: 0.05, back: 0.58 },
+  thrust: { weight: 1.7, snap: 0.05, back: 0.64, bear: [0.24, 0.16] },
+  crash: { weight: 2, snap: 0.06, back: 0.78, bear: [0.4, 0.24] },
+  plunge: { weight: 2.2, snap: 0.06, back: 0.86, bear: [0.46, 0.28] },
+  flash: { weight: 2.3, snap: 0.07, back: 0.95, bear: [0.5, 0.34] },
+  kick: { weight: 2.1, snap: 0.06, back: 0.78, bear: [0.4, 0.22] },
   shell: { weight: 1.6, snap: 0.06, back: 0.5, bear: [0.22, 0.14] },
   rail: { weight: 1.5, snap: 0.06, back: 0.5, bear: [0.22, 0.14] },
   torpedo: { weight: 0.8, snap: 0.05, back: 0.36 },
@@ -202,6 +202,15 @@ interface Cut {
   normal: Vector3;
   length: number;
   heat: number;
+}
+
+/** 옆으로 벤 칼이 그리는 몸을 베어 가는 쪽으로 끄는 빠르기(m/s)와 그것이 잦아드는 빠르기. 규칙의 몸은 옆으로 밀리지 않는다. */
+const SWEPT = { light: 8, heavy: 14, fade: 5 };
+/** 몸이 받은 힘. edge는 칼날이 몸을 가로지른 쪽과 정도(길이 0~1)이고, 부딪힌 것이면 없다. push는 밀린 쪽이다. 모두 세계 좌표다. */
+interface Shove {
+  edge: Vector3 | null;
+  push: Vector3;
+  at: Vector3;
 }
 
 /** 규칙에서 일어난 일을 그림, 소리, 카메라로 바꾼다. */
@@ -302,7 +311,9 @@ export class Show {
   /** 돌격 분사가 터진 뒤 남은 기세(0~1). */
   private rush = 0;
   /** 상대를 마지막으로 친 힘과 자리. 무너지고 쓰러질 때 그쪽으로 꺾인다. */
-  private struck: { dir: Vector3; at: Vector3 } | null = null;
+  private struck: Shove | null = null;
+  /** 옆으로 벤 칼에 상대의 그리는 몸이 끌리는 빠르기. */
+  private readonly swept = new Vector3();
   /** 상대의 버티는 힘이 깎인 정도(0~1). */
   private tired = 0;
   private readonly feet = new Map<string, Vector3>();
@@ -513,6 +524,7 @@ export class Show {
     this.light = this.radial = this.split = this.cool = this.hold = this.hush = this.burst = this.rush = 0;
     this.feet.clear();
     this.struck = null;
+    this.swept.set(0, 0, 0);
     this.tired = 0;
     this.best = this.hurtCount = 0;
     this.hurtAt = this.brokeAt = this.readAt = this.firedAt = -Infinity;
@@ -787,7 +799,7 @@ export class Show {
         chase.punch(lerp(-30, -96, e.weight));
         this.split = lerp(0.005, 0.014, e.weight);
         this.radial = lerp(0.015, 0.055, e.weight);
-        this.bend(this.hero, e.force, e.at, 0.65 + e.weight * 0.65, { snap: 0.05, back: 0.26 + e.weight * 0.3 });
+        this.bend(this.hero, { edge: null, push: e.force, at: e.at }, 0.65 + e.weight * 0.65, { snap: 0.05, back: 0.26 + e.weight * 0.3 });
         if (e.weight > 0.6) chase.bear(() => this.hero.heart(new Vector3()), 0.3 + e.weight * 0.2, 0.3);
         this.fault = e.fault;
         if (e.stake) hud.say(slip(e.fault));
@@ -1141,7 +1153,7 @@ export class Show {
         break;
       case 'kick':
         this.clash(e.who, e.at, e.dir, true, false);
-        if (e.who === 'foe') this.dent('kick', e.dir, e.at.clone().setY(this.foe.position.y + BELLY));
+        if (e.who === 'foe') this.dent('kick', e.dir, e.at);
         else this.squad.jar(e.at, e.dir, 1.6);
         this.hear('hit', 1.8, e.at);
         hud.teach('kick');
@@ -1651,9 +1663,9 @@ export class Show {
       if (Math.random() < 0.3 || heavy) this.chips(who).scatter(at, back, heavy ? 12 : 1, 18, [0.12, heavy ? 0.7 : 0.34]);
       if (who === 'foe') {
         // 작은 탄에 무너져도 그 탄이 밀던 쪽으로 무너진다
-        this.struck = { dir: dir.clone(), at: at.clone() };
+        this.struck = { edge: null, push: dir.clone(), at: at.clone() };
         if (kind === 'shell' || kind === 'rail' || kind === 'torpedo') this.dent(kind, dir, at);
-        else if (this.foe.rig.flinch.size < PELT.under) this.bend(this.foe, dir, at, Math.min(e.damage / PELT.per, PELT.most), PELT);
+        else if (this.foe.rig.flinch.size < PELT.under) this.bend(this.foe, { edge: null, push: dir, at }, Math.min(e.damage / PELT.per, PELT.most), PELT);
       }
       if (who === 'troop' && heavy) this.squad.jar(at, dir, 1);
       if (kind !== 'rail') return;
@@ -1667,7 +1679,7 @@ export class Show {
     this.shove(dir, heavy ? 44 : 7, 1.4);
     if (!heavy) return;
     this.split = Math.max(this.split, 0.006);
-    this.bend(this.hero, dir, at, 0.8, { snap: 0.05, back: 0.32 });
+    this.bend(this.hero, { edge: null, push: dir, at }, 0.8, { snap: 0.05, back: 0.32 });
   }
 
   /** 이 몸에서 떨어지는 쇳조각. */
@@ -1721,34 +1733,55 @@ export class Show {
     this.dent(e.move, e.dir, e.at);
   }
 
-  /** 맞은 몸을 꺾는다. dir은 힘이 가는 쪽, at은 맞은 자리이고 둘 다 세계 좌표다. */
-  private bend(actor: Actor, dir: Vector3, at: Vector3, weight: number, beat: Beat): void {
-    actor.rig.flinch.take(bendBy(actor.inward(dir.clone().normalize()), actor.inward(at.clone().sub(actor.position)), weight), beat);
+  /** 맞은 몸을 꺾는다. */
+  private bend(actor: Actor, by: Shove, weight: number, beat: Beat): void {
+    actor.rig.flinch.take(this.bent(actor, by, weight), beat);
   }
 
-  /** 상대가 맞았다. 무기가 지나가는 쪽에, 여명에게서 밀려나는 힘을 싣는다. */
+  /** 받은 힘이 그 몸을 꺾는 모양. */
+  private bent(actor: Actor, { edge, push, at }: Shove, weight: number): Bend {
+    const spot = actor.inward(at.clone().sub(actor.position));
+    // 무릎을 꿇었으면 심장도 낮다. 맞은 높이는 지금의 몸에 견준다
+    spot.y *= HEART / Math.max(actor.heart(new Vector3()).y - actor.position.y, 1);
+    const force = actor.inward(push.clone().normalize());
+    return edge ? dragBy(actor.inward(edge.clone()), force, spot, weight) : bendBy(force, spot, weight);
+  }
+
+  /** 상대가 맞았다. 칼날은 지나가는 쪽으로 몸을 끌고, 찌르거나 박힌 것은 몸을 민다. */
   private dent(by: keyof typeof DENT, dir: Vector3, at: Vector3): void {
     const { weight, bear, ...beat } = DENT[by];
-    const away = this.foe.position.clone().sub(this.hero.position).setY(0).normalize();
-    const force = dir.clone().normalize().add(away).normalize();
-    this.struck = { dir: force, at: at.clone() };
-    this.bend(this.foe, force, at, weight * (1 + this.tired * TIRED), beat);
+    this.struck = this.shoved(by, dir, at);
+    const { edge } = this.struck;
+    if (edge && by !== 'flash') this.swept.addScaledVector(edge.clone().setY(0), bear ? SWEPT.heavy : SWEPT.light);
+    this.bend(this.foe, this.struck, weight * (1 + this.tired * TIRED), beat);
     if (bear) this.chase.bear(() => this.foe.heart(new Vector3()), ...bear);
+  }
+
+  /** 무엇에 맞았느냐에 따라 상대가 받는 힘. */
+  private shoved(by: keyof typeof DENT, dir: Vector3, at: Vector3): Shove {
+    const away = this.foe.position.clone().sub(this.hero.position).setY(0).normalize();
+    if (by === 'shell' || by === 'rail' || by === 'torpedo') return { edge: null, push: dir.clone(), at: at.clone() };
+    // 모아치기는 이미 뚫고 지나간 뒤다. 여명이 어디에 서 있든 벤 쪽으로 끌려간다
+    if (by === 'flash') return { edge: dir.clone(), push: dir.clone(), at: at.clone() };
+    // 찌르고 차는 것은 배에 꽂힌다
+    if (by === 'thrust' || by === 'kick') return { edge: null, push: away, at: at.clone().setY(this.foe.position.y + BELLY) };
+    // 칼끝은 닿는 순간 앞으로도 나아간다. 몸을 끌고 가는 것은 그것을 뺀 나머지, 곧 화면에서 베어 가는 쪽이다
+    const edge = dir.clone().addScaledVector(away, -dir.dot(away));
+    return { edge, push: away, at: at.clone() };
   }
 
   /** 상대가 무너지거나 쓰러진다. 마지막으로 맞은 쪽으로 크게 꺾인다. */
   private ruin(how: 'break' | 'last'): void {
     const { weight, bear, ...beat } = RUIN[how];
     const heart = this.foe.heart(new Vector3());
-    const { dir, at } = this.struck ?? { dir: this.foe.position.clone().sub(this.hero.position).setY(0).normalize(), at: heart };
-    this.bend(this.foe, dir, at, weight, beat);
+    this.bend(this.foe, this.struck ?? { edge: null, push: this.foe.position.clone().sub(this.hero.position).setY(0), at: heart }, weight, beat);
     this.chase.bear(() => this.foe.heart(new Vector3()), ...bear);
   }
 
   /** 칼을 박은 여명의 몸. 멈춘 동안 무게를 싣고 파고들었다가, 뚫고 나가며 한 번 되튄다. */
   private dig(power: number): void {
     const k = clamp(power, 0.5, 1.5);
-    const rest = { twist: 0, lean: 0, high: 0.5, x: 0 };
+    const rest = { twist: 0, lean: 0, high: 0.5, x: 0, toss: 0 };
     this.hero.rig.flinch.take({ ...rest, pitch: 9 * k, z: 0.7 * k, sink: 0.75 * k, arm: 10 * k }, {
       snap: 0.07, back: 0.3,
       then: { bend: { ...rest, pitch: -6 * k, z: -0.45 * k, sink: 0.3 * k, arm: 22 * k }, beat: { snap: 0.1, back: 0.34 } },
@@ -1908,12 +1941,11 @@ export class Show {
   /** 뜯기는 몸. 부품이 붙들린 채 여명 쪽으로 딸려 왔다가, 떨어져 나가는 순간 반대로 튕긴다. 온전히 가르면 벤 쪽으로 한 번에 꺾인다. */
   private wrench(at: Vector3, dir: Vector3, clean: boolean): void {
     const { weight, bear, ...beat } = clean ? RUIN.part : RUIN.pull;
-    if (clean) this.bend(this.foe, dir, at, weight, beat);
+    if (clean) this.bend(this.foe, { edge: null, push: dir, at }, weight, beat);
     else {
       const pull = this.hero.position.clone().sub(this.foe.position).setY(0).normalize();
-      const local = this.foe.inward(at.clone().sub(this.foe.position));
       const { weight: more, snap, back } = RUIN.part;
-      this.foe.rig.flinch.take(bendBy(this.foe.inward(pull.clone()), local, weight), { ...beat, then: { bend: bendBy(this.foe.inward(pull.clone().negate()), local, more), beat: { snap, back } } });
+      this.bend(this.foe, { edge: null, push: pull, at }, weight, { ...beat, then: { bend: this.bent(this.foe, { edge: null, push: pull.clone().negate(), at }, more), beat: { snap, back } } });
       this.shove(pull.addScaledVector(UP, 0.35), 58, 1.6);
     }
     this.chase.bear(() => at, ...bear);
@@ -1996,8 +2028,10 @@ export class Show {
   /** 땅에 닿은 채 미끄러지는 발이 눈을 갈아엎고, 드러난 돌에서 불꽃이 튄다. */
   private scrape(actor: Actor, heavy: boolean, dt: number): void {
     const who = actor === this.hero ? 'hero' : 'foe';
+    // 스스로 걸을 때는 빨라야 긁지만, 맞아서 밀려나는 발은 느려도 긁는다
+    const slow = actor.shoved.length() > 2 ? 3 : 10;
     for (const side of SIDES) {
-      const foot = actor.rig.joint(`foot${side}`).p;
+      const foot = actor.rig.seen(`foot${side}`).p;
       const [x, z] = actor.toWorld(foot.x, foot.z);
       const at = this.under(new Vector3(x, actor.position.y, z));
       const key = `${who}${side satisfies Side}`;
@@ -2006,8 +2040,8 @@ export class Show {
       if (!last || foot.y > 1.5 || !this.low(actor.position, 0.5)) continue;
       const move = at.clone().sub(last);
       const speed = move.length() / dt;
-      if (speed < 10 || speed > 200) continue;
-      const k = clamp((speed - 8) / 30, 0, 1);
+      if (speed < slow || speed > 200) continue;
+      const k = clamp((speed - slow + 2) / 30, 0, 1);
       const share = k * clamp(dt * 60, 0.3, 1.5);
       const dir = move.normalize();
       this.sparks.burst({ at, dir: dir.clone().addScaledVector(UP, 0.45), spread: 0.55, count: Math.round((heavy ? 7 : 4) * share), speed: [speed * 0.3, speed * 1.1], life: [0.2, 0.75], size: [0.03, heavy ? 0.1 : 0.075], color: HOT });
@@ -2026,8 +2060,9 @@ export class Show {
     }
     // 맞은 몸은 세상이 멈춘 동안에도 꺾인다. 휘두르는 칼은 판정이 지나는 자리에 그대로 그린다
     this.tired = battle.foe.mode === 'stagger' ? 0 : clamp(1 - battle.foe.poise / battle.foe.guard, 0, 1);
-    this.hero.flinch(real, stepped, battle.hero.mode === 'attack' || battle.hero.mode === 'kick');
-    this.foe.flinch(real, stepped, battle.foe.mode === 'attack');
+    this.swept.multiplyScalar(Math.exp(-SWEPT.fade * stepped));
+    this.hero.flinch(real, stepped, battle.hero.mode === 'attack' || battle.hero.mode === 'kick', this.floor(this.hero.position));
+    this.foe.flinch(real, stepped, battle.foe.mode === 'attack', this.floor(this.foe.position), battle.foeSlide, this.swept);
     this.squad.update(stepped, battle.troops.list, real);
     this.sights.update(battle.troops.list.flatMap((t) => this.sight(t) ?? []));
     this.view.town.update(stepped);

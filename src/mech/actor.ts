@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp, DEG, follow, lerp, smooth, wrapAngle } from '../core/math';
-import { blendPose, copyPose, SOLE, STAND, type Clip, type Pose, type Rig } from './pose';
+import { blendPose, copyPose, SOLE, STAND, type Clip, type Pose, type Rig, type Slide } from './pose';
 import { Swing } from './swing';
 import type { Vec3 } from '../geo/solid';
 import { SIDES, type Body, type BoneName, type Side } from './skeleton';
@@ -44,6 +44,12 @@ const PIVOT = 22;
 const RESET = { ahead: 1.3, under: 0.3, torso: 1.4, seconds: 0.12, height: 0.35, rise: 0.16 };
 
 /** 세계 안에 선 기체 하나. 자세를 고르고, 발을 땅에 심고, 뼈대에 입힌다. */
+/** 밀려나는 몸을 그릴 때 디딘 발이 몸을 따라 끌려가는 비율과 끌려가는 가장 먼 거리(m), 옮겨 딛는 발이 가장 낮게 끌리는 빠르기(m/s)와 그때 드는 높이의 비율, 밀림이 잦아든 뒤 다시 발을 다 들기까지의 시간(초). */
+const SCRAPE = { along: 0.85, far: 1.4, full: 5, height: 0.25, tired: 1.5 };
+/** 옆으로 벤 칼에 그리는 몸이 두 발째 끌려가는 가장 먼 거리(m)와, 골반이 두 발 위로 옮겨 가는 빠르기, 칼을 규칙의 자리에 둘 때 골반이 돌아오는 빠르기, 떠 있는 몸이 돌아오는 빠르기. */
+const STRAY = { far: 2.2, follow: 18, grip: 7, drift: 1.4 };
+const STILL = new Vector3();
+
 export class Actor {
   readonly position = new Vector3();
   readonly velocity = new Vector3();
@@ -61,6 +67,13 @@ export class Actor {
   /** 동작을 재생하는 빠르기. */
   pace = 1;
   onFoot: (e: FootEvent) => void = () => {};
+  /** 부딪혀 밀려나는 빠르기(m/s)와, 그 때문에 그리는 발이 규칙의 발에서 끌려간 자리. 그림에만 쓴다. */
+  readonly shoved = new Vector3();
+  private readonly dragged = { L: new Vector3(), R: new Vector3() };
+  /** 옆으로 벤 칼에 그리는 두 발과 골반이 규칙의 몸에서 끌려간 자리. 규칙의 몸은 옆으로 밀리지 않으므로 골반도 함께 옮겨야 허리만 꺾인 몸이 되지 않는다. */
+  private readonly strayed = { L: new Vector3(), R: new Vector3(), hips: new Vector3() };
+  /** 발이 땅에 붙어 끌리는 정도(0~1). */
+  private heavy = 0;
   clip: Clip | null = null;
   clipTime = 0;
   private readonly from: Pose = { ...STAND };
@@ -95,7 +108,14 @@ export class Actor {
     this.lastSide = 'R';
     this.aloft = false;
     for (const pose of [this.slack, this.drawn]) copyPose(STAND, pose);
-    for (const side of SIDES) this.plant(side);
+    for (const side of SIDES) {
+      this.plant(side);
+      this.dragged[side].set(0, 0, 0);
+      this.strayed[side].set(0, 0, 0);
+    }
+    this.strayed.hips.set(0, 0, 0);
+    this.shoved.set(0, 0, 0);
+    this.heavy = 0;
     this.rig.reset(this.pose);
   }
 
@@ -251,10 +271,52 @@ export class Actor {
     this.rig.apply(p, dt, new Vector3(v.x * c - v.z * s, v.y, v.x * s + v.z * c));
   }
 
-  /** 맞아서 꺾인 몸을 그린다. real은 실제로 흐른 시간, world는 게임이 흐른 시간이고, gripped면 칼은 규칙의 자리에 둔다. */
-  flinch(real: number, world: number, gripped: boolean): void {
+  /**
+   * 맞아서 꺾인 몸을 그린다. real은 실제로 흐른 시간, world는 게임이 흐른 시간이고, gripped면 칼은 규칙의 자리에 둔다.
+   * floor는 몸 아래 땅의 높이, pushed는 규칙의 몸이 부딪혀 밀려나는 빠르기, swept는 옆으로 벤 칼이 그리는 몸만 끄는 빠르기다.
+   */
+  flinch(real: number, world: number, gripped: boolean, floor = 0, pushed: Vector3 = STILL, swept: Vector3 = STILL): void {
+    const free = Math.max(this.pose.air, this.lift);
     this.rig.flinch.step(real, world, gripped);
-    this.rig.draw(Math.max(this.pose.air, this.lift));
+    this.scrape(world, free, pushed, swept);
+    // 두 발이 끌려간 자리의 가운데로 골반을 옮긴다
+    const { L, R, hips } = this.strayed;
+    hips.lerp(gripped ? STILL : L.clone().add(R).multiplyScalar(0.5), follow(gripped ? STRAY.grip : STRAY.follow, world));
+    // 기체 기준 점은 허리 높이를 축으로 돌아 세계에 놓인다
+    const up = this.inward(new Vector3(0, 1, 0));
+    this.rig.draw(real, free, { up, off: this.position.y - floor + WAIST * (1 - up.y) }, this.slide(free));
+  }
+
+  /** 디딘 발은 밀려나는 몸을 따라 땅을 긁는다. 다음 걸음을 옮기는 동안 규칙의 발로 돌아온다. */
+  private scrape(dt: number, free: number, pushed: Vector3, swept: Vector3): void {
+    this.shoved.copy(pushed).add(swept).setY(0);
+    this.heavy = Math.max(this.heavy - dt / SCRAPE.tired, clamp(this.shoved.length() / SCRAPE.full, 0, 1));
+    for (const side of SIDES) {
+      const f = this.feet[side], drag = this.dragged[side], stray = this.strayed[side];
+      if (free > 0.5) {
+        drag.multiplyScalar(1 - follow(16, dt));
+        stray.addScaledVector(swept, dt).clampLength(0, STRAY.far).multiplyScalar(1 - follow(STRAY.drift, dt));
+      } else if (f.stepping) {
+        const left = Math.max(1 - dt / (f.duration * Math.max(1 - f.t, 0) + dt || 1), 0);
+        drag.multiplyScalar(left);
+        stray.multiplyScalar(left);
+      } else {
+        drag.addScaledVector(pushed, SCRAPE.along * dt).setY(0).clampLength(0, SCRAPE.far);
+        stray.addScaledVector(swept, dt).clampLength(0, STRAY.far);
+      }
+    }
+  }
+
+  /** 그리는 발과 골반이 규칙의 몸에서 벗어난 만큼(기체 기준)과 발을 드는 높이의 비율. 벗어나지 않았으면 null. */
+  private slide(free: number): Slide | null {
+    const low = lerp(1, SCRAPE.height, this.heavy * (1 - free));
+    const { dragged, strayed } = this;
+    if (low > 0.99 && [dragged.L, dragged.R, strayed.L, strayed.R, strayed.hips].every((v) => v.length() < 0.01)) return null;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const local = (v: Vector3): Vector3 => new Vector3(v.x * c - v.z * s, 0, v.x * s + v.z * c);
+    // 떠 있는 몸의 발은 땅이 아니라 골반을 따라간다
+    const foot = (side: Side): Vector3 => local(dragged[side].clone().multiplyScalar(1 - free).add(strayed[side].clone().lerp(strayed.hips, free)));
+    return { L: foot('L'), R: foot('R'), hips: local(strayed.hips), low };
   }
 
   /** 적어 둔 발놀림대로 딛는다. 뗀 발은 자세를 따라가고, 심은 발은 몸이 지나가도 그 자리를 지킨다. */

@@ -310,9 +310,9 @@ describe('꺾이는 몸', () => {
     expect(new Vector3(x, 0, z).normalize().dot(foe.inward(push.clone()))).toBeGreaterThan(0.9);
   });
 
-  it('연출을 돌리든 말든 싸움의 결과가 같다', async () => {
+  it.each(['mute', 'after'] as const)('%s: 연출을 돌리든 말든 싸움의 결과가 같다', async (kind) => {
     const play = async (shown: boolean): Promise<number[]> => {
-      const { show, battle, frame } = await stage();
+      const { show, battle, frame } = await stage(kind);
       for (let i = 0; i < 600; i++) {
         const intent = { slash: i % 24 === 0, mx: Math.sin(i / 50), mz: 1 };
         if (shown) frame(1 / 120, intent);

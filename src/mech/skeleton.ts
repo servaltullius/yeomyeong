@@ -8,6 +8,8 @@ import type { Vec3 } from '../geo/solid';
  */
 export const SIDES = ['L', 'R'] as const;
 export type Side = (typeof SIDES)[number];
+/** 땅에서 발목까지. */
+export const SOLE = 1.08;
 
 export type BoneName =
   | 'root' | 'hips' | 'waist' | 'chest' | 'core' | 'head' | 'pack' | 'skirtB'

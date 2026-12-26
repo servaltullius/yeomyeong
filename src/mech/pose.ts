@@ -1,7 +1,10 @@
-import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { clamp, DEG, EASE, lerp, Spring, type EaseName } from '../core/math';
+import { Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
+import { clamp, DEG, EASE, follow, lerp, Spring, type EaseName } from '../core/math';
 import { Flinch } from './flinch';
-import { SIDES, type Body, type BoneName, type Side } from './skeleton';
+import { outline, settle, sunk, type Aside, type Bent, type Bulk, type Ground } from './settle';
+import { SIDES, SOLE, type Body, type BoneName, type Side } from './skeleton';
+
+export { SOLE } from './skeleton';
 
 /**
  * 자세는 숫자 묶음 하나다. 칼은 가슴 앞 공간에서 손잡이 자리와 칼끝 방향으로 적고, 팔은 칼을 따라간다.
@@ -152,8 +155,13 @@ export interface RigSpec {
 const PALM = 0.9;
 /** 꺾인 몸을 그릴 때 손이 손잡이에서 이만큼까지는 더 벌어져도 된다. */
 const SLIP = 0.2;
-/** 땅에서 발목까지. */
-export const SOLE = 1.08;
+/** 꺾인 몸의 어긋난 곳을 되돌리는 횟수. 골반을 당기면 팔과 자루도 움직이므로 몇 번 되풀이한다. */
+const SETTLE = 7;
+/** 비켜 든 무기가 제자리로 돌아오는 빠르기와, 다 돌아왔다고 보는 각도(라디안)와 거리(m). */
+const ASIDE = { rate: 12, done: 0.01 };
+
+/** 그리는 두 발과 골반이 규칙의 몸에서 벗어난 만큼(기체 기준)과, 발을 들고 젖히는 비율. */
+export interface Slide extends Readonly<Record<Side | 'hips', Vector3>> { low: number }
 
 export class Rig {
   /** 칼은 손이 아니라 기체에 달고, 손이 칼을 쥔다. 화면에 그리는 자리다. */
@@ -166,6 +174,10 @@ export class Rig {
   private readonly ruled: Frames = new Map();
   private readonly shown: Frames = new Map();
   private frames = this.ruled;
+  /** 지금 화면에 규칙의 자세가 아니라 그리는 자세가 있나. */
+  private apart = false;
+  /** 그리는 무기를 비켜 든 것. 장마다 앞 장의 것에서 이어 푼다. 처음부터 다시 풀면 다리의 어느 쪽으로 비킬지가 장마다 바뀌어 무기가 튄다. */
+  private readonly aside: Aside = { turn: new Quaternion(), shift: new Vector3() };
   private readonly last: Pose = { ...STAND };
   private readonly felt = { ...STILL };
   private readonly springs = {
@@ -175,6 +187,8 @@ export class Rig {
   private readonly lastVel = new Vector3();
   private readonly tmp = { m: new Matrix4(), q: new Quaternion(), a: new Vector3(), b: new Vector3(), c: new Vector3(), d: new Vector3() };
   private readonly q0 = new Quaternion();
+  /** 마지막으로 푼 두 발이 디딜 자리까지 모자란 만큼. */
+  private readonly short = { L: new Vector3(), R: new Vector3() };
   private kick = 0;
   private warm = false;
   /** 왼팔이 겨누는 곳(기체 기준 방향)과 겨눈 정도(0~1). 쏠 때마다 팔이 한 번 튄다. */
@@ -196,6 +210,8 @@ export class Rig {
     this.warm = false;
     Object.assign(this.felt, STILL);
     this.frames = this.ruled;
+    this.apart = false;
+    this.rest();
     this.solve(pose);
     this.held.p.copy(this.weapon.position);
     this.held.q.copy(this.weapon.quaternion);
@@ -249,7 +265,7 @@ export class Rig {
 
   /** 화면에 그린 뼈의 자리(기체 기준). */
   seen(name: BoneName): Readonly<Frame> {
-    return (this.flinch.on ? this.shown : this.ruled).get(name)!;
+    return (this.apart ? this.shown : this.ruled).get(name)!;
   }
 
   private frame(name: BoneName): Frame {
@@ -332,33 +348,74 @@ export class Rig {
     this.dress();
   }
 
-  /** 맞은 몸이 꺾여 있으면 그 모양으로 다시 그린다. free는 땅을 딛지 않은 정도다. */
-  draw(free: number): void {
-    if (!this.flinch.on) return;
-    const { grip } = this.flinch;
-    const most = this.slip(this.held) + SLIP;
+  /**
+   * 그리는 몸이 규칙의 몸과 달라야 하면 다시 그린다. 맞아서 꺾였거나, 밀려나며 발이 끌리거나(slide), 떠 있는 몸이 늘어뜨린 무기가 땅에 묻힐 때다.
+   * dt는 실제로 흐른 시간, free는 땅을 딛지 않은 정도다.
+   */
+  draw(dt: number, free: number, ground: Ground, slide: Slide | null): void {
+    const { held, bulk, flinch: { grip, on } } = this;
+    const { turn, shift } = this.aside;
+    turn.slerp(this.q0.identity(), follow(ASIDE.rate, dt));
+    shift.multiplyScalar(1 - follow(ASIDE.rate, dt));
+    if (!on && !slide && turn.angleTo(this.q0) + shift.length() < ASIDE.done && !sunk({ held, bulk, ground, free, grip })) {
+      if (this.apart) this.dress();
+      this.apart = false;
+      this.rest();
+      return;
+    }
+    const most = this.slip(held) + SLIP;
     this.frames = this.shown;
-    this.bend(free, 1);
+    this.apart = true;
+    let aside = this.aside;
+    const bend = (share: number): void => { aside = this.bend({ ruled: this.ruled, shown: this.shown, held, weapon: this.grasp, short: this.short, bulk, offGrip: this.spec.offGrip, ground, free, grip }, slide, share); };
+    bend(1);
     if (grip > 0 && this.slip(this.grasp) > most) {
       // 다 꺾이면 붙들어 둔 칼에 팔이 닿지 않는다. 손이 칼을 놓치지 않는 데까지만 꺾는다
       let [low, high] = [0, 1];
       for (let i = 0; i < 5; i++) {
         const mid = (low + high) / 2;
-        this.bend(free, mid);
+        bend(mid);
         if (this.slip(this.grasp) > most) high = mid;
         else low = mid;
       }
-      this.bend(free, low);
+      bend(low);
     }
+    turn.copy(aside.turn);
+    shift.copy(aside.shift);
     this.dress();
     this.frames = this.ruled;
   }
 
-  /** 마지막 자세를 share만큼 꺾어 다시 푼다. */
-  private bend(free: number, share: number): void {
+  /** 비켜 든 무기를 제자리에 둔다. */
+  private rest(): void {
+    this.aside.turn.identity();
+    this.aside.shift.set(0, 0, 0);
+  }
+
+  /** 마지막 자세를 share만큼 꺾어 다시 푼다. 무기를 비켜 든 것을 돌려준다. */
+  private bend(bent: Bent, slide: Slide | null, share: number): Aside {
     const pose = { ...this.last };
-    this.flinch.apply(pose, free, share);
-    this.solve(pose, this.flinch.grip);
+    const aside = { turn: this.aside.turn.clone(), shift: this.aside.shift.clone() };
+    if (slide) {
+      pose.px += slide.hips.x * share;
+      pose.pz += slide.hips.z * share;
+      for (const [side, x, y, z, tip] of [['L', 'lx', 'ly', 'lz', 'lp'], ['R', 'rx', 'ry', 'rz', 'rp']] as const) {
+        pose[x] += slide[side].x;
+        pose[z] += slide[side].z;
+        pose[y] *= slide.low;
+        pose[tip] *= slide.low;
+      }
+    }
+    this.flinch.apply(pose, bent.free, share);
+    this.solve(pose, bent.grip, aside);
+    for (let i = 0; i < SETTLE && settle(bent, pose, aside); i++) this.solve(pose, bent.grip, aside);
+    return aside;
+  }
+
+  /** 쥔 무기의 윤곽. 무기를 갈아 끼우면 그 모양을 따른다. */
+  private get bulk(): Bulk {
+    const [mesh] = this.weapon.children;
+    return mesh instanceof Mesh ? outline(mesh.geometry) : [];
   }
 
   /** 그리는 칼의 자리. */
@@ -374,8 +431,8 @@ export class Rig {
     return Math.max(right, this.frame('handL').p.distanceTo(a.set(0, this.spec.offGrip, 0).applyQuaternion(q).add(p)));
   }
 
-  /** 자세를 뼈의 자리로 푼다. grip만큼은 칼을 규칙의 자리에 붙들어 두고, 두 팔이 따라간다. */
-  private solve(pose: Pose, grip = 0): void {
+  /** 자세를 뼈의 자리로 푼다. aside만큼 무기를 비켜 들고, grip만큼은 칼을 규칙의 자리에 붙들어 두고, 두 팔이 따라간다. */
+  private solve(pose: Pose, grip = 0, aside: Aside | null = null): void {
     const { body, q0, felt } = this;
     const { swayX: sx, swayZ: sz, wingX: wx, wingZ: wz, lift } = felt;
     const dims = body.proportions;
@@ -399,7 +456,10 @@ export class Rig {
     const edge = down.multiplyScalar(Math.cos(ro)).addScaledVector(turn, Math.sin(ro)).normalize();
     dir.applyQuaternion(chest.q);
     edge.applyQuaternion(chest.q);
-    const palm = new Vector3(pose.gx, pose.gy + 1.6, pose.gz).applyQuaternion(chest.q).add(chest.p);
+    if (aside) for (const v of [dir, edge]) v.applyQuaternion(aside.turn);
+    const palm = new Vector3(pose.gx, pose.gy + 1.6, pose.gz);
+    if (aside) palm.add(aside.shift);
+    palm.applyQuaternion(chest.q).add(chest.p);
     this.weapon.position.copy(palm);
     this.tmp.m.makeBasis(new Vector3().crossVectors(dir, edge), dir, edge);
     this.weapon.quaternion.setFromRotationMatrix(this.tmp.m);
@@ -515,5 +575,6 @@ export class Rig {
     this.limb(`thigh${side}`, `shin${side}`, joint, ankle, knee, lt, ls, 1);
     const shin = this.frame(`shin${side}`);
     foot.p.copy(new Vector3(0, -ls, 0).applyQuaternion(shin.q)).add(shin.p);
+    this.short[side].subVectors(ankle, foot.p);
   }
 }
