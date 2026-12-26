@@ -407,7 +407,7 @@ describe('칼의 계열', () => {
     const by = (key: keyof EdgeSpec) => (['mute', 'dawn', 'after'] as const).map((line) => EDGES[line][key] as number);
     for (const key of ['rest', 'crush', 'bite'] as const) expect(by(key), key).toEqual([...by(key)].sort((a, b) => b - a));
     expect(by('pace')).toEqual([...by('pace')].sort((a, b) => a - b));
-    for (const line of LINES) expect(EDGES[line].combo.at(-1)!.clip.name).toBe('crash');
+    for (const line of LINES) expect(EDGES[line].combo.at(-1)!.name).toBe('crash');
   });
 });
 
@@ -443,6 +443,23 @@ describe('이어지는 손', () => {
 });
 
 describe('화면 빠르기', () => {
+  // 칼이 박혀 멈출 때 그 화면의 남은 시간을 버리면, 화면이 느릴수록 많이 버려서 여러 번 이을수록 어긋난다
+  it.each(['dawn', 'mute', 'after'] as const)('%s: 다섯 번을 이어 눌러도 초당 30장과 60장에서 같은 칼이 같은 만큼 벤다', (edge) => {
+    for (const gap of [9, 20]) for (const beat of [9, 11, 13, 15]) {
+      const [slow, fast] = [30, 60].map((fps) => {
+        const g = face(gap, 0, edge);
+        g.battle.foe.hp = g.battle.foe.max = 1e6;
+        const slash = taps(...[0, 1, 2, 3, 4].map((i) => (i * beat) / 30));
+        g.run((4 * beat) / 30 + 1.5, (t) => {
+          g.hush();
+          return { slash: slash(t) };
+        }, () => false, fps);
+        return [g.moves(), g.count('mesh'), g.lost().toFixed(1)];
+      });
+      expect(slow, `${gap}m, ${beat}/30초마다`).toEqual(fast);
+    }
+  });
+
   it('초당 30장이든 240장이든 같은 때에 누르면 같은 칼이 나가고 같은 만큼 벤다', () => {
     const all = FPS.map((fps) => {
       const side = face(14);

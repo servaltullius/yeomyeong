@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp, DEG, follow, lerp, smooth, wrapAngle } from '../core/math';
-import { blendPose, copyPose, STAND, type Clip, type Pose, type Rig } from './pose';
+import { blendPose, copyPose, SOLE, STAND, type Clip, type Pose, type Rig } from './pose';
+import { Swing } from './swing';
 import type { Vec3 } from '../geo/solid';
 import { SIDES, type Body, type BoneName, type Side } from './skeleton';
 
@@ -9,6 +10,8 @@ interface Foot {
   stepping: boolean;
   t: number; duration: number; height: number;
   fx: number; fz: number; fyaw: number;
+  /** 적어 둔 발놀림이 들어 올려 옮기는 중인가. */
+  swung: boolean;
 }
 
 export interface FootEvent {
@@ -23,8 +26,22 @@ export interface FootEvent {
 
 const UP = new Vector3(0, 1, 0);
 const ACROSS = new Vector3(1, 0, 0);
+const LEGS = ['lx', 'ly', 'lz', 'lw', 'lp', 'rx', 'ry', 'rz', 'rw', 'rp'] as const;
+/** 한 바퀴 넘게 돈 각도(도)를 가까운 쪽으로. */
+const spin = (deg: number): number => wrapAngle(deg * DEG) / DEG;
 /** 몸을 기울이는 축의 높이. */
 const WAIST = 9;
+/** 심은 발이 고관절에서 멀어질 수 있는 끝. 다리 길이의 비율이다. 넘으면 뒤꿈치가 들리고 발끝이 끌려온다. */
+const TAUT = 0.975;
+/** 발끝으로 끌려올 때 뒤꿈치를 든 각도(도). */
+const TIPTOE = 46;
+/** 심은 발이 적어 둔 발끝 방향과 발목 각을 따라가는 빠르기. */
+const PIVOT = 22;
+/**
+ * 몸을 받치는 발이 몸무게보다 ahead(m) 넘게 앞에 남으면 발을 들어 몸 밑의 under(m)에 다시 딛는다. 두면 발끝에 매달려 뒤로 넘어가는 몸이 되고, 땅에 붙인 채 끌면 미끄러진다.
+ * torso는 상체를 숙인 쪽으로 무게가 옮겨 가는 길이(m), seconds는 옮겨 딛는 시간, height는 드는 높이(m)와 옮기는 거리에 따라 더 드는 비율.
+ */
+const RESET = { ahead: 1.3, under: 0.3, torso: 1.4, seconds: 0.12, height: 0.35, rise: 0.16 };
 
 /** 세계 안에 선 기체 하나. 자세를 고르고, 발을 땅에 심고, 뼈대에 입힌다. */
 export class Actor {
@@ -48,6 +65,11 @@ export class Actor {
   clipTime = 0;
   private readonly from: Pose = { ...STAND };
   private readonly solved: Pose = { ...STAND };
+  /** 떠서 벨 때의 다리와, 그것을 칼마다 따로 적어 두었나. 벤 다음에도 그 모양에서 천천히 풀린다. */
+  private readonly slack: Pose = { ...STAND };
+  private aloft = false;
+  /** 동작을 꺼낼 때 그려져 있던 자세. 떠 있던 다리가 거기서부터 움직인다. */
+  private readonly drawn: Pose = { ...STAND };
   private readonly feet: Record<Side, Foot>;
   private lastSide: Side = 'R';
   private bob = 0;
@@ -58,7 +80,7 @@ export class Actor {
   private readonly back = new Quaternion();
 
   constructor(readonly body: Body, readonly rig: Rig) {
-    const foot = (): Foot => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stepping: false, t: 0, duration: 0.3, height: 1, fx: 0, fz: 0, fyaw: 0 });
+    const foot = (): Foot => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stepping: false, t: 0, duration: 0.3, height: 1, fx: 0, fz: 0, fyaw: 0, swung: false });
     this.feet = { L: foot(), R: foot() };
   }
 
@@ -71,23 +93,42 @@ export class Actor {
     this.yaw = yaw;
     this.aim();
     this.lastSide = 'R';
+    this.aloft = false;
+    for (const pose of [this.slack, this.drawn]) copyPose(STAND, pose);
     for (const side of SIDES) this.plant(side);
+    this.rig.reset(this.pose);
   }
 
   play(clip: Clip, at = 0): void {
+    this.unwind();
     copyPose(this.pose, this.from);
+    copyPose(this.solved, this.drawn);
     this.clip = clip;
     this.clipTime = at;
   }
 
   stop(): void {
     this.clip = null;
+    this.unwind();
+  }
+
+  /** 맴돌며 벤 몸은 한 바퀴 돌아간 각도로 남는다. 다음 자세로 가면서 되감기지 않게 턴다. */
+  private unwind(): void {
+    this.pose.hy = spin(this.pose.hy);
+    this.solved.lw = spin(this.solved.lw);
+    this.solved.rw = spin(this.solved.rw);
   }
 
   /** 무기 길이 방향으로 y만큼 떨어진 점의 세계 좌표. */
   weaponPoint(y: number, out: Vector3): Vector3 {
     const w = this.rig.held;
     return this.place3(out.set(0, y, 0).applyQuaternion(w.q).add(w.p));
+  }
+
+  /** 쥔 무기의 끝이 몸의 어느 쪽에 있나. 한가운데 있으면 쥔 손이 있는 오른쪽으로 친다. */
+  sideOf(y: number): Side {
+    const tip = this.weaponPoint(y, new Vector3());
+    return this.toLocal(tip.x, tip.z)[0] > 1 ? 'L' : 'R';
   }
 
   /** 가슴 한가운데의 세계 좌표. */
@@ -158,7 +199,7 @@ export class Actor {
 
   private plant(side: Side): void {
     const w = this.want(side);
-    Object.assign(this.feet[side], { x: w.x, z: w.z, y: w.y, yaw: w.yaw, pitch: w.pitch, stepping: false });
+    Object.assign(this.feet[side], { x: w.x, z: w.z, y: w.y, yaw: w.yaw, pitch: w.pitch, stepping: false, swung: false });
   }
 
   update(dt: number): void {
@@ -171,23 +212,32 @@ export class Actor {
     this.lift = lerp(this.lift, this.flying ? 1 : 0, follow(this.flying ? 11 : 16, dt));
     this.dangle = lerp(this.dangle, this.flying && this.clip ? 1 : 0, follow(9, dt));
     this.aim();
-    this.walk(dt);
+    const swing = this.clip instanceof Swing ? this.clip : null;
+    const led = !!swing && this.clipTime < swing.footed && !this.flying && this.pose.air <= 0.5;
+    if (led) this.tread(dt);
+    else this.walk(dt);
     const p = copyPose(this.pose, this.solved);
     const air = Math.max(this.pose.air, this.lift);
     for (const side of SIDES) {
       const f = this.feet[side];
       const [x, z] = this.toLocal(f.x, f.z);
       const yaw = wrapAngle(f.yaw - this.yaw) / DEG;
+      const off = led ? Math.max(air, side === 'L' ? p.lf : p.rf) : air;
       if (side === 'L') {
-        p.lx = lerp(x, p.lx, air); p.lz = lerp(z, p.lz, air); p.ly = lerp(f.y, p.ly, air); p.lw = lerp(yaw, p.lw, air); p.lp = lerp(f.pitch, p.lp, air);
+        p.lx = lerp(x, p.lx, off); p.lz = lerp(z, p.lz, off); p.ly = lerp(f.y, p.ly, off); p.lw = yaw + spin(p.lw - yaw) * off; p.lp = lerp(f.pitch, p.lp, off);
       } else {
-        p.rx = lerp(x, p.rx, air); p.rz = lerp(z, p.rz, air); p.ry = lerp(f.y, p.ry, air); p.rw = lerp(yaw, p.rw, air); p.rp = lerp(f.pitch, p.rp, air);
+        p.rx = lerp(x, p.rx, off); p.rz = lerp(z, p.rz, off); p.ry = lerp(f.y, p.ry, off); p.rw = yaw + spin(p.rw - yaw) * off; p.rp = lerp(f.pitch, p.rp, off);
       }
     }
-    // 땅을 딛고 하는 동작을 떠서 하면, 다리가 뒤로 늘어진다
-    const hang = this.dangle;
-    p.lx *= 1 - 0.25 * hang; p.lz = lerp(p.lz, p.lz * 0.5 - 1.0, hang); p.ly = lerp(p.ly, Math.max(p.ly, 0) + 0.7, hang); p.lp = lerp(p.lp, 26, hang);
-    p.rx *= 1 - 0.25 * hang; p.rz = lerp(p.rz, p.rz * 0.5 - 2.6, hang); p.ry = lerp(p.ry, Math.max(p.ry, 0) + 1.7, hang); p.rp = lerp(p.rp, 38, hang);
+    const hang = this.dangle, { slack } = this;
+    if (this.clip) this.aloft = !!swing;
+    if (swing) swing.hang(this.clipTime, this.drawn, slack);
+    else if (!this.aloft) {
+      // 다리를 따로 적지 않은 동작을 떠서 하면, 땅을 딛던 다리가 뒤로 늘어진다
+      Object.assign(slack, { lx: p.lx * 0.75, lz: p.lz * 0.5 - 1.0, ly: Math.max(p.ly, 0) + 0.7, lw: p.lw, lp: 26 });
+      Object.assign(slack, { rx: p.rx * 0.75, rz: p.rz * 0.5 - 2.6, ry: Math.max(p.ry, 0) + 1.7, rw: p.rw, rp: 38 });
+    }
+    if (hang > 0.001) for (const key of LEGS) p[key] = lerp(p[key], slack[key], hang);
     // 디딜 때 몸이 내려앉고, 두 발의 한가운데로 무게가 실린다
     this.bob = lerp(this.bob, 0, follow(9, dt));
     const spread = clamp(Math.hypot(p.lx - p.rx, p.lz - p.rz) - 4, 0, 6);
@@ -205,6 +255,62 @@ export class Actor {
   flinch(real: number, world: number, gripped: boolean): void {
     this.rig.flinch.step(real, world, gripped);
     this.rig.draw(Math.max(this.pose.air, this.lift));
+  }
+
+  /** 적어 둔 발놀림대로 딛는다. 뗀 발은 자세를 따라가고, 심은 발은 몸이 지나가도 그 자리를 지킨다. */
+  private tread(dt: number): void {
+    const { body: { proportions: m }, pose: p } = this;
+    const reach = (m.thigh + m.shin) * TAUT;
+    const tall = m.hipHeight + p.py - m.hipDrop - SOLE;
+    const most = Math.sqrt(Math.max(reach * reach - tall * tall, 4));
+    for (const side of SIDES) {
+      const f = this.feet[side], w = this.want(side), off = side === 'L' ? p.lf : p.rf;
+      if (off >= 0.99) {
+        if (!f.swung) Object.assign(f, { swung: true, fx: f.x, fz: f.z });
+        Object.assign(f, { x: w.x, z: w.z, y: w.y, yaw: w.yaw, pitch: w.pitch, stepping: false });
+        continue;
+      }
+      if (f.swung) {
+        // 땅을 밟았다. 온 무게가 실리며 몸이 내려앉는다
+        const stride = Math.hypot(f.x - f.fx, f.z - f.fz);
+        Object.assign(f, { swung: false, y: 0 });
+        this.lastSide = side;
+        this.bob = -Math.min(0.2 + stride * 0.06, 0.65);
+        this.onFoot({ side, x: f.x, y: this.position.y, z: f.z, stride: Math.max(stride, 3) });
+      }
+      const [hx, hz] = this.toWorld(p.px + m.hipHalf * (side === 'L' ? 1 : -1), p.pz);
+      const [s, c] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+      const lean = RESET.torso * Math.sin((p.hx + p.wx) * DEG);
+      if (f.stepping) {
+        // 옮겨 딛던 발은 끝까지 옮긴다. 물러서는 몸이 다음에 있을 자리에 딛는다
+        f.t += dt / f.duration;
+        const k = smooth(f.t), left = f.duration * Math.max(1 - f.t, 0);
+        f.x = lerp(f.fx, hx + s * (RESET.under + lean) + this.velocity.x * left, k);
+        f.z = lerp(f.fz, hz + c * (RESET.under + lean) + this.velocity.z * left, k);
+        f.yaw = f.fyaw + wrapAngle(w.yaw - f.fyaw) * k;
+        f.y = Math.sin(Math.min(f.t, 1) * Math.PI) * f.height;
+        f.pitch = Math.sin(Math.min(f.t, 1) * Math.PI) * 14;
+        if (f.t < 1) continue;
+        const stride = Math.hypot(f.x - f.fx, f.z - f.fz);
+        // lastSide는 두지 않는다. 바꾸면 방금 내디딘 발까지 곧바로 들어 옮겨, 칼이 닿는 순간 뒷발 끝으로만 선다
+        Object.assign(f, { stepping: false, y: 0, pitch: 0 });
+        this.bob = -Math.min(0.12 + stride * 0.05, 0.45);
+        this.onFoot({ side, x: f.x, y: this.position.y, z: f.z, stride });
+      }
+      f.y = 0;
+      if (off > 0) continue;
+      f.yaw += wrapAngle(w.yaw - f.yaw) * follow(PIVOT, dt);
+      const far = Math.hypot(f.x - hx, f.z - hz);
+      const over = (f.x - hx) * s + (f.z - hz) * c - lean - RESET.ahead;
+      // 두 발을 다 딛고 있으면 방금 내디딘 발은 앞에 두고 뒤에 남은 발이 받친다
+      if (over > 0 && (side !== this.lastSide || (side === 'L' ? p.rf : p.lf) > 0)) {
+        Object.assign(f, { stepping: true, t: 0, duration: RESET.seconds, height: RESET.height + (over + RESET.ahead) * RESET.rise, fx: f.x, fz: f.z, fyaw: f.yaw });
+        continue;
+      }
+      const drawn = far > most;
+      f.pitch = lerp(f.pitch, drawn ? Math.max(w.pitch, TIPTOE) : w.pitch, follow(drawn ? PIVOT * 2 : PIVOT, dt));
+      if (drawn) [f.x, f.z] = [hx + ((f.x - hx) * most) / far, hz + ((f.z - hz) * most) / far];
+    }
   }
 
   private walk(dt: number): void {

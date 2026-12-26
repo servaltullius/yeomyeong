@@ -1,7 +1,7 @@
 // 여명이 싣는 무기. 자리마다 계열이 다르면 다른 무기가 된다.
 import { tr } from '../core/tongue';
 import { LORE } from '../lore';
-import { COMBOS, type Attack } from '../mech/motions';
+import { COMBOS, type Cut } from '../mech/strikes';
 import type { Line, Slot } from '../parts/catalog';
 import type { Mount } from './events';
 import type { RoundSpec } from './rounds';
@@ -110,7 +110,7 @@ export const LEGS: Readonly<Record<Line, LegSpec>> = {
 /** 칼 계열이 정하는 버릇. */
 export interface EdgeSpec {
   /** 이어 베는 차례. */
-  combo: readonly Attack[];
+  combo: readonly Cut[];
   /** 다 쓴 칼이 식는 시간과, 한 번 벨 때 균형을 깎는 힘. */
   rest: number;
   crush: number;

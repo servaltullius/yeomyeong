@@ -1767,7 +1767,8 @@ export class Show {
     this.sparks.burst({ at: e.at, dir: out.clone().addScaledVector(UP, 0.35), spread: 0.95, count: 80 + big * 90, speed: [8, 48], life: [0.3, 1.2], size: [0.025, 0.08], color: HOT });
     this.sparks.burst({ at: e.at, dir: e.dir.clone().addScaledVector(UP, 0.6), spread: 0.8, count: 26 + big * 30, speed: [5, 26], life: [0.7, 1.9], size: [0.1, 0.22], color: EMBER, gravity: 26, drag: 0.4, stretch: 0.03 });
     if (flash) this.sparks.burst({ at: e.at, dir: e.dir, spread: 0.2, count: 160, speed: [40, 170], life: [0.15, 0.6], size: [0.04, 0.12], color: SIGNAL, stretch: 0.05, drag: 3 });
-    this.clouds.puff({ kind: 'flash', at: e.at.clone().addScaledVector(out, 1.5), life: 0.16 + big * 0.08, size: [2, 6.5 + big * 3], color: flash ? scaled(GLEAM, 1.7) : [8.5, 4, 1.2] });
+    // 빛은 맞은 겉면에 붙는다. 더 크거나 앞으로 나오면 온몸으로 내리찍은 여명의 머리와 어깨를 덮는다
+    this.clouds.puff({ kind: 'flash', at: e.at.clone().addScaledVector(out, 0.5), life: 0.16 + big * 0.04, size: [2, 5 + big * 1.6], color: flash ? scaled(GLEAM, 1.7) : [8.5, 4, 1.2] });
     // 수정 칼이 황동을 치면 맞은 자리에서 음조가 울려 나온다
     if (who !== 'hero' && heavy) this.toll(e.at, 9, e.dir, 2);
     for (let i = 0; i < 3 + big * 5; i++) this.clouds.puff({ kind: 'fire', at: e.at.clone().add(jitter(1 + big)), velocity: [e.dir.x * 9 + (Math.random() - 0.5) * 7, e.dir.y * 7 + 2, e.dir.z * 9 + (Math.random() - 0.5) * 7], life: 0.35 + Math.random() * 0.4, size: [0.6, 2 + big * 1.6 + Math.random()], color: SOOT, alpha: 0.9 });

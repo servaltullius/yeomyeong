@@ -13,8 +13,8 @@ export const GRAFT = {
   /** 벗겨진 부품이 튕겨 나가며 이 안의 상대를 울리는 힘. */
   range: 30,
   impact: 40,
-  /** 떨어지기 전에 머리 위(high)까지에서 낚아챌 수 있는 때(초)와, 낚아채면 벌써 끝나 있는 만큼(초). */
-  snatch: { from: 0.15, high: 18, ahead: 0.35 },
+  /** 떨어지기 전에 머리 위(high)까지에서 낚아챌 수 있는 때(초)와, 낚아채면 벌써 끝나 있는 만큼(초). 칼을 벤 자리에서 상대에게서 막 떨어져 나온 것에 손이 닿는다(reach). */
+  snatch: { from: 0.15, high: 18, ahead: 0.35, reach: 15 },
 } as const;
 
 const RISE = 9;
@@ -68,7 +68,7 @@ export class Drops {
     for (const d of this.all) {
       const flying = d.age < d.flight;
       const away = flying ? Math.hypot(d.at.x - p.x, d.at.z - p.z) : d.at.distanceTo(p);
-      if (away > GRAFT.reach || (flying && (d.age < GRAFT.snatch.from || Math.abs(d.at.y - p.y) > GRAFT.snatch.high))) continue;
+      if (away > (flying ? GRAFT.snatch.reach : GRAFT.reach) || (flying && (d.age < GRAFT.snatch.from || Math.abs(d.at.y - p.y) > GRAFT.snatch.high))) continue;
       if (d.part.id === held) return d;
       const score = away * 0.1 + Math.abs(wrapAngle(Math.atan2(d.at.x - p.x, d.at.z - p.z) - look));
       if (score < least) [best, least] = [d, score];

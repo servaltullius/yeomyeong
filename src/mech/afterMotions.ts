@@ -6,7 +6,7 @@ import { Clip, STAND, type KeyFrame, type Pose } from './pose';
 /** 떠 있는 모습. 고개가 꺾였고 칼끝이 땅에 닿을 듯 늘어진다. */
 export const GLIDE: Pose = {
   ...STAND,
-  py: 0.7, pz: 0, hx: 12, hy: -14, hz: 0, wx: 10, wy: -6, wz: 0, cx: 17, cy: -8, cz: 5, nx: -6, ny: 20, nz: 19,
+  px: 0, py: 0.7, pz: 0, hx: 12, hy: -14, hz: 0, wx: 10, wy: -6, wz: 0, cx: 17, cy: -8, cz: 5, nx: -6, ny: 20, nz: 19,
   gx: -3.3, gy: -4.5, gz: 1.2, az: -44, el: -20, ro: 40, two: 0, re: 12, le: 10,
   af: 10, ao: 8, at: 0, ae: 10,
   lx: 0.95, ly: 1.5, lz: -0.5, lw: 6, lp: 38, rx: -1.05, ry: 2.2, rz: -1.7, rw: -12, rp: 52,

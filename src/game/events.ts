@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three';
+import type { Strike } from '../mech/strikes';
 import type { FoeMove } from '../mech/foeMotions';
 import type { Side } from '../mech/skeleton';
 import type { Site, Slot, TearSlot } from '../parts/catalog';
@@ -42,7 +43,7 @@ export interface Intent {
 export const IDLE: Readonly<Intent> = { mx: 0, mz: 0, dash: false, assault: false, rise: false, slash: false, charge: false, fire: false, pod: false, cannon: false, mend: false, graft: false, look: null, hold: false, swap: 0 };
 
 /** 칼의 길. 이어 베는 셋과, 그때의 몸이 여는 셋(회피에서 꺾어 베기, 돌격에서 꿰뚫기, 위에서 내리꽂기), 모아치기. */
-export type Strike = 'rise' | 'sweep' | 'crash' | 'veer' | 'thrust' | 'plunge' | 'flash';
+export type { Strike };
 /** 여명, 맞서는 상대, 잡졸. */
 export type Who = 'hero' | 'foe' | 'troop';
 /** 여명이 쏘는 세 가지. */

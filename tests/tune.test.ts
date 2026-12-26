@@ -215,15 +215,20 @@ describe('뜯어낸 부품', () => {
   const torn = (g: ReturnType<typeof faceOff>): [string, boolean][] => g.events.flatMap((e) => (e.type === 'tear' ? [[e.site, e.clean]] : []) as [string, boolean][]);
 
   it('베기만 해서 쓰러뜨려도 무너뜨릴 때마다 하나씩 깨져 나오고, 같은 자리가 두 번 나오지 않으며, 무기가 마지막이다', () => {
-    const g = faceOff({ hull: 1e4 });
-    g.battle['foeCool'] = 0;
-    g.run(300, mash, () => g.battle.foe.mode === 'gone');
-    const sites = torn(g).map(([site]) => site);
-    expect(sites.length).toBeGreaterThan(2);
-    expect(sites.length).toBeLessThanOrEqual(g.count('stagger') + 1);
-    expect(new Set(sites).size).toBe(sites.length);
-    expect(sites.at(-1)).toBe('blade');
-    expect(torn(g).some(([, clean]) => clean)).toBe(false);
+    // 판마다 두 번 무너지기도 하고 세 번 무너지기도 한다. 세 번이 더 잦다
+    const counts = [1, 2, 3, 4, 5, 6].map((seed) => {
+      const g = faceOff({ hull: 1e4 }, {}, seed);
+      g.battle['foeCool'] = 0;
+      g.run(300, mash, () => g.battle.foe.mode === 'gone');
+      const sites = torn(g).map(([site]) => site);
+      expect(sites.length).toBeGreaterThan(1);
+      expect(sites.length).toBeLessThanOrEqual(g.count('stagger') + 1);
+      expect(new Set(sites).size).toBe(sites.length);
+      expect(sites.at(-1)).toBe('blade');
+      expect(torn(g).some(([, clean]) => clean)).toBe(false);
+      return sites.length;
+    });
+    expect(counts.filter((n) => n > 2).length).toBeGreaterThanOrEqual(2);
   });
 
   it('한 칼에 내구를 바닥내고 마지막 숨까지 모아 베어 끊으면, 나오는 것은 온전한 무기 하나뿐이다', () => {

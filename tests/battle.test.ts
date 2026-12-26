@@ -4,6 +4,7 @@ import { rng } from '../src/core/math';
 import { masher } from '../src/game/pilots';
 import { FOE } from '../src/game/foes';
 import { PLAIN, FIRST } from '../src/game/tune';
+import { BLADE } from '../src/mech/hero';
 import { make } from './ring';
 
 /** 적을 세워 두고 맞붙은 자리에서 시작한다. */
@@ -230,14 +231,44 @@ describe('조작이 먹히는가', () => {
     const g = make(7, () => source());
     const trace = (): string => {
       const from = g.events.length;
+      // 되돌리면서도 주사위를 굴린다(옆 포의 첫 발사까지 걸리는 시간)
       source = rng(7);
+      g.battle.reset();
       g.battle.engage();
       g.run(40, (t) => ({ slash: Math.floor(t * 60) % 6 === 0 }), () => !g.battle.foeAlive || g.battle.hero.mode === 'down');
       return g.events.slice(from).map((e) => (e.type === 'hit' || e.type === 'tell' ? `${e.type}:${e.move}` : e.type)).join(' ');
     };
     const first = trace();
-    g.battle.reset();
-    expect(trace()).toBe(first);
+    for (let again = 0; again < 3; again++) expect(trace()).toBe(first);
+  });
+});
+
+describe('칼을 거두는 때', () => {
+  it('칼을 헛쳐도 1.05초면 다 거두고, 그 앞에 눌러 둔 회피가 곧바로 나간다', () => {
+    const r = make(1);
+    r.battle.engage();
+    r.run(1);
+    r.foe.position.set(0, 0, 90);
+    r.hush();
+    let at = Infinity;
+    r.run(1.4, (t) => {
+      if (r.battle.hero.mode === 'dash') at = Math.min(at, t);
+      return { slash: t === 0, dash: Math.abs(t - 0.85) < 1e-6 };
+    });
+    expect(r.count('swing')).toBe(1);
+    expect(at).toBeGreaterThan(1);
+    expect(at).toBeLessThan(1.12);
+  });
+
+  it('칼을 왼쪽으로 휘두른 채 새 판을 시작해도, 첫 칼은 언제나 선 자세에서 꺼낸다', () => {
+    const r = make(1);
+    r.battle.engage();
+    r.run(1);
+    r.hush();
+    r.run(1, (t) => ({ slash: t === 0 }), () => r.battle.heroAttackTime > 0.3 && r.hero.sideOf(BLADE.tip) === 'L');
+    expect(r.hero.sideOf(BLADE.tip)).toBe('L');
+    r.battle.reset();
+    expect(r.hero.sideOf(BLADE.tip)).toBe('R');
   });
 });
 

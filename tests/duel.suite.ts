@@ -8,8 +8,8 @@ import { duel, HABITS, mean } from './duels';
 
 const LONG = 60_000;
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-/** 두 가지 싸움이 걸리는 시간의 차이는 판마다 크게 흔들린다. 여덟 판의 평균은 7%에서 17%까지 오간다. */
-const MANY = Array.from({ length: 24 }, (_, i) => i + 1);
+/** 두 가지 싸움이 걸리는 시간의 차이는 판마다 크게 흔들린다. 여덟 판의 평균은 7%에서 17%까지, 스물네 판도 7.6%에서 9.5%까지 오간다. */
+const MANY = Array.from({ length: 48 }, (_, i) => i + 1);
 
 /** 부품이 좋아진 뒤에도 통하지 않아야 한다. 맨몸으로만 재면 맞고 버티는 부품이 붙었을 때를 놓친다. */
 export function habits(kind: FoeKind, dangers: readonly number[]): void {

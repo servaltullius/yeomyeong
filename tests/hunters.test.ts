@@ -43,7 +43,7 @@ function hunt(seed: number) {
 describe('끝까지 사냥한 판', () => {
   let all: ReturnType<typeof hunt>[] = [];
   beforeAll(() => {
-    all = Array.from({ length: 24 }, (_, i) => hunt(i + 1));
+    all = Array.from({ length: 36 }, (_, i) => hunt(i + 1));
   }, 60000);
 
   it('같은 자리가 두 번 떨어지지 않고, 무너뜨린 횟수보다 많이 뜯기지 않는다', () => {

@@ -38,16 +38,27 @@ export interface Pose {
   bo: number;
   /** 1이면 발을 땅에 심지 않는다. */
   air: number;
+  /** 왼발과 오른발을 저마다 땅에서 뗀 정도. 발놀림을 적어 둔 동작(Swing)만 쓴다. */
+  lf: number;
+  rf: number;
 }
 
 export type PoseKey = keyof Pose;
 
+/** 여명이 선 자세. 칼을 끄는 오른쪽 다리에 무게를 싣고, 골반과 어깨가 서로 엇갈려 기운다. 왼 다리는 앞에서 쉰다. */
 export const STAND: Pose = {
-  px: 0, py: -0.55, pz: 0, hx: 4, hy: -16, hz: 0, wx: 2, wy: -4, wz: 0, cx: 4, cy: -8, cz: 0, nx: -3, ny: 22, nz: 0,
-  gx: -3.55, gy: -4.0, gz: 0.1, az: -148, el: -21, ro: 90, two: 0, re: 28, le: 20,
-  af: 14, ao: 17, at: 10, ae: 38,
-  lx: 1.75, ly: 0, lz: 1.35, lw: 12, lp: 0, rx: -1.85, ry: 0, rz: -1.35, rw: -34, rp: 0,
-  wo: 0, bo: 0, air: 0,
+  px: -0.8, py: -0.42, pz: -0.2, hx: 5, hy: -4, hz: -6, wx: 3, wy: -10, wz: 6, cx: 6, cy: -15, cz: 6, nx: -9, ny: 25, nz: -4,
+  gx: -3.6, gy: -4.0, gz: 0.3, az: -146, el: -20, ro: 90, two: 0, re: 28, le: 20,
+  af: 6, ao: 20, at: 10, ae: 30,
+  lx: 1.9, ly: 0, lz: 1.9, lw: 24, lp: 0, rx: -1.75, ry: 0, rz: -0.8, rw: -30, rp: 0,
+  wo: 0, bo: 0, air: 0, lf: 0, rf: 0,
+};
+
+/** 무게를 몸 한가운데로 되돌린 자세. 움직이는 자세와 동작은 여기서 갈라져 나온다. */
+export const LEVEL: Pose = {
+  ...STAND,
+  px: 0, pz: 0, hy: -16, hz: 0, wy: -4, wz: 0, cy: -8, cz: 0, ny: 22, nz: 0,
+  af: 14, ao: 17, ae: 38,
 };
 
 const KEYS = Object.keys(STAND) as PoseKey[];
@@ -73,14 +84,14 @@ export interface KeyFrame {
 /** 동작 하나. 첫 자세는 시작할 때의 자세를 그대로 이어받는다. */
 export class Clip {
   readonly duration: number;
-  private readonly frames: { t: number; ease: EaseName; pose: Pose }[] = [];
+  protected readonly frames: { t: number; ease: EaseName; pose: Pose }[] = [];
 
   constructor(
     readonly name: string,
     keys: readonly KeyFrame[],
     /** 몸통이 칼보다 먼저 움직이는 시간. 허리에서 칼끝으로 힘이 옮겨 가게 한다. */
     readonly lead = 0.05,
-    base: Pose = STAND,
+    base: Pose = LEVEL,
   ) {
     let last = base;
     for (const key of keys) {
@@ -110,8 +121,8 @@ export class Clip {
 
 const X = new Vector3(1, 0, 0);
 
-function eulerQ(x: number, y: number, z: number, out: Quaternion): Quaternion {
-  // YXZ
+/** 도로 적은 세 각도를 회전으로(YXZ). */
+export function eulerQ(x: number, y: number, z: number, out: Quaternion): Quaternion {
   const c1 = Math.cos((x * DEG) / 2), c2 = Math.cos((y * DEG) / 2), c3 = Math.cos((z * DEG) / 2);
   const s1 = Math.sin((x * DEG) / 2), s2 = Math.sin((y * DEG) / 2), s3 = Math.sin((z * DEG) / 2);
   return out.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3);
@@ -141,7 +152,8 @@ export interface RigSpec {
 const PALM = 0.9;
 /** 꺾인 몸을 그릴 때 손이 손잡이에서 이만큼까지는 더 벌어져도 된다. */
 const SLIP = 0.2;
-const SOLE = 1.08;
+/** 땅에서 발목까지. */
+export const SOLE = 1.08;
 
 export class Rig {
   /** 칼은 손이 아니라 기체에 달고, 손이 칼을 쥔다. 화면에 그리는 자리다. */
@@ -175,13 +187,18 @@ export class Rig {
     for (const name of Object.keys(body.bones) as BoneName[]) for (const frames of [this.ruled, this.shown]) frames.set(name, frame());
   }
 
-  /** 흔들리던 것과 겨누던 것을 모두 가라앉힌다. */
-  reset(): void {
+  /** 흔들리던 것과 겨누던 것을 모두 가라앉히고 pose로 선다. */
+  reset(pose: Pose): void {
     for (const spring of Object.values(this.springs)) spring.reset();
     this.flinch.reset();
     this.kick = this.gaze = this.sight.on = 0;
     this.sight.dir.set(0, 0, 1);
     this.warm = false;
+    Object.assign(this.felt, STILL);
+    this.frames = this.ruled;
+    this.solve(pose);
+    this.held.p.copy(this.weapon.position);
+    this.held.q.copy(this.weapon.quaternion);
   }
 
   /** 맞은 충격. 앞뒤, 좌우, 비틀림을 도 단위 속도로 준다. */

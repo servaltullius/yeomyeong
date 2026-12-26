@@ -101,7 +101,7 @@ export interface Veer {
 
 export const FOE_STAND: Pose = {
   ...STAND,
-  py: -0.95, pz: 0, hx: 10, hy: -12, hz: 0, wx: 9, wy: -4, wz: 0, cx: 11, cy: -6, cz: 0, nx: -22, ny: 20, nz: 0,
+  px: 0, py: -0.95, pz: 0, hx: 10, hy: -12, hz: 0, wx: 9, wy: -4, wz: 0, cx: 11, cy: -6, cz: 0, nx: -22, ny: 20, nz: 0,
   gx: -4.7, gy: -4.1, gz: 1.7, az: -58, el: 58, ro: 20, two: 0, re: 40, le: 40,
   af: 10, ao: 26, at: 14, ae: 40,
   lx: 2.7, ly: 0, lz: 1.5, lw: 16, lp: 0, rx: -2.8, ry: 0, rz: -1.4, rw: -30, rp: 0,
