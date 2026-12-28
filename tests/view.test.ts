@@ -354,6 +354,116 @@ describe('적을 잡은 카메라', () => {
     for (const ahead of [0, 1]) expect(Math.min(...hold(1, ahead, true, 2.6).gaps.slice(-30))).toBeGreaterThan(180);
   });
 
+  /** 카메라가 표적 쪽에서 비켜선 각도와, 표적과 여명이 화면에서 놓인 가로 자리(가운데가 0, 끝이 1). */
+  const framed = (camera: PerspectiveCamera, hero: Vector3, foe: Vector3): { off: number; foe: number; own: number } => {
+    camera.updateMatrixWorld();
+    const [far, own] = [foe, hero].map((p) => p.clone().setY(p.y + 10).project(camera)) as [Vector3, Vector3];
+    const p = camera.position;
+    return { off: wrapAngle(Math.atan2(hero.x - p.x, hero.z - p.z) - Math.atan2(foe.x - hero.x, foe.z - hero.z)), foe: far.z > 1 ? Infinity : far.x, own: own.x };
+  };
+  /** show.ts가 자리마다 정한 각도 가운데 가장 뒤와 가장 앞. */
+  const SEATS = [['추진기', 0.65], ['화로', 1.75]] as const;
+
+  it.each(SEATS)('%s를 몸에 대는 동안 그 자리가 보이는 쪽으로 돌고, 상대를 놓치지 않고, 끝나면 돌아온다', (_, face) => {
+    for (const d of [10, 14, 30, 60]) {
+      const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+      const chase = new ChaseClass(camera);
+      const [hero, foe, still] = [new Vector3(), new Vector3(0, 0, d), new Vector3()];
+      const step = (seconds: number): void => { for (let i = 0; i < Math.round(seconds * 60); i++) chase.update(1 / 60, hero, still, foe, 0, 0, 0); };
+      chase.snap(0, hero);
+      step(3);
+      const rest = framed(camera, hero, foe).off;
+      chase.face = face;
+      step(0.7);
+      const now = framed(camera, hero, foe);
+      // 가장 많이 돌아도 0.6rad다
+      expect(Math.abs(now.off - rest), `${d}m`).toBeGreaterThan(Math.min(Math.abs(face - chase.yaw), 0.6) * 0.75);
+      expect(Math.sign(now.off - rest), `${d}m`).toBe(Math.sign(face - chase.yaw));
+      expect(Math.abs(now.foe), `${d}m`).toBeLessThan(0.7);
+      expect(now.foe - now.own, `${d}m`).toBeGreaterThan(0.15);
+      chase.face = null;
+      step(3);
+      expect(Math.abs(framed(camera, hero, foe).off - rest), `${d}m`).toBeLessThan(0.02);
+    }
+  });
+
+  it('몸에 대느라 카메라가 돌아도, 부품을 고르고 달릴 쪽을 정하는 각도는 대지 않을 때와 똑같다', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const random = rng(seed);
+      const pair = [0, 1].map(() => new ChaseClass(new PerspectiveCamera(46, 16 / 9, 0.3, 2000))) as [InstanceType<typeof ChaseClass>, InstanceType<typeof ChaseClass>];
+      const [hero, foe, speed] = [new Vector3(), new Vector3(0, 0, 20), new Vector3()];
+      for (const c of pair) c.snap(0, hero);
+      let [turned, held, spin] = [0, true, 0];
+      for (let i = 0; i < 1800; i++) {
+        if (i % 45 === 0) {
+          speed.set((random() - 0.5) * 60, 0, (random() - 0.5) * 60);
+          spin = (random() - 0.5) * 0.06;
+          held = random() < 0.85;
+          pair[1].face = random() < 0.6 ? 0.65 + random() * 1.1 : null;
+          const crossing = random() < 0.25;
+          for (const c of pair) c.crossing = crossing;
+          if (random() < 0.3) pair[1].bear(() => hero, 0.25, 0.35, 0);
+        }
+        hero.addScaledVector(speed, 1 / 60);
+        for (const c of pair) c.update(1 / 60, hero, speed, held ? foe : null, spin, 0, 0);
+        const [plain, facing] = pair;
+        expect([facing.yaw, facing.steer], `${seed}/${i}`).toEqual([plain.yaw, plain.steer]);
+        turned = Math.max(turned, facing['camera'].position.distanceTo(plain['camera'].position));
+      }
+      // 카메라는 정말 다른 데 서 있었다
+      expect(turned).toBeGreaterThan(8);
+    }
+  });
+
+  it('손으로 시점을 끝까지 돌린 채 몸에 대도 상대가 화면 밖으로 나가지 않는다', () => {
+    let [held, wide] = [0, 0];
+    for (const aspect of [16 / 9, 4 / 3]) for (const face of [0.65, 1, 1.4, 1.75]) for (const hand of [-1, 0, 1]) for (const d of [10, 30, 50, 90]) {
+      const seen = [null, face].map((at) => {
+        const camera = new PerspectiveCamera(46, aspect, 0.3, 2000);
+        const chase = new ChaseClass(camera);
+        const [hero, foe, still] = [new Vector3(), new Vector3(0, 0, d), new Vector3()];
+        const step = (frames: number): number => {
+          let most = 0;
+          for (let i = 0; i < frames; i++) {
+            chase.update(1 / 60, hero, still, foe, hand * 0.05, 0, 0);
+            most = Math.max(most, Math.abs(framed(camera, hero, foe).foe));
+          }
+          return most;
+        };
+        chase.snap(0, hero);
+        step(180);
+        chase.face = at;
+        chase.close = 1;
+        return step(60);
+      }) as [number, number];
+      wide = Math.max(wide, seen[1]);
+      if (seen[1] > seen[0] + 0.01) held++;
+      // 대지 않아도 이미 바깥에 있던 상대는 더 밀어내지 않는다
+      expect(seen[1], `${aspect.toFixed(2)} ${face} ${hand} ${d}m`).toBeLessThan(Math.max(0.86, seen[0] + 0.02));
+    }
+    // 돌 자리가 있으면 돌았다
+    expect(held).toBeGreaterThan(20);
+    expect(wide).toBeGreaterThan(0.6);
+  });
+
+  it('몸에 대다가 표적을 놓고 다시 붙잡으면, 대느라 돌던 각도가 남아 있지 않다', () => {
+    const camera = new PerspectiveCamera(46, 16 / 9, 0.3, 2000);
+    const chase = new ChaseClass(camera);
+    const [hero, foe, still] = [new Vector3(), new Vector3(0, 0, 30), new Vector3()];
+    const step = (frames: number, at: Vector3 | null): void => { for (let i = 0; i < frames; i++) chase.update(1 / 60, hero, still, at, 0, 0, 0); };
+    chase.snap(0, hero);
+    step(180, foe);
+    const rest = framed(camera, hero, foe).off;
+    chase.face = 0.65;
+    step(42, foe);
+    expect(Math.abs(framed(camera, hero, foe).off - rest)).toBeGreaterThan(0.15);
+    chase.face = null;
+    // 놓은 동안 카메라가 평소의 자리로 돌아온 뒤 다시 붙잡는다
+    step(240, null);
+    step(1, foe);
+    expect(chase['facing']).toBe(0);
+  });
+
   it('다시 싸울 때 지난 판의 방향이 남지 않는다', () => {
     const { chase } = hold(1, 0, false, 5);
     expect(Math.abs(chase.steer)).toBeGreaterThan(0.3);

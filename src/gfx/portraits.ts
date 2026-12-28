@@ -1,5 +1,5 @@
 import { Group, HalfFloatType, Light, Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector3, WebGLRenderTarget, type Material, type Object3D, type Scene, type WebGLRenderer } from 'three';
-import type { Wardrobe } from '../mech/wardrobe';
+import { coatOf, type Wardrobe } from '../mech/wardrobe';
 import { SLOTS, type Slot } from '../parts/catalog';
 import type { Look } from '../ui/portrait';
 import { TONE_GLSL } from './pipeline';
@@ -30,8 +30,8 @@ const VIEWS: Readonly<Record<Slot, { turn: number; down: number; roll: number }>
 /** 두 짝 가운데 왼쪽만 찍는 자리. */
 const HALF: ReadonlySet<Slot> = new Set(['arms', 'shoulders', 'legs']);
 
-/** 유물이 아니면 등급이 달라도 생김새가 같다. */
-const keyOf = (look: Look): string => `${look.slot}/${look.line}/${look.grade === 'proto'}`;
+/** 도장이 같으면 등급이 달라도 생김새가 같다. */
+const keyOf = (look: Look): string => `${look.slot}/${look.line}/${coatOf(look)}`;
 
 /** 부품의 사진. 게임이 쓰는 재질과 빛으로 하나씩 찍어 두고 다시 쓴다. */
 export class Portraits {
@@ -49,7 +49,7 @@ export class Portraits {
 
   /** 몸이 아직 움직이지 않았을 때 만든다. 그때의 뼈가 부품끼리의 자리를 정한다. */
   constructor(private readonly renderer: WebGLRenderer, private readonly scene: Scene, private readonly wardrobe: Wardrobe, private readonly material: Material) {
-    for (const slot of SLOTS) for (const { bone } of wardrobe.assemble({ slot, line: 'dawn', grade: 'stock' })) {
+    for (const slot of SLOTS) for (const { bone } of wardrobe.assemble({ slot, line: 'dawn', grade: 'stock', level: 0 })) {
       bone.updateWorldMatrix(true, false);
       this.rest.set(bone, slot === 'blade' ? new Matrix4() : bone.matrixWorld.clone());
     }

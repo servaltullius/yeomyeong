@@ -47,6 +47,11 @@ const ASIDE = 0.62;
  * span(m)에 걸쳐 천천히 바뀌어서 다가서거나 물러나는 동안 눈이 돌지 않는다. near를 더 키우면 이번에는 상대가 여명을 가린다.
  */
 const FLANK = { near: 1.35, far: 0.5, from: 8, span: 40 };
+/**
+ * 부품을 몸에 대는 동안 그 자리가 보이게 더 도는 끝(rad)과, 돌아가는 빠르기와 되돌아오는 빠르기. most를 더 키우면 여명이 상대를 가린다.
+ * 손으로 돌려 본 각도와 더해져도 상대가 화면 너비의 edge 안에 남는 만큼만 돈다. tight는 그동안 화각이 조여드는 끝(도)이다.
+ */
+const FACE = { most: 0.6, in: 5, out: 2.4, edge: 0.8, tight: 10 };
 /** 표적을 붙잡지 않았을 때 여명까지의 거리. */
 const LOOSE = 34;
 /** 올려다볼 수 있는 끝과 내려다볼 수 있는 끝. 붙잡고 있으면 표적이 화면을 벗어나지 않게 덜 올려다본다. */
@@ -118,6 +123,9 @@ export class Chase {
   /** 떨어진 것을 몸에 대는 동안 화면을 얼마나 조일까(0~1). */
   close = 0;
   private closing = 0;
+  /** 몸에 대는 자리가 가장 잘 보이는 각도. 표적 쪽에서 비켜선 만큼이고, null이면 평소대로 선다. 카메라가 서는 자리만 옮긴다. yaw와 steer는 부품을 고르고 달릴 쪽을 정하는 데도 쓰이므로 건드리지 않는다. */
+  face: number | null = null;
+  private facing = 0;
   private bank = 0;
   /** 적과 겹치는 쪽으로 달릴 때 미리 더 돌아 나가 있는 각도. */
   private aside = 0;
@@ -141,7 +149,7 @@ export class Chase {
   staged = 0;
   /** 맞은 자리로 다가선 정도와, 다가서서 버틸 남은 시간. */
   private bearing = 0;
-  private borne = { at: (): Vector3 => new Vector3(), power: 0, left: 0 };
+  private borne = { at: (): Vector3 => new Vector3(), power: 0, left: 0, grip: 0 };
   private readonly brunt = new Vector3();
   /** 뒤따르는 빠르기. 스쳐 지나갈 때는 낮춰서 기체가 화면 안으로 뻗어 나가게 한다. */
   lag = 1;
@@ -173,11 +181,11 @@ export class Chase {
     if (!calm()) this.zoom.kick(v);
   }
 
-  /** 맞은 자리로 한 걸음 다가서서 hold초 동안 버티고, 천천히 물러난다. 흔들지 않고 돌지도 않는다. 더 큰 것에 다가서 있으면 그대로 둔다. */
-  bear(at: () => Vector3, power: number, hold: number): void {
+  /** 맞은 자리로 한 걸음 다가서서 hold초 동안 버티고, 천천히 물러난다. 흔들지 않고 돌지도 않는다. 더 큰 것에 다가서 있으면 그대로 둔다. grip은 그동안 돌던 것을 붙드는 정도다. */
+  bear(at: () => Vector3, power: number, hold: number, grip = BEAR.grip): void {
     if (calm() || (this.borne.left > 0 && power < this.borne.power)) return;
     if (this.bearing < 0.05) this.brunt.copy(at());
-    this.borne = { at, power, left: hold };
+    this.borne = { at, power, left: hold, grip };
   }
 
   /** d를 따라 맞선 둘의 양옆 가운데 지금 보고 있는 쪽. 건너편으로 넘어가면 둘 사이를 뚫고 지나가며 좌우가 뒤집힌다. */
@@ -216,7 +224,7 @@ export class Chase {
     this.veil = 0;
     this.shells.length = 0;
     this.perch = null;
-    this.bank = this.reach = this.aside = this.cross = this.ease = this.swirl = this.staged = this.bearing = this.borne.left = 0;
+    this.bank = this.reach = this.aside = this.facing = this.cross = this.ease = this.swirl = this.staged = this.bearing = this.borne.left = 0;
     this.crossing = this.rounding = false;
     for (const s of [this.pushX, this.pushY, this.roll, this.zoom]) s.reset();
   }
@@ -232,7 +240,7 @@ export class Chase {
     // 분사하면 한 발 물러나며 넓게 본다
     this.reach += (boost - this.reach) * follow(boost > this.reach ? 6 : 2.6, dt);
     let fov = 46 + this.reach * 8;
-    const free = 1 - Math.min(this.bearing / BEAR.full, 1) * BEAR.grip;
+    const free = 1 - Math.min(this.bearing / BEAR.full, 1) * this.borne.grip;
     const at = new Vector3();
     const look = new Vector3();
     if (foe) {
@@ -245,6 +253,8 @@ export class Chase {
       this.aside += (clamp(across / 40, 0, 1.2) * ASIDE - this.aside) * follow(5, dt);
       this.cross += ((this.crossing ? 1 : 0) - this.cross) * follow(4, dt);
       const off = lerp(FLANK.far, FLANK.near, smooth(1 - (d - FLANK.from) / FLANK.span));
+      const turned = this.face === null || this.crossing || calm() ? 0 : clamp(this.face - off, -FACE.most, FACE.most);
+      this.facing += (turned - this.facing) * follow(turned === 0 ? FACE.out : FACE.in, dt);
       const behind = to + this.freeYaw + this.aside + off;
       // 연출 시점에 가려 있는 동안에는 미리 돌아가 있는다. 여명이 적을 지나친 뒤라면, 뒤처진 채로 되돌아오다가 여명의 몸을 뚫고 지나간다
       const away = this.staged > UNSEEN;
@@ -264,16 +274,16 @@ export class Chase {
       // 서로 높이가 다르면 물러나며 반대쪽으로 비켜서 둘 다 담는다
       const over = clamp(hero.y - foe.y, -40, 50);
       const dist = lerp(37 + clamp(d, 8, 40) * 0.26 + Math.abs(over) * 0.12 + this.reach * 2.5, 54, this.cross);
-      at.set(hero.x - Math.sin(this.yaw) * dist, hero.y + 4.4 + over * (over > 0 ? 0.42 : 0.2) + Math.sin(this.pitch) * dist, hero.z - Math.cos(this.yaw) * dist);
-      // 여명을 왼쪽 앞에, 적을 오른쪽 안쪽에 둔다
-      const left = 5 * (1 - this.cross);
-      at.x -= Math.cos(this.yaw) * left;
-      at.z += Math.sin(this.yaw) * left;
       const mid = lerp(0.5, 0.3, this.cross);
       look.set(lerp(hero.x, foe.x, mid), 10.6 + lerp(hero.y, foe.y, foe.y > 60 ? 0.2 : 0.44 - clamp(over / 40, 0, 1) * 0.12), lerp(hero.z, foe.z, mid));
+      // 여명을 왼쪽 앞에, 적을 오른쪽 안쪽에 둔다
+      const left = 5 * (1 - this.cross);
+      const stand = (yaw: number): Vector3 => at.set(hero.x - Math.sin(yaw) * dist - Math.cos(yaw) * left, hero.y + 4.4 + over * (over > 0 ? 0.42 : 0.2) + Math.sin(this.pitch) * dist, hero.z - Math.cos(yaw) * dist + Math.sin(yaw) * left);
+      stand(this.yaw + this.facing * this.spare((k) => stand(this.yaw + this.facing * k), look, foe, fov - FACE.tight));
     } else {
       this.freeYaw = wrapAngle(this.freeYaw - lookX);
       this.yaw = this.steer = this.freeYaw;
+      this.facing = 0;
       const now = lift(this.pitch);
       const was = lift(tilted);
       // 둘러보는 손은 곧바로 따르고, 여명의 움직임만 부드럽게 따라간다
@@ -347,6 +357,25 @@ export class Chase {
     this.closing += (this.close - this.closing) * follow(7, dt);
     c.fov = clamp(fov + this.zoom.step(0, dt) - this.bearing * BEAR.fov - (calm() ? 0 : this.closing * 8 * own), 18, 80);
     c.updateProjectionMatrix();
+  }
+
+  /** 몸에 대느라 더 도는 것 가운데 상대(foe)가 화면 안에 남는 몫(0~1). stand(k)는 k만큼 돌았을 때 서는 자리다. */
+  private spare(stand: (k: number) => Vector3, look: Vector3, foe: Vector3, fov: number): number {
+    if (Math.abs(this.facing) < 1e-4) return 0;
+    const wide = Math.tan((fov * Math.PI) / 360) * this.camera.aspect * FACE.edge;
+    const fits = (k: number): boolean => {
+      const p = stand(k);
+      const [fx, fz, tx, tz] = [look.x - p.x, look.z - p.z, foe.x - p.x, foe.z - p.z];
+      return Math.abs(fx * tz - fz * tx) < (fx * tx + fz * tz) * wide;
+    };
+    if (fits(1)) return 1;
+    let [least, most] = [0, 1];
+    for (let i = 0; i < 8; i++) {
+      const k = (least + most) / 2;
+      if (fits(k)) least = k;
+      else most = k;
+    }
+    return least;
   }
 
   /** 다가선 만큼 카메라(p)와 바라보는 곳(q)을 맞은 자리로 옮긴다. */

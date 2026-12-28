@@ -147,6 +147,16 @@ const SEAM_TOLL = 0.4;
 const CARGO = new Vector3(0, 9.1, -5.4);
 /** 톱니가 물리는 횟수. */
 const TEETH = 3;
+/** 몸에 대는 부품이 가장 잘 보이는 각도(rad). 표적 쪽에서 카메라가 비켜선 만큼이라, 작으면 등이 보이고 크면 가슴이 보인다. 없는 자리는 어디서나 잘 보인다. */
+const FACING: Readonly<Partial<Record<Slot, number>>> = { arms: 1.4, shoulders: 1.4, back: 1, jets: 0.65, core: 1.75 };
+/** 박은 자리로 다가서는 정도와, 그 자리를 보고 있는 시간(초). near를 더 키우면 발이나 등에 솟은 것이 화면 밖으로 잘린다. */
+const GAZE = { near: 0.25, hold: 0.35, stay: 0.7 };
+/** 박히는 힘에 몸이 밀리는 정도. */
+const SEAT = { weight: 0.9, snap: 0.05, back: 0.36 };
+/** 벗겨진 부품이 카메라에서 멀어지는 쪽으로 더 튕기는 정도. 앞으로 튀면 갓 박힌 것을 가린다. */
+const CLEAR = 0.7;
+/** 갓 박힌 추진기와 화로가 깨어났다가 잦아드는 빠르기와, 새 화로의 불이 온몸의 틈으로 번지는 밝기. */
+const AWAKE = { out: 3.2, glow: 2.6 };
 /** 유물에 간 금의 밝기. 가만히 있을 때, 바랜 만큼 더, 값을 치르는 순간. */
 const FLAW = { rest: 0.07, pale: 0.4, flash: 0.58 };
 /** 이보다 먼 것의 그림자는 챙기지 않는다. */
@@ -255,6 +265,10 @@ export class Show {
   private flaws = new Map<Slot, number>();
   /** 몸에 대던 부품의 톱니가 몇 번 물렸나. */
   private bites = 0;
+  /** 몸에 대고 있거나 막 박은 자리와, 카메라가 그 자리를 더 보고 있을 시간. */
+  private gaze: { slot: Slot; left: number } | null = null;
+  /** 갓 박힌 추진기와 화로가 깨어난 정도(0~1). */
+  private readonly awake = { jets: 0, core: 0 };
   private seamGlow = 0;
   private seamAt = 0;
   /** 모아치기로 스친 자리. 터지기 전에 여기서 돌이 먼저 튄다. 튀고 나면 비운다. */
@@ -513,6 +527,8 @@ export class Show {
     this.nagAt = -Infinity;
     this.loot.clear();
     this.bites = 0;
+    this.gaze = null;
+    this.awake.jets = this.awake.core = 0;
     this.seamGlow = 0;
     this.lastImpact = -Infinity;
     this.settle();
@@ -1887,11 +1903,15 @@ export class Show {
     this.loot.update(dt, battle.drops.list, graft && { id: graft.id, full });
     this.beacons.keep((id) => battle.drops.list.some((d) => d.part.id === id));
     this.chase.close = battle.grafting ? full : 0;
+    const held = battle.grafting ? this.loot.part(graft!.id) : undefined;
+    // 대다가 그만두면 곧바로 평소 자리로 돌아간다
+    if (held) this.gaze = { slot: held.slot, left: 0 };
+    else if (this.gaze && (this.gaze.left -= dt) <= 0) this.gaze = null;
+    this.chase.face = (this.gaze && FACING[this.gaze.slot]) ?? null;
     const bites = Math.min(Math.floor(full * TEETH), TEETH - 1);
     if (battle.grafting && bites > this.bites) {
-      const slot = this.loot.part(graft!.id)?.slot;
       this.chase.push(0, -9, 0);
-      if (slot) this.sparks.burst({ at: this.spot(slot), dir: UP, spread: 1.5, count: 40, speed: [5, 26], life: [0.15, 0.6], size: [0.02, 0.06], color: HOT });
+      if (held) this.sparks.burst({ at: this.spot(held.slot), dir: UP, spread: 1.5, count: 40, speed: [5, 26], life: [0.15, 0.6], size: [0.02, 0.06], color: HOT });
     }
     this.bites = bites;
     const chief = battle.cargo ? battle.troops.list.find((t) => t.kind === 'bastion' && !t.gone) : undefined;
@@ -1906,18 +1926,34 @@ export class Show {
       const at = mesh.getWorldPosition(new Vector3());
       const away = at.clone().sub(heart).setY(0);
       if (away.lengthSq() < 0.5) away.copy(this.behind(1)).sub(heart).setY(0);
+      const eye = this.view.camera.position.clone().sub(at).setY(0).normalize();
+      away.normalize().addScaledVector(eye, -Math.max(away.dot(eye), 0) - CLEAR);
       this.squad.debris.toss(mesh, away.normalize().multiplyScalar(13 + Math.random() * 6).addScaledVector(UP, 11 + Math.random() * 5), jitter(12), 0, this.plainArmor.material);
     }
     this.dress({ ...this.worn, [slot]: part });
     this.mounting = { slot, t: MOUNT * PRESSED, rung: true };
+    this.wake(slot);
+    this.gaze = { slot, left: GAZE.stay };
+    const seat = this.spot(slot);
+    this.bend(this.hero, { edge: null, push: heart.clone().sub(seat), at: seat }, SEAT.weight, SEAT);
+    // 무기는 크고 몸 밖에 있어, 다가서면 오히려 끝이 잘린다
+    if (slot !== 'blade') this.chase.bear(() => this.spot(slot), GAZE.near, GAZE.hold, 0);
     this.ripple(this.hero.position, 22, GLOW[part.grade], 0.7);
     this.toll(heart, 13, null, 3, GLOW[part.grade]);
     this.steam(heart, UP, 10, 18, 3);
     this.hear('graft');
     this.sound()?.skip('hum', SKIP.graft);
     this.hud.breach(0.5, 0.45);
-    this.shock(heart, 0.03, 1.5);
+    // 더 세게 흔들면 갓 박힌 부품이 일그러져 보인다
+    this.shock(heart, 0.012, 1.5);
     this.chase.punch(-24);
+  }
+
+  /** 갓 박힌 것이 제 몸처럼 움직인다. 무기는 한 번 움찔하고, 추진기는 증기를 내뿜고, 화로는 온몸의 틈으로 불을 돌린다. */
+  private wake(slot: Slot): void {
+    const mount = CARRIES[slot];
+    if (mount) this.arms.kick(mount);
+    if (slot === 'jets' || slot === 'core') this.awake[slot] = 1;
   }
 
   /** 이음매가 터지며 부품이 통째로 떨어져 나간다. 깨뜨렸으면 조각이 더 많이 튄다. */
@@ -2011,11 +2047,12 @@ export class Show {
     const speed = Math.max(Math.hypot(v.x, v.z), 1);
     const way = battle.skidding ? -1 : 1;
     const small = Math.max(boost * 0.6 * clamp(speed / 26, 0, 1), this.burst * 1.5);
-    this.heroJets.update(dt, vector(hero, battle.skidding ? 0 : boost, small, battle.skidding ? 0 : this.burst * 0.7 + this.rush * 0.5, way, this.halo));
+    const main = Math.max(battle.skidding ? 0 : boost, this.awake.jets);
+    this.heroJets.update(dt, vector(hero, main, small, battle.skidding ? 0 : this.burst * 0.7 + this.rush * 0.5, way, this.halo));
     const lit = this.heroJetLight;
     lit.position.set(hero.position.x, hero.position.y + 7.5 + hero.pose.py, hero.position.z).addScaledVector(v, (-5.5 * way) / speed);
     if (speed < 6) lit.position.add(new Vector3(-Math.sin(hero.yaw) * 5, 0, -Math.cos(hero.yaw) * 5));
-    lit.intensity = (boost * 80 + this.burst * 280 + this.rush * 150) * (0.92 + Math.sin(this.now * 31) * 0.08);
+    lit.intensity = (Math.max(boost, this.awake.jets) * 80 + this.burst * 280 + this.rush * 150) * (0.92 + Math.sin(this.now * 31) * 0.08);
 
     const { light } = rival.look;
     rival.burst *= Math.exp(-5 * dt);
@@ -2137,11 +2174,12 @@ export class Show {
     // 장갑과 빛
     const charge = battle.hero.mode === 'coil' ? battle.hero.charge : 0;
     this.swing *= Math.exp(-6 * stepped);
+    for (const slot of ['jets', 'core'] as const) this.awake[slot] *= Math.exp(-AWAKE.out * stepped);
     const hero = this.heroArmor.uniforms;
     hero.uTime.value = this.plainArmor.uniforms.uTime.value = this.now;
     hero.uOwn.value = 1;
     this.ebb(real, battle);
-    hero.uGlow.value = (1 + charge * 1.7 + this.swing * 0.8 + (battle.hero.ready ? Math.sin(this.now * 40) * 0.25 : 0)) * (1 - this.faint * 0.75) + this.faint * this.thud * 1.3;
+    hero.uGlow.value = (1 + charge * 1.7 + this.swing * 0.8 + this.awake.core * AWAKE.glow + (battle.hero.ready ? Math.sin(this.now * 40) * 0.25 : 0)) * (1 - this.faint * 0.75) + this.faint * this.thud * 1.3;
     hero.uHit.value *= Math.exp(-7 * real);
     const foe = rival.armor.uniforms;
     foe.uTime.value = this.now;

@@ -17,21 +17,21 @@ export const GUARD = {
   hot: { color: 0xff6a2a, metal: 0, rough: 0.4, glow: 1.6 },
 } as const satisfies Record<string, Paint>;
 
-/** 세 번째 거신의 틀에서 깎은 부품의 물감. 여명이 달면 이 빛깔이고, 세 번째 거신의 몸에서는 SHROUD가 녹청으로 바꾼다. 뜯어 온 티는 푸른 녹이 앉은 현과 살에만 남는다. */
+/** 세 번째 거신의 틀에서 깎은 부품의 물감. 여명이 달면 이 빛깔이고, 세 번째 거신의 몸에서는 SHROUD가 녹청으로 바꾼다. 어두운 녹청을 옥빛이 나도록 닦아, 상아빛 몸에 박아도 뜯어 온 것이 한눈에 보인다. */
 export const AFTER = {
   /** 큰 판. */
-  silver: { color: 0xe6d6b2, metal: 0.12, rough: 0.42 },
+  silver: { color: 0x4fae9c, metal: 0.45, rough: 0.4 },
   /** 그 밑으로 겹친 판. */
-  indigo: { color: 0x9b8048, metal: 0.9, rough: 0.38 },
+  indigo: { color: 0x235c55, metal: 0.6, rough: 0.44 },
   deep: { color: 0x2a2d30, metal: 0.8, rough: 0.48 },
   /** 현과 살. */
-  pale: { color: 0x8fb0a4, metal: 0.8, rough: 0.34 },
+  pale: { color: 0xd4ded6, metal: 0.85, rough: 0.26 },
   /** 잎처럼 말린 판의 테와 뿔. */
   copper: { color: 0xd3a552, metal: 0.95, rough: 0.28 },
   /** 부채처럼 접히는 막의 그늘진 쪽. */
-  shade: { color: 0xc4b48c, metal: 0.2, rough: 0.5 },
+  shade: { color: 0x43998a, metal: 0.45, rough: 0.44 },
   /** 뿔과 굽쇠와 칼. 큰 판과 달리 쇠의 빛으로 남는다. */
-  steel: { color: 0xc8bfa6, metal: 0.9, rough: 0.28 },
+  steel: { color: 0xbfc6bf, metal: 0.88, rough: 0.28 },
   /** 가면. 쇠가 아니라 구운 상아라 하늘을 비추지 않고, 어느 빛에서나 몸에서 가장 밝다. */
   mask: { color: 0xe8dfc6, metal: 0.1, rough: 0.46 },
 } as const satisfies Record<string, Paint>;
@@ -86,9 +86,17 @@ export const TARNISH: readonly Swap[] = [
   [SPOIL.hull, MU.hull],
   [SPOIL.under, MU.under],
   [SPOIL.rim, MU.rim],
-  [BR.trim, MU.rim],
+  [BR.ivory, MU.hull],
+  [BR.bronze, MU.under],
   [SPOIL.frame, MU.frame],
   [SPOIL.iron, MU.iron],
+];
+
+/** 싸움터에서 되찾아 단 여명의 옛 부품. 쪽빛 법랑이라, 처음부터 달고 있던 상아빛 부품과 갈리고 유물의 금박과도 섞이지 않는다. */
+const REGAINED: readonly Swap[] = [
+  [BR.ivory, { color: 0x2f62ae, metal: 0.2, rough: 0.34 }],
+  [BR.bronze, { color: 0x1d3566, metal: 0.6, rough: 0.4 }],
+  [BR.crystal, { color: 0x4f86ff, metal: 0.1, rough: 0.06, glow: 1 }],
 ];
 
 /** 여명이 단 유물. 큰 판은 금박이고, 그 밑으로 비어져 나온 판이 흰 법랑이다. */
@@ -105,7 +113,8 @@ export const PROTO: readonly Swap[] = [
   [BR.ivory, LEAF],
   [BR.bronze, ENAMEL],
   [BR.trim, SHINE],
-  [SPOIL.rim, SHINE],
+  [SPOIL.hull, LEAF],
+  [SPOIL.under, ENAMEL],
   [AFTER.silver, LEAF],
   [AFTER.shade, LEAF],
   [AFTER.steel, LEAF],
@@ -128,3 +137,7 @@ export const PROTO: readonly Swap[] = [
   [PATINA.copper, PATINA.trim],
   [PATINA.indigo, PATINA.steel],
 ];
+
+/** 여명이 단 부품의 도장. 생김새가 같은 부품은 이 이름까지 같아야 같은 모양이다. */
+export const COATS = { plain: [], regained: REGAINED, relic: PROTO } as const satisfies Record<string, readonly Swap[]>;
+export type Coat = keyof typeof COATS;

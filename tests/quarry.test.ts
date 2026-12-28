@@ -131,7 +131,7 @@ describe('일꾼이 깎는 도시와 거신', () => {
       const town = new Town(m);
       const { scene, show } = raise();
       show.wardrobe.prepare();
-      const garb = (['mute', 'after'] as const).flatMap((line) => (['blade', 'arms', 'shoulders', 'legs', 'back', 'jets', 'core'] as const).flatMap((slot) => show.wardrobe.assemble({ slot, line, grade: 'stock' }).map((a) => a.shapes)));
+      const garb = (['mute', 'after'] as const).flatMap((line) => (['blade', 'arms', 'shoulders', 'legs', 'back', 'jets', 'core'] as const).flatMap((slot) => show.wardrobe.assemble({ slot, line, grade: 'stock', level: 0 }).map((a) => a.shapes)));
       return { town: seen(town.group), roofs: PLOTS.map((p) => town.roofs.of(p)), stage: seen(buildStage(m)), colossi: seen(buildColossi(m)), peaks: seen(buildPeaks()), show: seen(scene), garb };
     };
     const given = build();
@@ -149,12 +149,12 @@ describe('일꾼이 깎는 도시와 거신', () => {
     await ready('hero', 'mute', 'after', 'muteWounds', 'afterWounds', 'arms', 'limbs');
     const { show } = raise();
     // 그 전에 입은 자리는 직접 깎고, 나중에 와도 바꾸지 않는다
-    const worn = show.wardrobe.shape({ slot: 'arms', line: 'mute', grade: 'stock' });
+    const worn = show.wardrobe.shape({ slot: 'arms', line: 'mute', grade: 'stock', level: 0 });
     expect(garbs.map(digging)).toEqual([true, true]);
     await ready(...garbs);
     show.wardrobe.prepare();
     expect(garbs.map((name) => quarried(name))).toEqual([undefined, undefined]);
-    expect(show.wardrobe.shape({ slot: 'arms', line: 'mute', grade: 'stock' })).toBe(worn);
+    expect(show.wardrobe.shape({ slot: 'arms', line: 'mute', grade: 'stock', level: 0 })).toBe(worn);
     await ready(...names);
     for (const name of names) quarried(name);
   });

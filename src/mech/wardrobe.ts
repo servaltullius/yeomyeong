@@ -11,7 +11,7 @@ import { armAxis, armShapes, type Armory } from './armory';
 import { afterBlade, afterForeArm, afterPauldron, afterShin, afterWing } from './lineAfter';
 import { muteBlade, muteForeArm, mutePauldron, muteShin, muteWing } from './lineMute';
 import { muteCore, muteJets } from './muteDrive';
-import { PROTO, SHROUD, TARNISH } from './paints';
+import { COATS, PROTO, SHROUD, TARNISH, type Coat } from './paints';
 import type { Body, BoneName } from './skeleton';
 
 /** 자리마다 바뀌는 뼈. 짝이 있으면 왼쪽이 먼저다. 칼은 뼈가 아니라 손에 든 덩어리다. */
@@ -74,11 +74,15 @@ export interface Assembly {
   readonly from: Vector3;
 }
 
-/** 부품의 모양을 정하는 것. 등급은 유물인지만 본다. */
-type Look = Pick<Part, 'slot' | 'line' | 'grade'>;
+/** 부품의 모양을 정하는 것. 등급은 유물인지만, 단계는 처음부터 달고 있던 것(0)인지만 본다. */
+export type Look = Pick<Part, 'slot' | 'line' | 'grade' | 'level'>;
+/** 갓 깎아 도장을 입히지 않은 것. */
+const plain = ({ slot, line }: Pick<Look, 'slot' | 'line'>): Look => ({ slot, line, grade: 'stock', level: 0 });
+/** 여명이 달았을 때의 도장. */
+export const coatOf = ({ line, grade, level }: Look): Coat => (grade === 'proto' ? 'relic' : line === 'dawn' && level > 0 ? 'regained' : 'plain');
 
-/** 여명이 달기 전의 부품에 남아 있는 빛깔. 계열을 따르지만, 여명의 부품도 세 번째 거신이 달고 있던 것이면 그 몸빛이다. 여명의 칼은 누구에게 꽂혀 있었든 제 빛깔이다. null이면 여명이 단 것과 같다. */
-export const hue = ({ slot, line }: Look, owner: Foreign | null): readonly Swap[] | null => (line === 'mute' ? TARNISH : line === 'after' || (owner === 'after' && slot !== 'blade') ? SHROUD : null);
+/** 여명이 달기 전의 부품에 남아 있는 어두운 빛깔. 계열을 따르지만, 여명의 부품도 세 번째 거신이 달고 있던 것이면 그 몸빛이다. 여명의 칼은 누구에게 꽂혀 있었든 제 빛깔이다. null이면 여명이 단 것과 같다. */
+export const hue = ({ slot, line }: Pick<Look, 'slot' | 'line'>, owner: Foreign | null): readonly Swap[] | null => (line === 'mute' ? TARNISH : line === 'after' || (owner === 'after' && slot !== 'blade') ? SHROUD : null);
 
 /** 단 부품에 맞춰 여명의 모습을 바꾼다. 모양은 한 번만 깎는다. */
 export class Wardrobe {
@@ -96,7 +100,7 @@ export class Wardrobe {
 
   /** 모든 계열의 모양을 깎아 둔다. 싸우는 도중에 깎으면 화면이 끊긴다. */
   prepare(): void {
-    for (const line of LINES) for (const slot of SLOTS) this.assemble({ slot, line, grade: 'stock' });
+    for (const line of LINES) for (const slot of SLOTS) this.assemble(plain({ slot, line }));
   }
 
   /** 이 자리를 이루는 덩어리들. */
@@ -117,12 +121,13 @@ export class Wardrobe {
   }
 
   /** 몸을 이루는 모양. 덩어리의 차례는 meshes와 같다. */
-  shape({ slot, line, grade }: Look): readonly BufferGeometry[] {
-    const relic = grade === 'proto';
-    const key = `${slot}-${line}${relic ? '-proto' : ''}`;
+  shape(look: Look): readonly BufferGeometry[] {
+    const { slot, line } = look;
+    const coat = coatOf(look);
+    const key = `${slot}-${line}${coat === 'plain' ? '' : `-${coat}`}`;
     let shape = this.made.get(key);
     if (!shape) {
-      shape = relic ? this.shape({ slot, line, grade: 'stock' }).map((g) => repaint(g, PROTO)) : this.cut(slot, line as Foreign);
+      shape = coat === 'plain' ? this.cut(slot, line as Foreign) : this.shape(plain(look)).map((g) => repaint(g, COATS[coat]));
       this.made.set(key, shape);
     }
     return shape;
@@ -145,7 +150,7 @@ export class Wardrobe {
     const body = this.shape(part).map((geometry, i) => ({ bone: this.meshes(slot)[i]!.parent!, shapes: [{ geometry, at: origin }], from: movers[i]![1] }));
     if (!mount) return body;
     const axis = new Vector3(...armAxis(mount, line));
-    const arm = armShapes(mount, line, part.grade === 'proto').map((geometry, i) => ({ geometry, at: i === 0 ? origin : axis }));
+    const arm = armShapes(mount, line, coatOf(part)).map((geometry, i) => ({ geometry, at: i === 0 ? origin : axis }));
     // 팔의 포는 왼팔에 붙어 있고, 어깨의 것은 따로 논다
     if (mount === 'gun') return body.map((a, i) => (i === 0 ? { ...a, shapes: [...a.shapes, ...arm] } : a));
     return [...body, { bone: this.armory[mount].root.parent!, shapes: arm, from: movers.at(-1)![1] }];
@@ -156,7 +161,7 @@ export class Wardrobe {
     const coat = hue(part, owner);
     if (!coat) return this.assemble(part);
     const relic = part.grade === 'proto';
-    return this.assemble({ ...part, grade: 'stock' }).map((a) => ({ ...a, shapes: a.shapes.map(({ geometry, at }) => ({ geometry: this.dye(geometry, coat, relic), at })) }));
+    return this.assemble(plain(part)).map((a) => ({ ...a, shapes: a.shapes.map(({ geometry, at }) => ({ geometry: this.dye(geometry, coat, relic), at })) }));
   }
 
   private dye(from: BufferGeometry, coat: readonly Swap[], relic: boolean): BufferGeometry {
@@ -179,7 +184,7 @@ export class Wardrobe {
       if (meshes[0]!.geometry === shape[0]) return false;
       meshes.forEach((m, i) => { m.geometry = shape[i]!; });
       const mount = CARRIES[slot];
-      if (mount) this.armory.fit(mount, part.line, part.grade === 'proto');
+      if (mount) this.armory.fit(mount, part.line, coatOf(part));
       return true;
     });
   }

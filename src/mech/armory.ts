@@ -12,7 +12,7 @@ import { blossom, DAWN_CANNON_FURL, DAWN_GUN_AXIS, DAWN_POD_HINGE, organ, rotary
 import { TUCK, type GunSet, type Shape } from './armsKit';
 import { burster, BURSTER_AXIS, crucibles, mortar, MUTE_POD_HINGE, scatter, SCATTER_AXIS, siege } from './armsMute';
 import { CANNON, GUN_MUZZLE, MUTE_CANNON, MUTE_GUN_MUZZLE, POD_TOP } from './mounts';
-import { PROTO, SHROUD } from './paints';
+import { COATS, PROTO, SHROUD, type Coat } from './paints';
 import type { Body, BoneName } from './skeleton';
 
 /** 어깨 포를 접어 두는 방향. 거의 곧게 세우고 어깨 지붕의 경사를 따라 바깥으로 기울여, 머리 옆으로 하늘이 비치게 한다. 뒤로 눕히면 벌어지는 날개가 포열을 뚫는다. 접는 동안에는 포열도 TUCK만큼 들어간다. */
@@ -79,7 +79,7 @@ const STOCK: Readonly<Record<Line, Readonly<Record<Mount, Make>>>> = {
 };
 
 /** 여명이 싣는 무기의 모양. 받침, (포라면 포가,) 움직이는 덩어리의 차례다. */
-export const armShapes = (mount: Mount, line: Line, relic: boolean): readonly BufferGeometry[] => carve(`${mount}-${line}${relic ? '-proto' : ''}`, STOCK[line][mount].carve, ...(relic ? [PROTO] : []));
+export const armShapes = (mount: Mount, line: Line, coat: Coat = 'plain'): readonly BufferGeometry[] => carve(`${mount}-${line}${coat === 'plain' ? '' : `-${coat}`}`, STOCK[line][mount].carve, ...(coat === 'plain' ? [] : [COATS[coat]]));
 
 /** 움직이는 덩어리가 도는 축. 뼈를 기준으로 잡는다. */
 export const armAxis = (mount: Mount, line: Line): Vec3 => STOCK[line][mount].axis;
@@ -101,7 +101,7 @@ const MOUNTS = ['gun', 'pod', 'cannon'] as const satisfies readonly Mount[];
 /** 유물을 뺀 모든 무기의 모양. 이름은 carve가 찾는 것과 같다. 통째로 건네질 것이라 여기에는 남기지 않는다. */
 export function cutArms(): Record<string, readonly BufferGeometry[]> {
   for (const mount of MOUNTS) {
-    for (const line of LINES) armShapes(mount, line, false);
+    for (const line of LINES) armShapes(mount, line);
     for (const foe of [OWN.mute, OWN.after]) foe[mount]?.(false);
   }
   const all = Object.fromEntries(geometries);
@@ -154,7 +154,7 @@ export class Armory {
 
   /** 처음부터 싣고 있던 무기로 되돌린다. */
   restore(mount: Mount, relic = false): void {
-    if (!this.arms) return this.fit(mount, 'dawn', false);
+    if (!this.arms) return this.fit(mount, 'dawn', 'plain');
     const made = OWN[this.arms][mount]?.(relic);
     this[mount].root.visible = made !== undefined;
     if (made) this.fill(this[mount], made.shape, made.axis);
@@ -175,9 +175,9 @@ export class Armory {
   }
 
   /** 이 자리에 이 계열의 무기를 싣는다. */
-  fit(mount: Mount, line: Line, proto: boolean): void {
+  fit(mount: Mount, line: Line, coat: Coat): void {
     // 세 번째 거신이 여명의 부품을 달면 무기도 제 몸빛을 입는다
-    const shape = this.arms === 'after' ? own(`foe-${line}-${mount}`, STOCK[line][mount].carve, proto, SHROUD) : armShapes(mount, line, proto);
+    const shape = this.arms === 'after' ? own(`foe-${line}-${mount}`, STOCK[line][mount].carve, coat === 'relic', SHROUD) : armShapes(mount, line, coat);
     this[mount].root.visible = true;
     this.fill(this[mount], shape, armAxis(mount, line));
     if (mount === 'cannon') this.furl = STOCK[line].cannon.furl ?? 1;

@@ -55,7 +55,7 @@ export const MUTE_KIT: Kit = { iron: MU.iron, rod: MU.shaft, trim: MU.iron, cast
 /** 큰 판 뒤로 물러난 속 기계. 테까지 어두워야 멀리서 판과 판 사이의 그늘로 읽힌다. */
 export const DEEP_KIT: Kit = { iron: MU.iron, rod: MU.iron, trim: MU.iron, cast: MU.frame, dark: MU.frame };
 
-/** 여명이 뜯어 와 단 부품의 물감. 여명의 빛깔로 다시 칠하고, 뜯어 온 티는 구리 테에만 남긴다. 유물의 도장이 갈아 칠하는 색만 쓴다. */
-export const SPOIL = { hull: BR.ivory, under: BR.bronze, rim: { color: 0xb0623a, metal: 0.95, rough: 0.3 }, frame: BR.dark, iron: BR.iron, rod: MU.rod, seat: BR.bronze } as const satisfies Record<string, Paint>;
-export const SPOIL_STUD: Stud = { head: SPOIL.rim, seat: SPOIL.seat };
+/** 여명이 뜯어 와 단 부품의 물감. 묵언의 붉은 구리에서 그을음을 벗겨 밝게 닦고, 테와 볼트만 여명의 금으로 갈았다. 상아빛 몸에 박아도 뜯어 온 것이 한눈에 보이고, 검붉은 묵언과는 밝기로 갈린다. 유물의 도장이 갈아 칠하는 색만 쓴다. */
+export const SPOIL = { hull: { color: 0xb24a2e, metal: 0.8, rough: 0.36 }, under: { color: 0x5c281b, metal: 0.9, rough: 0.42 }, rim: BR.trim, frame: BR.dark, iron: BR.iron, rod: MU.rod } as const satisfies Record<string, Paint>;
+export const SPOIL_STUD: Stud = { head: SPOIL.rim, seat: SPOIL.under };
 export const SPOIL_KIT: Kit = { iron: SPOIL.iron, rod: SPOIL.rod, trim: SPOIL.rim, cast: SPOIL.under, dark: SPOIL.frame };

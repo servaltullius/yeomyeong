@@ -194,7 +194,7 @@ export class Rival {
     this.arms = new Armory(this.body, material, kind);
     this.native = new Map(this.body.meshes.map((m) => [m.parent!.name as BoneName, m.geometry]));
     this.wounds = wounds(kind);
-    this.stuck = new Mesh(wardrobe.shape({ slot: 'blade', line: 'dawn', grade: 'proto' })[0], material);
+    this.stuck = new Mesh(wardrobe.shape({ slot: 'blade', line: 'dawn', grade: 'proto', level: 0 })[0], material);
     this.stuck.castShadow = true;
     this.stuck.receiveShadow = true;
     this.stuck.position.set(...STUCK.at);
@@ -269,7 +269,7 @@ export class Rival {
     const part = this.rig[slot];
     const relic = part.grade === 'proto' && part.slot === slot;
     // 잔광의 몸은 여명과 같은 틀에서 나와 여명의 부품이 그대로 맞는다. 빛깔은 제 몸을 따른다
-    const lent = part.slot === slot && part.line !== this.kind ? this.wardrobe.shape({ ...part, grade: 'stock' }) : null;
+    const lent = part.slot === slot && part.line !== this.kind ? this.wardrobe.shape({ ...part, grade: 'stock', level: 0 }) : null;
     BONES[slot].forEach((bone, i) => {
       const mesh = this.body.mesh(bone);
       const own = lent?.[i] ?? this.native.get(bone);
@@ -278,7 +278,7 @@ export class Rival {
     const mount = CARRIES[slot];
     if (!mount) return;
     this.arms.restore(mount, relic);
-    if (lent && this.arms[mount].root.visible) this.arms.fit(mount, part.line, relic);
+    if (lent && this.arms[mount].root.visible) this.arms.fit(mount, part.line, relic ? 'relic' : 'plain');
   }
 
   /** 덩어리를 차례로 갈아 칠한다. */
